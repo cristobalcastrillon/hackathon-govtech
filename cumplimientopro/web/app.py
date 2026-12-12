@@ -1929,6 +1929,32 @@ def api_admin_consultas_extra():
     return jsonify({"ok": True, "consultas_adicionales": nuevo})
 
 
+# ── Motor de cupos por rubro (bloque B2 de RECON-GUARD) ─────────────
+# Pantalla /cupos y API /api/caps, /api/actors y /api/needs. La lógica vive en
+# backend/services (budget_engine y cupos_libro), en la raíz del repositorio.
+# Si backend/ no está (p. ej. la imagen Docker, cuyo contexto es cumplimientopro/),
+# la app arranca igual, sin /cupos.
+try:
+    import cupos_web  # noqa: E402
+except ImportError as _e_cupos:
+    cupos_web = None
+    print(f"[WARN] Motor de cupos no disponible (falta backend/): {_e_cupos}")
+
+
+def _usuario_cupos():
+    usuario, _ = get_current_user()
+    return (usuario or {}).get("email") or "desconocido"
+
+
+def _puede_reiniciar_cupos():
+    usuario, _ = get_current_user()
+    return MODO_LIBRE or (usuario or {}).get("email", "").lower() in SUPERADMIN_EMAILS
+
+
+if cupos_web is not None:
+    app.register_blueprint(cupos_web.crear_blueprint(login_required, _usuario_cupos, _puede_reiniciar_cupos))
+
+
 # ── Inicio ─────────────────────────────────────────────────────────
 if __name__ == "__main__":
     import argparse

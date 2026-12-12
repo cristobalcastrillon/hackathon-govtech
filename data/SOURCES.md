@@ -21,6 +21,14 @@ Obligatorio para toda fuente que use el proyecto (ver AGENTS.md §6). Una fila p
 | Google Earth Engine · `GOOGLE/DYNAMICWORLD/V1` | API GEE (credenciales en `.env`) | Avance de obras civiles | Guía |
 | CumplimientoPRO (listas restrictivas) | App del equipo, adaptador `restrictive_lists.py` | ONU, OFAC, SIRI, Contraloría, PEP… | Equipo |
 
+## Datos base del escenario (curados por el equipo)
+
+| Archivo | Qué contiene | Fuentes que cita | Uso | Agregó |
+|---|---|---|---|---|
+| `data/diagnostico_actual_sismo_2026.json` (+ `diagnostico_rubros_actual.csv`) | Presupuesto (Fondo Milagro, PGN, Fonvivienda, privados/ONG), 6 rubros con necesidad PAE, obligado y cupo de política, variables difusas | PAE Nacional UNGRD, Decreto Legislativo 1379/2026, 4.º Informe Transparencia Reconstruye, compromisos privados estimados | Estado inicial del motor de cupos (B2) | daniel (`e40e748`) |
+
+Las cifras totales vienen de las fuentes citadas. El desglose de los rubros menores y las variables urgencia, severidad y vulnerabilidad están calibrados como **semilla editable**, no medidos; la pantalla `/cupos` lo advierte.
+
 ## Datos simulados (marcar siempre `"simulado": true`)
 
 | Módulo | Qué simula | Por qué |
@@ -28,3 +36,4 @@ Obligatorio para toda fuente que use el proyecto (ver AGENTS.md §6). Una fila p
 | `dian_mock.py` | Validación de CUFE DIAN | No hay API pública |
 | RUB (en `vendor_vetting.py`) | Beneficiarios finales | Registro no público |
 | Capital RUES | Patrimonio del proveedor | No está en el dataset abierto |
+| `data/demo/cupos_escenario_demo.json` | Reservas, una necesidad tardía y un aporte de cooperación sobre los datos base (cada evento queda con `simulado: true`) | Mostrar en la demo cómo cambian los cupos cuando un rubro avanza |

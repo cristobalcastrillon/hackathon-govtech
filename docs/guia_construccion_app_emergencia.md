@@ -268,6 +268,13 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
 * `POST /api/actors/contributions` — Registra aporte `GENERAL` o `DIRIGIDO` de un actor y dispara recálculo cero-colas.
 * `POST /api/needs` / `PATCH /api/needs/{id}/verify` — Registra/verifica necesidad EDAN (`2343-nuqp`) y recalcula prioridades Fuzzy.
 * `POST /api/caps/recalculate` — Aplica porcentajes sugeridos Fuzzy o override manual (activando `FROZEN_DEFICIT` si aplica).
+* Extra del motor de cupos (B2, ver `docs/componentes/motor-cupos.md`):
+  * `GET /api/caps`: estado de cupos vigentes y propuesta difusa.
+  * `GET /api/caps/eventos`: libro de eventos con verificación de la cadena de hashes.
+  * `POST /api/caps/parametros`: exponente, pisos y fase del motor.
+  * `POST /api/caps/reservas` y `POST /api/caps/reservas/{id}/cerrar`: reservar cupo y devolver el remanente.
+  * `POST /api/caps/libros`: abrir un libro nuevo, con los datos base o el escenario demo.
+  * `POST /api/actors/withdrawals`: retiro de un aporte.
 * `POST /api/docs/extract` — Extractor IA de RUT o Factura PDF/XML.
 * `POST /api/vendors/validate` — Ejecuta tu app de restrictivas + RUES real (`c82u-588k`) + RUB simulado + SECOP II $\to$ devuelve riesgo y cupo máximo del proveedor.
 * `POST /api/allocations` — Compuerta pre-asignación (cupo rubro + tope proveedor + 3W/4W + Clustering VP + Gráfico Control + Fuzzy).

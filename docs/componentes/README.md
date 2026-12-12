@@ -7,7 +7,7 @@ va y qué cambió.
 | Componente | Bitácora | Dueño | Rama(s) |
 |---|---|---|---|
 | Infra + datos (B1) | [infra-datos.md](infra-datos.md) | _TBD_ | — |
-| Motor de cupos (B2) | [motor-cupos.md](motor-cupos.md) | _TBD_ | — |
+| Motor de cupos (B2) | [motor-cupos.md](motor-cupos.md) | daniel | `daniel/motor-cupos` |
 | Proveedores / listas restrictivas (B3) | [proveedores.md](proveedores.md) | juan | `feat/vendors` |
 | Núcleo CumplimientoPRO | [nucleo-cumplimiento.md](nucleo-cumplimiento.md) | daniel | `nucleo-sin-interfaz`, `proveedores` |
 | Fraude + IA (B4) | [fraude-ia.md](fraude-ia.md) | _TBD_ | — |

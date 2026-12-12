@@ -30,7 +30,7 @@ Los bloques salen de la guía (§7.3). Escribe tu nombre al tomar uno. Cada quie
 | Bloque | Alcance (archivos principales) | Responsable | Rama |
 |---|---|---|---|
 | B1 Infra + datos | `docker-compose.yml`, `sql/*`, `scripts/ingest_datos_gov.py`, `data/` | _TBD_ | `<usuario>/infra-datos` |
-| B2 Motor de cupos | `backend/services/budget_engine.py`, `routers/caps.py`, `routers/actors_needs.py`, `scripts/stress_test_concurrency.py` | _TBD_ | `<usuario>/budget-engine` |
+| B2 Motor de cupos | `backend/services/budget_engine.py`, `cupos_libro.py`, `routers/caps.py`, `routers/actors_needs.py`, `scripts/stress_test_concurrency.py`, `cumplimientopro/web/cupos_web.py` | daniel | `daniel/motor-cupos` |
 | B3 Proveedores | `backend/services/restrictive_lists.py`, `vendor_vetting.py`, `routers/vendors.py` | juan | `feat/vendors` |
 | Núcleo CumplimientoPRO (apoyo a B3) | `nucleo/` | daniel | `nucleo-sin-interfaz` |
 | B4 Fraude + IA | `price_benchmark.py`, `doc_extractor.py`, `dian_mock.py`, `routers/allocations.py`, `routers/invoices.py` | _TBD_ | `<usuario>/fraud-ia` |

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cupos por rubro — CumplimientoPRO</title>
+<style>
+:root{--azul:#203b5c;--azul2:#2d5080;--amarillo:#FEE600;--verde:#15803d;--verde-bg:#dcfce7;--rojo:#b91c1c;--rojo-bg:#fee2e2;--ambar:#92400e;--ambar-bg:#fef3c7;--gris:#6b7280;--brd:#e5e7eb;--bg:#f4f6f9;--card:#fff}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:#111827;font-size:14px}
+a{color:inherit}
+.topbar{background:var(--azul);height:56px;padding:0 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:20}
+.brand{color:#fff;font-weight:700;font-size:16px;text-decoration:none}
+.brand span{color:var(--amarillo);font-weight:600;margin-left:8px;font-size:13px}
+.back{color:rgba(255,255,255,.8);text-decoration:none;font-size:13px;padding:6px 12px;border-radius:6px}
+.back:hover{background:rgba(255,255,255,.1);color:#fff}
+.page{max-width:1320px;margin:0 auto;padding:24px 20px 80px}
+h1{font-size:22px;color:var(--azul);font-weight:800}
+h2{font-size:15px;color:var(--azul);font-weight:700;margin-bottom:10px}
+.sub{color:var(--gris);font-size:13px;margin:4px 0 18px}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+.b-azul{background:#e0e7ff;color:var(--azul)}.b-sim{background:var(--ambar-bg);color:var(--ambar)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--card);border-radius:12px;padding:14px 16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.card .lbl{font-size:11px;color:var(--gris);text-transform:uppercase;font-weight:600;letter-spacing:.02em}
+.card .val{font-size:20px;font-weight:800;color:var(--azul);margin-top:4px;font-variant-numeric:tabular-nums}
+.card .nota{font-size:12px;color:var(--gris);margin-top:2px}
+.aviso{border-radius:12px;padding:14px 16px;margin-bottom:16px;border:1px solid}
+.aviso.pend{background:var(--ambar-bg);border-color:#fcd34d}
+.aviso.ok{background:var(--verde-bg);border-color:#86efac}
+.aviso h3{font-size:14px;margin-bottom:6px}
+.aviso ul{margin:6px 0 10px 18px;font-size:13px}
+.fila{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.panel{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.06);margin-bottom:16px}
+.tabla-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:11px;text-transform:uppercase;color:var(--gris);text-align:left;font-weight:700;padding:8px 8px;border-bottom:2px solid var(--brd);white-space:nowrap}
+th.grupo{text-align:center;color:var(--azul);border-bottom:1px solid var(--brd)}
+td{padding:9px 8px;border-bottom:1px solid var(--brd);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.rubro{cursor:pointer}
+tr.rubro:hover td{background:#f9fafb}
+tr.detalle td{background:#f8fafc}
+.sep{border-left:2px solid var(--brd)}
+.chip{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.e-ACTIVE{background:var(--verde-bg);color:var(--verde)}
+.e-BLOCKED_CAP{background:var(--ambar-bg);color:var(--ambar)}
+.e-FROZEN_DEFICIT{background:var(--rojo-bg);color:var(--rojo)}
+.e-COMPLETED{background:#e0e7ff;color:var(--azul)}
+.P1{background:var(--rojo-bg);color:var(--rojo)}.P2{background:var(--ambar-bg);color:var(--ambar)}.P3{background:#e0f2fe;color:#075985}.P4{background:#f3f4f6;color:#374151}
+.sube{color:var(--verde);font-weight:700}.baja{color:var(--rojo);font-weight:700}
+.barra{height:6px;background:#eef2f7;border-radius:4px;margin-top:4px;min-width:70px;overflow:hidden}
+.barra i{display:block;height:100%;background:var(--azul2)}
+.muted{color:var(--gris);font-size:12px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+label{display:block;font-size:12px;font-weight:600;color:#374151;margin:8px 0 4px}
+input,select,textarea{width:100%;border:1px solid #d1d5db;border-radius:8px;padding:8px 10px;font:inherit;background:#fff}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--azul2);outline-offset:0;border-color:transparent}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:9px 14px;font-weight:700}
+.btn{background:var(--azul);color:#fff}.btn:hover{background:var(--azul2)}
+.btn-am{background:var(--amarillo);color:var(--azul)}
+.btn-sec{background:#eef2f7;color:var(--azul)}
+.btn-pq{padding:5px 10px;font-size:12px}
+button:disabled{opacity:.5;cursor:default}
+.reglas{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;padding:6px 2px}
+.regla{display:grid;grid-template-columns:34px 1fr 52px 40px;gap:8px;align-items:center;font-size:12px;margin:4px 0}
+.regla .barra{margin:0;min-width:0}
+.lista-nec{display:grid;gap:8px}
+.nec{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:start;border:1px solid var(--brd);border-radius:8px;padding:8px 10px;font-size:13px}
+.kv{font-size:12px;line-height:1.7}
+.kv b{color:var(--azul)}
+.pcts{display:grid;grid-template-columns:1fr 90px;gap:6px 10px;align-items:center;font-size:13px}
+.suma{font-size:12px;margin-top:8px}
+#toast{position:fixed;right:20px;bottom:20px;max-width:440px;padding:12px 16px;border-radius:10px;color:#fff;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.18);display:none;z-index:50;white-space:pre-line}
+#toast.ok{background:var(--verde)}#toast.err{background:var(--rojo)}
+.hash{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--gris)}
+details summary{cursor:pointer;color:var(--azul);font-weight:600;font-size:13px}
+.vacio{color:var(--gris);font-size:13px;padding:8px 0}
+@media (max-width:640px){.page{padding:16px 10px 60px}.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">CumplimientoPRO <span>Cupos por rubro</span></a>
+  <a class="back" href="/">← Volver a consultas</a>
+</header>
+
+<main class="page">
+  <h1>Cupos por rubro <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span></h1>
+  <p class="sub" id="subtitulo">Cargando…</p>
+
+  <section class="cards" id="tarjetas" aria-label="Totales"></section>
+
+  <section id="recalculo" class="aviso" aria-live="polite"></section>
+
+  <section class="panel">
+    <h2>Rubros: tope vigente y propuesta del motor difuso</h2>
+    <p class="muted" style="margin-bottom:10px">El <b>% del total</b> es la parte del presupuesto de cada rubro. El <b>% de la plata libre</b> es la parte de la plata aún sin comprometer que el motor le daría: baja a medida que el rubro se cubre. Haga clic en un rubro para ver por qué tiene esa prioridad.</p>
+    <div class="tabla-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th colspan="4"></th>
+            <th colspan="4" class="grupo sep">Vigente (lo que manda hoy)</th>
+            <th colspan="3" class="grupo sep">Propuesta difusa</th>
+          </tr>
+          <tr>
+            <th>Rubro</th><th>Prioridad</th><th class="n">Necesidad</th><th class="n">Obligado · cobertura</th>
+            <th class="n sep">Tope</th><th class="n">% del total</th><th class="n">Disponible</th><th>Estado</th>
+            <th class="n sep">Tope</th><th class="n">% del total</th><th class="n">% plata libre</th>
+          </tr>
+        </thead>
+        <tbody id="t-rubros"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <h2>Aporte o retiro de un actor</h2>
+      <form id="f-aporte">
+        <div class="dos">
+          <div><label for="ap-accion">Movimiento</label>
+            <select id="ap-accion"><option value="aporte">Entra plata (aporte)</option><option value="retiro">Sale plata (retiro)</option></select></div>
+          <div><label for="ap-actor">Actor</label><select id="ap-actor"></select></div>
+        </div>
+        <div class="dos" id="ap-nuevo">
+          <div><label for="ap-nombre">Nombre del actor nuevo</label><input id="ap-nombre" maxlength="160" placeholder="Ej. Gobernación del Chocó"></div>
+          <div><label for="ap-tipo-actor">Tipo de actor</label>
+            <select id="ap-tipo-actor"><option>PUBLICO</option><option>FONDO_MILAGRO</option><option>ONG</option><option>PRIVADO</option></select></div>
+        </div>
+        <div class="dos">
+          <div><label for="ap-tipo">Tipo de aporte</label>
+            <select id="ap-tipo"><option value="GENERAL">General (se reparte)</option><option value="DIRIGIDO">Dirigido a un rubro</option></select></div>
+          <div><label for="ap-rubro">Rubro (si es dirigido)</label><select id="ap-rubro" class="sel-rubro" disabled></select></div>
+        </div>
+        <label for="ap-monto">Monto en millones de pesos</label>
+        <input id="ap-monto" inputmode="decimal" placeholder="Ej. 2000000 = 2 billones" required>
+        <div id="ap-motivo-wrap" hidden><label for="ap-motivo">Motivo del retiro</label><input id="ap-motivo" maxlength="500"></div>
+        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Registrar</button>
+          <span class="muted">Los topes se ajustan con los % vigentes; la propuesta nueva espera aprobación.</span></div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Reservar cupo (asignación previa a contratar)</h2>
+      <form id="f-reserva">
+        <div class="dos">
+          <div><label for="rs-rubro">Rubro</label><select id="rs-rubro" class="sel-rubro"></select></div>
+          <div><label for="rs-monto">Monto en millones de pesos</label><input id="rs-monto" inputmode="decimal" required></div>
+        </div>
+        <label for="rs-desc">Qué se va a comprar</label><input id="rs-desc" maxlength="300" required placeholder="Ej. Kits de agua para 2.000 familias">
+        <div class="dos">
+          <div><label for="rs-nit">NIT del proveedor (opcional)</label><input id="rs-nit" inputmode="numeric" placeholder="900123456"></div>
+          <div><label for="rs-mpio">Municipio DIVIPOLA (opcional)</label><input id="rs-mpio" inputmode="numeric" maxlength="5" placeholder="27001"></div>
+        </div>
+        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Reservar</button>
+          <span class="muted" id="rs-ayuda">Si supera el disponible, el sistema la bloquea antes de comprometer plata.</span></div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Necesidad nueva o corregida (EDAN)</h2>
+      <form id="f-necesidad">
+        <div class="dos">
+          <div><label for="nd-rubro">Rubro</label><select id="nd-rubro" class="sel-rubro"></select></div>
+          <div><label for="nd-monto">Monto en millones (negativo = corrección a la baja)</label><input id="nd-monto" inputmode="decimal" required></div>
+        </div>
+        <div class="dos">
+          <div><label for="nd-mpio">Municipio DIVIPOLA (opcional)</label><input id="nd-mpio" inputmode="numeric" maxlength="5"></div>
+          <div><label for="nd-desc">Descripción</label><input id="nd-desc" maxlength="300" required placeholder="Ej. 80 viviendas más en El Cairo"></div>
+        </div>
+        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Registrar como pendiente</button>
+          <span class="muted">Solo cuenta cuando la UNGRD la verifica.</span></div>
+      </form>
+      <div id="l-necesidades" style="margin-top:12px"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Parámetros del motor</h2>
+      <form id="f-parametros">
+        <label for="pm-exp">Peso de la prioridad frente a la brecha</label>
+        <select id="pm-exp">
+          <option value="1">1 · prioridad × lo que falta (equilibrado)</option>
+          <option value="2">2 · la prioridad pesa más</option>
+          <option value="3">3 · la prioridad pesa mucho más</option>
+          <option value="4">4 · casi estricta por prioridad</option>
+        </select>
+        <p class="muted" style="margin-top:8px"><b>Piso</b>: % mínimo del total garantizado al rubro (útil para P1 humanitarios como salud y agua). <b>Fase</b>: % de la necesidad que se busca cubrir en este horizonte (100 = toda).</p>
+        <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Piso % total</th><th class="n">Fase %</th></tr></thead><tbody id="t-parametros"></tbody></table></div>
+        <label for="pm-motivo">Motivo del cambio</label><input id="pm-motivo" maxlength="500" required placeholder="Ej. Proteger salud y agua en la fase humanitaria">
+        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Guardar parámetros</button>
+          <span class="muted">Cambia solo la propuesta, no los topes vigentes.</span></div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Ajuste manual de porcentajes (coordinador)</h2>
+      <p class="muted">Porcentaje de la bolsa general (sin lo dirigido) para cada rubro. Lo que falte para 100 % queda en reserva.</p>
+      <form id="f-manual">
+        <div class="pcts" id="manual-pcts" style="margin-top:10px"></div>
+        <div class="suma" id="manual-suma"></div>
+        <label for="mn-motivo">Motivo</label><input id="mn-motivo" maxlength="500" required placeholder="Ej. Acta del comité fiduciario n.º 12">
+        <div class="fila" style="margin-top:12px"><button class="btn btn-sec" type="submit">Aplicar ajuste manual</button>
+          <span class="muted">Si un rubro queda por debajo de lo obligado pasa a FROZEN_DEFICIT; los contratos firmados no se tocan.</span></div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Actores y aportes</h2>
+      <div class="tabla-wrap"><table><thead><tr><th>Actor</th><th class="n">General</th><th class="n">Dirigido</th></tr></thead><tbody id="t-actores"></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>Asignaciones (reservas de cupo)</h2>
+    <div class="tabla-wrap"><table><thead><tr><th>Id</th><th>Rubro</th><th class="n">Monto</th><th>Descripción</th><th>Municipio</th><th>Estado</th><th></th></tr></thead><tbody id="t-asignaciones"></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="fila" style="justify-content:space-between">
+      <h2 style="margin:0">Libro de eventos (auditoría)</h2>
+      <span id="cadena"></span>
+    </div>
+    <p class="muted" style="margin:6px 0 10px">Cada cambio queda con quién, cuándo y un hash SHA-256 encadenado al anterior. Si alguien altera un evento, la verificación falla.</p>
+    <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
+    <details style="margin-top:14px"><summary>Abrir un libro nuevo</summary>
+      <p class="muted" style="margin:8px 0">El libro actual no se borra: queda guardado y encadenado. El escenario demo agrega operaciones <b>simuladas</b> sobre los datos reales.</p>
+      <div class="fila"><button class="btn btn-sec" type="button" data-libro="base">Libro nuevo con los datos base</button>
+        <button class="btn btn-am" type="button" data-libro="demo">Libro nuevo con el escenario demo</button></div>
+    </details>
+  </section>
+
+  <section class="panel">
+    <details><summary>Advertencias sobre los datos</summary><ul id="advertencias" style="margin:10px 0 0 18px;font-size:13px;line-height:1.6"></ul></details>
+  </section>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos.js?v=20261212b"></script>
+</body>
+</html>
