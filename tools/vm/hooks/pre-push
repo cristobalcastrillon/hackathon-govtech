@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+if [[ -z "${DEV_USER:-}" ]]; then
+  echo "✋ No sé quién eres. Corre 'quien-soy' o 'registrarme'." >&2; exit 1; fi
+while read -r lref lsha rref rsha; do
+  b="${rref#refs/heads/}"
+  if [[ "$b" == "main" ]]; then
+    echo "✋ Push directo a main bloqueado. Abre un Pull Request desde $DEV_USER/<tema>." >&2; exit 1; fi
+  if [[ "$b" != "$DEV_USER/"* ]]; then
+    echo "✋ '$b' no es tu rama. Solo puedes hacer push a '$DEV_USER/*'." >&2; exit 1; fi
+done
+exit 0

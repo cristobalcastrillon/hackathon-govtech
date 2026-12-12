@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Imprime la huella SHA256 de la llave SSH con la que entró esta sesión.
+# 1) ExposeAuthInfo (sesiones nuevas)  2) log de sshd por IP:puerto (sesiones viejas)
+if [[ -n "${SSH_USER_AUTH:-}" && -r "$SSH_USER_AUTH" ]]; then
+  fp=$(grep -m1 '^publickey ' "$SSH_USER_AUTH" | cut -d' ' -f2- | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')
+  [[ -n "$fp" ]] && { echo "$fp"; exit 0; }
+fi
+if [[ -n "${SSH_CONNECTION:-}" ]]; then
+  read -r ip port _ <<<"$SSH_CONNECTION"
+  fp=$(journalctl -u ssh --no-pager -o cat 2>/dev/null \
+       | grep "Accepted publickey for $(id -un) from $ip port $port " | tail -1 | grep -o 'SHA256:[^ ]*')
+  [[ -n "$fp" ]] && { echo "$fp"; exit 0; }
+fi
+exit 1

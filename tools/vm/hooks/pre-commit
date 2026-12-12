@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+br=$(git symbolic-ref --short -q HEAD || echo DETACHED)
+if [[ -z "${DEV_USER:-}" ]]; then
+  echo "✋ No sé quién eres. Corre 'quien-soy' o 'registrarme' (ver AGENTS.md §3)." >&2; exit 1; fi
+if [[ "$br" == "main" ]]; then
+  echo "✋ No se hace commit en main. Trabaja en $DEV_WS (rama $DEV_USER/<tema>)." >&2; exit 1; fi
+if [[ "$br" != "$DEV_USER/"* ]]; then
+  echo "✋ La rama '$br' no es tuya. Tus ramas empiezan por '$DEV_USER/'." >&2; exit 1; fi

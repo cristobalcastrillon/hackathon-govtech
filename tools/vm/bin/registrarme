@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Uso: registrarme <usuario> "Nombre Apellido" <email> [tema]
+set -euo pipefail
+REPO="$HOME/hackathon-govtech"
+[[ $# -ge 3 ]] || { echo 'Uso: registrarme <usuario> "Nombre Apellido" <email> [tema]'; exit 1; }
+u="$1"; n="$2"; e="$3"; tema="${4:-trabajo}"
+[[ "$u" =~ ^[a-z0-9-]+$ ]] || { echo "usuario: solo minúsculas, números y guiones"; exit 1; }
+fp=$(_huella) || { echo "No pude determinar tu llave SSH."; exit 1; }
+if awk -F'\t' -v f="$fp" '$1==f{found=1} END{exit !found}' ~/.team/equipo.tsv; then
+  echo "Esta llave ya está registrada:"; quien-soy; exit 1; fi
+if awk -F'\t' -v u="$u" '$2==u{found=1} END{exit !found}' ~/.team/equipo.tsv; then
+  echo "El usuario '$u' ya existe con otra llave. Si es tuyo desde otro equipo, pide que agreguen la huella $fp en ~/.team/equipo.tsv"; exit 1; fi
+printf '%s\t%s\t%s\t%s\n' "$fp" "$u" "$n" "$e" >> ~/.team/equipo.tsv
+git -C "$REPO" fetch -q origin
+ws="$HOME/ws/$u"; br="$u/$tema"
+if [[ ! -d "$ws" ]]; then
+  if git -C "$REPO" show-ref -q --verify "refs/remotes/origin/$br"; then
+    git -C "$REPO" worktree add -q "$ws" -b "$br" --track "origin/$br"
+  else
+    git -C "$REPO" worktree add -q --no-track "$ws" -b "$br" origin/main
+  fi
+fi
+echo "Listo. Tu carpeta de trabajo: $ws (rama $br)."
+echo "Abre una terminal nueva o corre: source ~/.team/identidad.sh && cd $ws"

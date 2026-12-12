@@ -29,24 +29,37 @@ Los bloques salen de la guía (§7.3). Escribe tu nombre al tomar uno. Cada quie
 
 | Bloque | Alcance (archivos principales) | Responsable | Rama |
 |---|---|---|---|
-| B1 Infra + datos | `docker-compose.yml`, `sql/*`, `scripts/ingest_datos_gov.py`, `data/` | _TBD_ | `feat/infra-datos` |
-| B2 Motor de cupos | `backend/services/budget_engine.py`, `routers/caps.py`, `routers/actors_needs.py`, `scripts/stress_test_concurrency.py` | _TBD_ | `feat/budget-engine` |
-| B3 Proveedores | `backend/services/restrictive_lists.py`, `vendor_vetting.py`, `routers/vendors.py` | _TBD_ | `feat/vendors` |
-| B4 Fraude + IA | `price_benchmark.py`, `doc_extractor.py`, `dian_mock.py`, `routers/allocations.py`, `routers/invoices.py` | _TBD_ | `feat/fraud-ia` |
-| B5 Blockchain + satélite | `contracts/EmergencyAuditLedger.sol`, `blockchain_anchor.py`, `outbox_sync.py`, `dynamic_world.py` | _TBD_ | `feat/ledger-gee` |
-| B6 Frontend + video | `frontend/`, `routers/dashboard.py` | _TBD_ | `feat/frontend` |
+| B1 Infra + datos | `docker-compose.yml`, `sql/*`, `scripts/ingest_datos_gov.py`, `data/` | _TBD_ | `<usuario>/infra-datos` |
+| B2 Motor de cupos | `backend/services/budget_engine.py`, `routers/caps.py`, `routers/actors_needs.py`, `scripts/stress_test_concurrency.py` | _TBD_ | `<usuario>/budget-engine` |
+| B3 Proveedores | `backend/services/restrictive_lists.py`, `vendor_vetting.py`, `routers/vendors.py` | _TBD_ | `<usuario>/vendors` |
+| B4 Fraude + IA | `price_benchmark.py`, `doc_extractor.py`, `dian_mock.py`, `routers/allocations.py`, `routers/invoices.py` | _TBD_ | `<usuario>/fraud-ia` |
+| B5 Blockchain + satélite | `contracts/EmergencyAuditLedger.sol`, `blockchain_anchor.py`, `outbox_sync.py`, `dynamic_world.py` | _TBD_ | `<usuario>/ledger-gee` |
+| B6 Frontend + video | `frontend/`, `routers/dashboard.py` | _TBD_ | `<usuario>/frontend` |
 
 `backend/main.py`, `docker-compose.yml`, `.env.example` y `schemas/` son **compartidos**: cambios mínimos y en PR propio.
 
-## 3. Flujo de Git
+## 3. Flujo de Git en la VM compartida
 
-- `main` siempre debe arrancar y correr la demo. **Nada de push directo a `main`**; todo entra por Pull Request.
-- Ramas: `feat/<tema>`, `fix/<tema>`, `data/<fuente>`, `docs/<tema>`. Ramas cortas: integra a `main` al menos 2 veces al día, para no acumular conflictos.
-- Antes de empezar y antes de abrir PR: `git pull --rebase origin main`.
+La VM tiene **un solo usuario Linux (`equipo`)** para los tres y **una sola cuenta de GitHub** para el push (`dacal1103`). Por eso:
+
+**Quién eres = tu llave SSH.** Al conectarte, `~/.team/identidad.sh` identifica tu llave y exporta `DEV_USER`, `DEV_NAME` y tu autor de git. Los commits salen con **tu nombre**, aunque el push use las credenciales de Daniel.
+
+- La primera vez (desde tu propia conexión SSH):
+  `registrarme <usuario> "Nombre Apellido" <email> [tema]`
+  Esto registra tu llave en `~/.team/equipo.tsv` y crea **tu carpeta** `~/ws/<usuario>` en la rama `<usuario>/<tema>`.
+- Para ver quién eres en cualquier momento: `quien-soy`.
+
+**Reglas:**
+- **Cada persona trabaja solo en `~/ws/<usuario>`** (un *git worktree* propio). `~/hackathon-govtech` es el clon base: no se trabaja ahí ni se cambia su rama, porque se la cambiarías a los demás.
+- Ramas: siempre `<usuario>/<tema>` (p. ej. `daniel/vendors`). Para un tema nuevo, dentro de tu carpeta: `git switch -c <usuario>/<tema> origin/main`.
+- **Después de cada cambio verificado** (corre, o pasa su prueba): commit + `git push -u origin HEAD` **a tu rama**. Así nada se pierde y los demás ven tu avance.
+- Hooks activos (`~/.team/hooks`), que bloquean:
+  - commits sin identidad, en `main` o en ramas que no empiezan por tu `<usuario>/`;
+  - push a `main` o a la rama de otra persona.
+- Integrar a `main` = Pull Request en GitHub (`gh pr create`), revisado por otra persona, merge con **squash**. Integra al menos 2 veces al día para no acumular conflictos.
+- Antes de abrir PR: `git fetch origin && git rebase origin/main`. Los conflictos los resuelve quien abre el PR.
 - Commits pequeños con prefijo: `feat:`, `fix:`, `data:`, `docs:`, `refactor:`, `chore:`, `test:`.
-- PR: qué cambia + cómo probarlo (comando o `curl`). Otra persona lo revisa (en hackathon basta un 👍 rápido). Merge con **squash** y se borra la rama.
-- Conflictos: los resuelve quien abre el PR.
-- **Nunca** subir `.env`, llaves, tokens, PDFs reales con datos personales ni volcados grandes de datos.
+- **Nunca** subir `.env`, llaves, tokens, PDFs reales con datos personales ni volcados grandes de datos. `~/.config/gh` (el token de Daniel) no se copia ni se imprime.
 
 ## 4. Estructura del repositorio
 
@@ -145,7 +158,9 @@ El primer contrato ya está definido: [`schemas/restrictive_lists_result.schema.
 Si eres un agente trabajando en este repo:
 
 1. Lee este archivo y la guía de construcción antes de escribir código. Identifica de qué bloque (§2) es la persona con la que trabajas y **quédate en esos archivos**.
-2. Trabaja en una rama, nunca en `main`. No hagas push, merge ni force-push sin que la persona lo pida.
+2. Antes de nada corre `quien-soy`. Trabaja **solo** en `~/ws/<usuario>` y en ramas `<usuario>/*` de esa persona; nunca en `~/hackathon-govtech` ni en `main`. Si `quien-soy` falla, detente y pide a la persona que se registre.
+   - **Después de cada cambio verificado** (lo ejecutaste o pasó su prueba), haz commit y `git push -u origin HEAD` a la rama de la persona, sin esperar a que lo pida. Nada sin verificar se sube.
+   - Nunca hagas merge a `main`, force-push, `--no-verify`, ni push a ramas de otros.
 3. Respeta `schemas/`, el vocabulario canónico y las convenciones de §7. Si necesitas cambiar un contrato, **propónlo a la persona**; no lo cambies en silencio.
 4. **No inventes datos, endpoints de datos.gov.co, resultados ni fuentes.** Si algo falta, déjalo como `TODO` explícito o en un `*_mock.py` marcado como simulado.
 5. Registra en `data/SOURCES.md` toda fuente nueva, y en `.env.example` toda variable nueva.
@@ -161,4 +176,5 @@ Si eres un agente trabajando en este repo:
 | 2026-12-12 | Repo común + esta guía. Arquitectura y stack según `docs/guia_construccion_app_emergencia.md` | Equipo |
 | 2026-12-12 | Esquemas de datos en `schemas/`; `contracts/` queda solo para Solidity | Equipo |
 | 2026-12-12 | Dinero en pesos COP enteros (`BIGINT`); solo el ledger usa centavos | Equipo (confirmar: la propuesta habla de centavos) |
+| 2026-12-12 | VM compartida: identidad por llave SSH, carpeta `~/ws/<usuario>` y ramas `<usuario>/*`; push tras cada cambio verificado | Equipo |
 | 2026-12-12 | Listas restrictivas = CumplimientoPRO, integrada vía adaptador con salida estandarizada | Equipo |

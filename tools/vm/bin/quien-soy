@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+fp=$(_huella) || { echo "No pude determinar tu llave SSH (¿no estás conectado por SSH?)." >&2; exit 1; }
+line=$(awk -F'\t' -v f="$fp" '$1==f' ~/.team/equipo.tsv)
+if [[ -z "$line" ]]; then
+  echo "Llave $fp sin registrar. Corre: registrarme <usuario> \"Nombre Apellido\" <email> [tema]" >&2; exit 2
+fi
+IFS=$'\t' read -r _ u n e <<<"$line"
+echo "usuario=$u nombre=\"$n\" email=$e llave=$fp carpeta=$HOME/ws/$u"
