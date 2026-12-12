@@ -1555,15 +1555,20 @@ function _htmlTarjetaResultado(r) {
   const sujeto = sujetoDe(r);
 
   let cuerpo = '';
+  let motivo = '';
   if (estado === 'no_consultada') {
-    const motivo = errorLegible(r.error) || 'la fuente no respondió o la respuesta no se pudo interpretar';
-    cuerpo += `<div class="result-motivo">No se pudo consultar: ${esc(motivo)}</div>`;
+    // BUG-16: sin "No se pudo consultar X: No se pudo consultar…" ni el motivo repetido abajo
+    motivo = errorLegible(r.error).replace(/^(no se pudo consultar[^:]*:\s*)+/i, '')
+      || 'la fuente no respondió o la respuesta no se pudo interpretar';
+    cuerpo += r.revision_manual
+      ? `<div class="result-motivo">Revisión manual requerida: ${esc(motivo)}</div>`
+      : `<div class="result-motivo">No se pudo consultar: ${esc(motivo)}</div>`;
   }
   if (estado === 'coincidencia_nombre') {
     cuerpo += `<div class="result-nota">Búsqueda solo por nombre: puede tratarse de otra persona con el mismo nombre. Verifica documento y datos antes de tomarlo como hallazgo.</div>`;
   }
   const detalle = detalleDe(r);
-  if (detalle) {
+  if (detalle && !(motivo && errorLegible(detalle).includes(motivo))) {
     cuerpo += `<div class="result-detalle">${esc(detalle.length > 1200 ? detalle.slice(0, 1197) + '…' : detalle)}</div>`;
   }
 

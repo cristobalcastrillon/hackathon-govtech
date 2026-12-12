@@ -780,8 +780,15 @@ def _resultado_bot(fuente: str, analisis: str, surl: str = "") -> dict:
     if v == vd.HALLAZGO:
         return {"encontrados": 1, "registros": [_reg(explicacion, surl)], "detalle": explicacion}
     motivo = explicacion or "la fuente no devolvió un resultado reconocible"
-    return {"error": f"No se pudo consultar {fuente}: {motivo[:300]}", "encontrados": 0,
-            "registros": [_reg(motivo, surl)] if surl else [], "detalle": motivo}
+    if surl and motivo.startswith(vd.ERROR_IA):
+        # El portal sí respondió: lo que falló fue la lectura automática (BUG-03)
+        return {"error": f"{fuente} respondió, pero el resultado no se pudo interpretar "
+                         f"automáticamente. Revisa la captura del certificado.",
+                "revision_manual": True, "encontrados": 0,
+                "registros": [_reg("Revisión manual: abre la captura del certificado.", surl)]}
+    # Un solo mensaje: el motivo va en "error"; la tarjeta ya antepone "No se pudo consultar"
+    return {"error": motivo[:300], "encontrados": 0,
+            "registros": [_reg(motivo, surl)] if surl else []}
 
 
 def _analisis_y_url(res):
@@ -814,9 +821,12 @@ def buscar_inhabilidades(tipo_doc: str, numero_doc: str, fecha_exp: str) -> dict
         # El portal usa CX para cédula de extranjería
         tipo_doc = {"CE": "CX"}.get(tipo_doc.upper(), tipo_doc.upper())
         retorno = ipb.consultar_inhabilidades(tipo_doc, numero_doc, fecha_exp)
-        screenshot, surl = retorno if isinstance(retorno, tuple) else (retorno, "")
+        partes = list(retorno) if isinstance(retorno, tuple) else [retorno]
+        screenshot, surl, texto = (partes + ["", ""])[:3]
         if isinstance(screenshot, bytes):
-            analisis = ipb.interpretar_resultado_gemini(screenshot, numero_doc)
+            # BUG-03: primero la frase oficial del certificado; la IA solo como respaldo
+            analisis = (ipb.veredicto_por_texto(texto, numero_doc)
+                        or ipb.interpretar_resultado_gemini(screenshot, numero_doc))
             return _resultado_bot("Inhabilidades (Ley 1918 de 2018)", analisis, surl)
         motivo = screenshot if isinstance(screenshot, str) and screenshot else "el portal no devolvió resultado"
         return {"error": f"No se pudo consultar Inhabilidades: {motivo[:300]}", "encontrados": 0, "registros": []}
@@ -862,7 +872,7 @@ def buscar_bdme(tipo_doc: str, numero_doc: str, proxy_url: str = "") -> dict:
         try:
             screenshots_dir = Path(__file__).parent / "static" / "screenshots"
             screenshots_dir.mkdir(parents=True, exist_ok=True)
-            fname = f"bdme_{numero_doc}_{datetime.now().strftime('%Y%m%d%H%M%S')}.png"
+            fname = f"bdme_{datetime.now().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:12]}.png"  # sin documento (BUG-22)
             (screenshots_dir / fname).write_bytes(screenshot)
             surl = f"/static/screenshots/{fname}"
         except Exception as e:
@@ -1199,7 +1209,7 @@ def _run_con_timeout(fn, datos, timeout=_FAST_TIMEOUT):
     t.start()
     t.join(timeout)
     if t.is_alive():
-        raise TimeoutError(f"superó el límite de {timeout}s (portal lento o sin respuesta)")
+        raise TimeoutError(f"superó el límite de {timeout} s; portal lento o sin respuesta")
     if "e" in result:
         raise result["e"]
     return result.get("r")
@@ -1268,7 +1278,9 @@ def _telemetria() -> str:
 
 
 _LISTAS_NAVEGADOR = {"nsopw", "interpol"}
-_TIMEOUTS_RAPIDOS = {"icij": 240, "cia": 120}  # ICIJ: la primera carga en frío tarda ~2-3 min
+# ICIJ: la primera carga en frío tarda ~2-3 min. Rama Judicial: 2 intentos directos de 30 s
+# + respaldo con navegador; con 90 s no alcanzaba ni el reintento (BUG-06).
+_TIMEOUTS_RAPIDOS = {"icij": 240, "cia": 120, "rama_judicial": 180}
 
 _ESTADO_A_STATUS = {"limpio": "limpio", "coincidencia": "alerta", "coincidencia_nombre": "alerta",
                     "no_consultada": "error", "omitida": "omitida"}
@@ -1368,7 +1380,7 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
         print(f"[{lista_id}] fin en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
     except TimeoutError as e:
         print(f"[{lista_id}] TIMEOUT en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
-        resultado = {"error": f"La fuente no respondió a tiempo ({e})", "encontrados": 0, "registros": []}
+        resultado = {"error": f"La fuente no respondió a tiempo: {e}", "encontrados": 0, "registros": []}
     except Exception:
         print(f"[{lista_id}] ERROR en {int(time.time()-_t0)}s ({_telemetria()})\n{traceback.format_exc()}", file=sys.__stdout__, flush=True)
         resultado = {"error": f"Error interno al consultar {nombre_lista}", "encontrados": 0, "registros": []}
