@@ -51,7 +51,7 @@ La VM tiene **un solo usuario Linux (`equipo`)** para los tres y **una sola cuen
 - Para ver quién eres en cualquier momento: `quien-soy`.
 
 **Reglas:**
-- **Cada persona trabaja solo en `~/ws/<usuario>`** (un *git worktree* propio). `~/hackathon-govtech` es el clon base: no se trabaja ahí ni se cambia su rama, porque se la cambiarías a los demás.
+- **Cada persona trabaja solo en `~/ws/<usuario>`** (un *git worktree* propio). `~/hackathon-govtech` es el clon base: no se trabaja ahí ni se cambia su rama, porque se la cambiarías a los demás. Se mantiene **solo** al día con `origin/main`: un cron corre `~/.team/bin/sincronizar-main` cada minuto y lo avanza en *fast-forward* tras cada merge. Si el clon base no está en `main`, tiene cambios sin commit o divergió, no lo toca y lo anota en `~/.team/logs/sincronizar-main.log`.
 - Ramas: cada rama tiene **un dueño**, asignado **automáticamente** por tu llave SSH: la rama sin dueño en la que hagas el primer commit o push queda a tu nombre en `~/.team/ramas.tsv` (también son tuyas las que empiezan por `<usuario>/`). El nombre es libre (`nucleo-sin-interfaz`, `feat/precios`…). Una rama que ya es de otra persona no se puede tocar. Para un tema nuevo, dentro de tu carpeta: `git switch -c <rama> origin/main`. Opcional: `asignar-rama <rama>` la reserva antes de empezar.
 - Ramas actuales: `nucleo-sin-interfaz` (Daniel), `feat/vendors` (Juan). La asignación real vive en `~/.team/ramas.tsv`.
 - **Después de cada cambio verificado** (corre, o pasa su prueba): commit + `git push -u origin HEAD` **a tu rama**, con la bitácora de tu componente al día (§9). Así nada se pierde y los demás ven tu avance.
@@ -59,7 +59,15 @@ La VM tiene **un solo usuario Linux (`equipo`)** para los tres y **una sola cuen
   - commits sin identidad, en `main` o en ramas que no son tuyas;
   - push a `main` o a la rama de otra persona.
 - Integrar a `main` = Pull Request en GitHub (`gh pr create`), revisado por otra persona, merge con **squash**. Integra al menos 2 veces al día para no acumular conflictos.
-- Antes de abrir PR: `git fetch origin && git rebase origin/main`. Los conflictos los resuelve quien abre el PR.
+- **Antes de cada push, revisa `main`:**
+  ```bash
+  git fetch origin
+  git log --oneline HEAD..origin/main            # ¿qué entró a main que tu rama no tiene?
+  git diff HEAD...origin/main --stat -- schemas/ docs/componentes/ .env.example AGENTS.md
+  git merge origin/main                          # si entró algo, intégralo y vuelve a probar
+  ```
+  Presta atención a los cambios en `schemas/`, en las bitácoras (§9), en `.env.example` y en este archivo: pueden obligarte a ajustar tu código antes de subirlo. Se integra con **merge, no con rebase**: tu rama ya está en GitHub, y un rebase obligaría a hacer force-push, que está prohibido.
+- Antes de abrir PR: lo mismo (`git fetch origin && git merge origin/main`), con las pruebas en verde después del merge. Los conflictos los resuelve quien abre el PR.
 - Commits pequeños con prefijo: `feat:`, `fix:`, `data:`, `docs:`, `refactor:`, `chore:`, `test:`.
 - **Nunca** subir `.env`, llaves, tokens, PDFs reales con datos personales ni volcados grandes de datos. `~/.config/gh` (el token de Daniel) no se copia ni se imprime.
 
@@ -181,7 +189,7 @@ Si eres un agente trabajando en este repo:
 1. Lee este archivo y la guía de construcción antes de escribir código. Identifica de qué bloque (§2) es la persona con la que trabajas y **quédate en esos archivos**.
 2. Antes de nada corre `quien-soy`. Trabaja **solo** en `~/ws/<usuario>` y en las ramas de esa persona; nunca en `~/hackathon-govtech` ni en `main`. Si `quien-soy` falla, detente y pide a la persona que se registre.
    - **Después de cada cambio verificado** (lo ejecutaste o pasó su prueba), haz commit y `git push -u origin HEAD` a la rama de la persona, sin esperar a que lo pida. Nada sin verificar se sube.
-   - **Antes de cada push**, aplica §9: lee las bitácoras más recientes de los componentes relacionados, verifica la coherencia y actualiza la bitácora de tu componente en el mismo commit.
+   - **Antes de cada push**, revisa `main` (§3: `git fetch`, `git log HEAD..origin/main` y `git merge origin/main` si entró algo, y vuelve a probar) y aplica §9: lee las bitácoras más recientes de los componentes relacionados, verifica la coherencia y actualiza la bitácora de tu componente en el mismo commit.
    - Nunca hagas merge a `main`, force-push, `--no-verify`, ni push a ramas de otros.
 3. Respeta `schemas/`, el vocabulario canónico y las convenciones de §7. Si necesitas cambiar un contrato, **propónlo a la persona**; no lo cambies en silencio.
 4. **No inventes datos, endpoints de datos.gov.co, resultados ni fuentes.** Si algo falta, déjalo como `TODO` explícito o en un `*_mock.py` marcado como simulado.
@@ -201,3 +209,4 @@ Si eres un agente trabajando en este repo:
 | 2026-12-12 | VM compartida: identidad por llave SSH, carpeta `~/ws/<usuario>` y ramas con dueño (`<usuario>/*` o asignadas en `~/.team/ramas.tsv`); push tras cada cambio verificado | Equipo |
 | 2026-12-12 | Bitácora por componente en `docs/componentes/`; se lee (rama del otro) y se actualiza antes de cada push | Equipo |
 | 2026-12-12 | Listas restrictivas = CumplimientoPRO, integrada vía adaptador con salida estandarizada | Equipo |
+| 2026-12-12 | El clon base se sincroniza solo con `origin/main` (cron + fast-forward). Antes de cada push se revisa `main` y se integra con merge (no rebase, para no hacer force-push) | Equipo |
