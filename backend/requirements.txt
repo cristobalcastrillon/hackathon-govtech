@@ -1,0 +1,4 @@
+# Backend RECON-GUARD (Python 3.11). Cada bloque agrega aquí sus dependencias.
+requests>=2.31        # restrictive_lists.py: cliente HTTP de CumplimientoPRO
+jsonschema>=4.21      # pruebas de contratos en schemas/
+pytest>=8.0

@@ -1,0 +1,69 @@
+{
+  "_comentario": "Resultados SIMULADOS de CumplimientoPRO para la demo offline (RESTRICTIVE_LISTS_MODE=demo). Documentos ficticios (prefijo 999), sin datos personales. Lo usa backend/services/restrictive_lists.py.",
+  "_default": {
+    "descripcion": "Cualquier documento no listado: limpio en todas las fuentes",
+    "listas": {
+      "onu": {"estado": "limpio", "encontrados": 0},
+      "procuraduria": {"estado": "limpio", "encontrados": 0},
+      "contraloria": {"estado": "omitida", "encontrados": 0, "motivo": "El portal no admite el tipo de documento NIT"},
+      "ofac": {"estado": "limpio", "encontrados": 0},
+      "pep": {"estado": "limpio", "encontrados": 0},
+      "dian": {"estado": "limpio", "encontrados": 0}
+    }
+  },
+  "999000001": {
+    "descripcion": "Proveedor limpio (persona natural, Contraloría sí aplica)",
+    "listas": {
+      "onu": {"estado": "limpio", "encontrados": 0},
+      "procuraduria": {"estado": "limpio", "encontrados": 0},
+      "contraloria": {"estado": "limpio", "encontrados": 0},
+      "ofac": {"estado": "limpio", "encontrados": 0},
+      "pep": {"estado": "limpio", "encontrados": 0},
+      "dian": {"estado": "limpio", "encontrados": 0}
+    }
+  },
+  "999000002": {
+    "descripcion": "Señal no vinculante: PEP (sube el riesgo, no bloquea)",
+    "listas": {
+      "onu": {"estado": "limpio", "encontrados": 0},
+      "procuraduria": {"estado": "limpio", "encontrados": 0},
+      "contraloria": {"estado": "limpio", "encontrados": 0},
+      "ofac": {"estado": "limpio", "encontrados": 0},
+      "pep": {"estado": "coincidencia", "encontrados": 1, "registros": [{"cargo": "Concejal (ficticio)"}]},
+      "dian": {"estado": "limpio", "encontrados": 0}
+    }
+  },
+  "999000003": {
+    "descripcion": "Hit vinculante: lista consolidada ONU -> HARD_BLOCK",
+    "listas": {
+      "onu": {"estado": "coincidencia", "encontrados": 1, "registros": [{"referencia": "FICTICIA-001"}]},
+      "procuraduria": {"estado": "limpio", "encontrados": 0},
+      "contraloria": {"estado": "omitida", "encontrados": 0, "motivo": "El portal no admite el tipo de documento NIT"},
+      "ofac": {"estado": "coincidencia", "encontrados": 1, "registros": [{"referencia": "FICTICIA-002"}]},
+      "pep": {"estado": "limpio", "encontrados": 0},
+      "dian": {"estado": "limpio", "encontrados": 0}
+    }
+  },
+  "999000004": {
+    "descripcion": "Hit vinculante: antecedentes en Procuraduría (SIRI) -> HARD_BLOCK",
+    "listas": {
+      "onu": {"estado": "limpio", "encontrados": 0},
+      "procuraduria": {"estado": "coincidencia", "encontrados": 1, "registros": [{"analisis": "Inhabilidad vigente (ficticia)"}]},
+      "contraloria": {"estado": "limpio", "encontrados": 0},
+      "ofac": {"estado": "limpio", "encontrados": 0},
+      "pep": {"estado": "limpio", "encontrados": 0},
+      "dian": {"estado": "limpio", "encontrados": 0}
+    }
+  },
+  "999000005": {
+    "descripcion": "Fuente vinculante caída (captcha fallido): ConsultaIncompleta, no se declara limpio",
+    "listas": {
+      "onu": {"estado": "limpio", "encontrados": 0},
+      "procuraduria": {"estado": "no_consultada", "encontrados": 0, "error": "No se pudo resolver el captcha (simulado)"},
+      "contraloria": {"estado": "limpio", "encontrados": 0},
+      "ofac": {"estado": "limpio", "encontrados": 0},
+      "pep": {"estado": "limpio", "encontrados": 0},
+      "dian": {"estado": "limpio", "encontrados": 0}
+    }
+  }
+}

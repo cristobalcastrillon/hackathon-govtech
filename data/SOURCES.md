@@ -19,7 +19,7 @@ Obligatorio para toda fuente que use el proyecto (ver AGENTS.md §6). Una fila p
 | Fuente | Acceso | Uso | Agregó |
 |---|---|---|---|
 | Google Earth Engine · `GOOGLE/DYNAMICWORLD/V1` | API GEE (credenciales en `.env`) | Avance de obras civiles | Guía |
-| CumplimientoPRO (listas restrictivas) | App del equipo, adaptador `restrictive_lists.py` | ONU, OFAC, SIRI, Contraloría, PEP… | Equipo |
+| CumplimientoPRO (listas restrictivas) | App del equipo por HTTP (`RESTRICTIVE_LISTS_MODE=cumplimientopro`), adaptador `backend/services/restrictive_lists.py` | Vinculantes: ONU, SIRI (Procuraduría), Contraloría. Informativas: OFAC, PEP, DIAN ficticios, Banco Mundial, BID, UE | Equipo |
 
 ## Datos simulados (marcar siempre `"simulado": true`)
 
@@ -28,3 +28,4 @@ Obligatorio para toda fuente que use el proyecto (ver AGENTS.md §6). Una fila p
 | `dian_mock.py` | Validación de CUFE DIAN | No hay API pública |
 | RUB (en `vendor_vetting.py`) | Beneficiarios finales | Registro no público |
 | Capital RUES | Patrimonio del proveedor | No está en el dataset abierto |
+| `data/demo/restrictive_lists.json` (modo `demo` de `restrictive_lists.py`) | Respuestas de CumplimientoPRO para documentos ficticios `999000001`–`999000005` y un caso por defecto | La demo debe correr sin internet; los portales con captcha tardan minutos |
