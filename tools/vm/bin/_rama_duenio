@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Imprime el usuario dueño de la rama $1: por prefijo <usuario>/ registrado o por ~/.team/ramas.tsv
+b="$1"
+d=$(awk -F'\t' -v b="$b" '$1==b{print $2}' ~/.team/ramas.tsv | tail -1)
+[[ -n "$d" ]] && { echo "$d"; exit 0; }
+p="${b%%/*}"
+[[ "$b" == */* ]] && awk -F'\t' -v u="$p" '$2==u{f=1} END{exit !f}' ~/.team/equipo.tsv && { echo "$p"; exit 0; }
+exit 1

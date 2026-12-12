@@ -45,16 +45,17 @@ La VM tiene **un solo usuario Linux (`equipo`)** para los tres y **una sola cuen
 **Quién eres = tu llave SSH.** Al conectarte, `~/.team/identidad.sh` identifica tu llave y exporta `DEV_USER`, `DEV_NAME` y tu autor de git. Los commits salen con **tu nombre**, aunque el push use las credenciales de Daniel.
 
 - La primera vez (desde tu propia conexión SSH):
-  `registrarme <usuario> "Nombre Apellido" <email> [tema]`
-  Esto registra tu llave en `~/.team/equipo.tsv` y crea **tu carpeta** `~/ws/<usuario>` en la rama `<usuario>/<tema>`.
+  `registrarme <usuario> "Nombre Apellido" <email> [rama]`
+  Esto registra tu llave en `~/.team/equipo.tsv`, te asigna la rama (por defecto `<usuario>/trabajo`) en `~/.team/ramas.tsv` y crea **tu carpeta** `~/ws/<usuario>` en esa rama. Si la rama estaba abierta en el clon base con cambios sin commit, **los mueve a tu carpeta**.
 - Para ver quién eres en cualquier momento: `quien-soy`.
 
 **Reglas:**
 - **Cada persona trabaja solo en `~/ws/<usuario>`** (un *git worktree* propio). `~/hackathon-govtech` es el clon base: no se trabaja ahí ni se cambia su rama, porque se la cambiarías a los demás.
-- Ramas: siempre `<usuario>/<tema>` (p. ej. `daniel/vendors`). Para un tema nuevo, dentro de tu carpeta: `git switch -c <usuario>/<tema> origin/main`.
+- Ramas: cada rama tiene **un dueño**. Son tuyas las que empiezan por `<usuario>/` y las que te asignes con `asignar-rama <rama>` (sirve para nombres libres como `nucleo-sin-interfaz` o `feat/vendors`). Una rama ya asignada a otra persona no se puede reclamar. Para un tema nuevo, dentro de tu carpeta: `git switch -c <usuario>/<tema> origin/main`.
+- Ramas actuales: `nucleo-sin-interfaz` (Daniel), `feat/vendors` (Juan). La asignación real vive en `~/.team/ramas.tsv`.
 - **Después de cada cambio verificado** (corre, o pasa su prueba): commit + `git push -u origin HEAD` **a tu rama**. Así nada se pierde y los demás ven tu avance.
 - Hooks activos (`~/.team/hooks`), que bloquean:
-  - commits sin identidad, en `main` o en ramas que no empiezan por tu `<usuario>/`;
+  - commits sin identidad, en `main` o en ramas que no son tuyas;
   - push a `main` o a la rama de otra persona.
 - Integrar a `main` = Pull Request en GitHub (`gh pr create`), revisado por otra persona, merge con **squash**. Integra al menos 2 veces al día para no acumular conflictos.
 - Antes de abrir PR: `git fetch origin && git rebase origin/main`. Los conflictos los resuelve quien abre el PR.
@@ -158,7 +159,7 @@ El primer contrato ya está definido: [`schemas/restrictive_lists_result.schema.
 Si eres un agente trabajando en este repo:
 
 1. Lee este archivo y la guía de construcción antes de escribir código. Identifica de qué bloque (§2) es la persona con la que trabajas y **quédate en esos archivos**.
-2. Antes de nada corre `quien-soy`. Trabaja **solo** en `~/ws/<usuario>` y en ramas `<usuario>/*` de esa persona; nunca en `~/hackathon-govtech` ni en `main`. Si `quien-soy` falla, detente y pide a la persona que se registre.
+2. Antes de nada corre `quien-soy`. Trabaja **solo** en `~/ws/<usuario>` y en las ramas de esa persona; nunca en `~/hackathon-govtech` ni en `main`. Si `quien-soy` falla, detente y pide a la persona que se registre.
    - **Después de cada cambio verificado** (lo ejecutaste o pasó su prueba), haz commit y `git push -u origin HEAD` a la rama de la persona, sin esperar a que lo pida. Nada sin verificar se sube.
    - Nunca hagas merge a `main`, force-push, `--no-verify`, ni push a ramas de otros.
 3. Respeta `schemas/`, el vocabulario canónico y las convenciones de §7. Si necesitas cambiar un contrato, **propónlo a la persona**; no lo cambies en silencio.
@@ -176,5 +177,5 @@ Si eres un agente trabajando en este repo:
 | 2026-12-12 | Repo común + esta guía. Arquitectura y stack según `docs/guia_construccion_app_emergencia.md` | Equipo |
 | 2026-12-12 | Esquemas de datos en `schemas/`; `contracts/` queda solo para Solidity | Equipo |
 | 2026-12-12 | Dinero en pesos COP enteros (`BIGINT`); solo el ledger usa centavos | Equipo (confirmar: la propuesta habla de centavos) |
-| 2026-12-12 | VM compartida: identidad por llave SSH, carpeta `~/ws/<usuario>` y ramas `<usuario>/*`; push tras cada cambio verificado | Equipo |
+| 2026-12-12 | VM compartida: identidad por llave SSH, carpeta `~/ws/<usuario>` y ramas con dueño (`<usuario>/*` o asignadas en `~/.team/ramas.tsv`); push tras cada cambio verificado | Equipo |
 | 2026-12-12 | Listas restrictivas = CumplimientoPRO, integrada vía adaptador con salida estandarizada | Equipo |

@@ -1,24 +1,44 @@
 #!/usr/bin/env bash
-# Uso: registrarme <usuario> "Nombre Apellido" <email> [tema]
+# Uso: registrarme <usuario> "Nombre Apellido" <email> [rama]
+#   rama: nombre completo de la rama (existente o nueva). Por defecto <usuario>/trabajo.
+#   Si la rama está abierta en el clon base (~/hackathon-govtech), mueve sus cambios a tu carpeta.
 set -euo pipefail
 REPO="$HOME/hackathon-govtech"
-[[ $# -ge 3 ]] || { echo 'Uso: registrarme <usuario> "Nombre Apellido" <email> [tema]'; exit 1; }
-u="$1"; n="$2"; e="$3"; tema="${4:-trabajo}"
+[[ $# -ge 3 ]] || { echo 'Uso: registrarme <usuario> "Nombre Apellido" <email> [rama]'; exit 1; }
+u="$1"; n="$2"; e="$3"; br="${4:-$1/trabajo}"
 [[ "$u" =~ ^[a-z0-9-]+$ ]] || { echo "usuario: solo minúsculas, números y guiones"; exit 1; }
+[[ "$br" != "main" ]] || { echo "No puedes trabajar en main."; exit 1; }
 fp=$(_huella) || { echo "No pude determinar tu llave SSH."; exit 1; }
-if awk -F'\t' -v f="$fp" '$1==f{found=1} END{exit !found}' ~/.team/equipo.tsv; then
+if awk -F'\t' -v f="$fp" '$1==f{x=1} END{exit !x}' ~/.team/equipo.tsv; then
   echo "Esta llave ya está registrada:"; quien-soy; exit 1; fi
-if awk -F'\t' -v u="$u" '$2==u{found=1} END{exit !found}' ~/.team/equipo.tsv; then
-  echo "El usuario '$u' ya existe con otra llave. Si es tuyo desde otro equipo, pide que agreguen la huella $fp en ~/.team/equipo.tsv"; exit 1; fi
+if awk -F'\t' -v u="$u" '$2==u{x=1} END{exit !x}' ~/.team/equipo.tsv; then
+  echo "El usuario '$u' ya existe con otra llave. Pide que agreguen la huella $fp en ~/.team/equipo.tsv"; exit 1; fi
+if d=$(_rama_duenio "$br") && [[ "$d" != "$u" ]]; then
+  echo "La rama '$br' ya es de '$d'."; exit 1; fi
 printf '%s\t%s\t%s\t%s\n' "$fp" "$u" "$n" "$e" >> ~/.team/equipo.tsv
+_rama_duenio "$br" >/dev/null || printf '%s\t%s\n' "$br" "$u" >> ~/.team/ramas.tsv
+
 git -C "$REPO" fetch -q origin
-ws="$HOME/ws/$u"; br="$u/$tema"
-if [[ ! -d "$ws" ]]; then
-  if git -C "$REPO" show-ref -q --verify "refs/remotes/origin/$br"; then
-    git -C "$REPO" worktree add -q "$ws" -b "$br" --track "origin/$br"
-  else
-    git -C "$REPO" worktree add -q --no-track "$ws" -b "$br" origin/main
+ws="$HOME/ws/$u"
+[[ -d "$ws" ]] && { echo "Ya existe $ws"; exit 0; }
+stash=""
+if [[ "$(git -C "$REPO" symbolic-ref --short -q HEAD)" == "$br" ]]; then
+  echo "La rama '$br' está abierta en $REPO; muevo tus cambios a $ws ..."
+  if [[ -n "$(git -C "$REPO" status --porcelain)" ]]; then
+    git -C "$REPO" stash push -u -q -m "registrarme:$u:$br" && stash=1
   fi
+  git -C "$REPO" switch -q main
 fi
-echo "Listo. Tu carpeta de trabajo: $ws (rama $br)."
+if git -C "$REPO" show-ref -q --verify "refs/heads/$br"; then
+  git -C "$REPO" worktree add -q "$ws" "$br"
+elif git -C "$REPO" show-ref -q --verify "refs/remotes/origin/$br"; then
+  git -C "$REPO" worktree add -q "$ws" -b "$br" --track "origin/$br"
+else
+  git -C "$REPO" worktree add -q --no-track "$ws" -b "$br" origin/main
+fi
+if [[ -n "$stash" ]]; then
+  if git -C "$ws" stash pop -q; then echo "Cambios sin commit movidos a $ws."
+  else echo "⚠️  No pude aplicar tus cambios limpios; siguen guardados: git -C $ws stash list"; fi
+fi
+echo "Listo. Tu carpeta: $ws (rama $br)."
 echo "Abre una terminal nueva o corre: source ~/.team/identidad.sh && cd $ws"
