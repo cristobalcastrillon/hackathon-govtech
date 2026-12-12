@@ -4,7 +4,10 @@ from datetime import datetime
 from pathlib import Path
 from werkzeug.security import generate_password_hash, check_password_hash
 
-DB_PATH = Path(__file__).parent / "cumpi-data" / "cumpi.db"
+import os
+
+# CUMPI_DB_PATH permite usar otra base (p. ej. en pruebas); por defecto, la de siempre.
+DB_PATH = Path(os.environ.get("CUMPI_DB_PATH") or Path(__file__).parent / "cumpi-data" / "cumpi.db")
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 SCHEMA = """
@@ -258,27 +261,78 @@ def captura_es_de_empresa(nombre_archivo, empresa_id):
     return False
 
 
+_MOTIVO_INTERRUMPIDA = ("La consulta se interrumpió antes de terminar esta fuente "
+                        "(el servidor se reinició). Usa «Reintentar fuentes fallidas».")
+
+
+def cerrar_fuentes_interrumpidas(job: dict) -> dict:
+    """BUG-02/04. Las fuentes que seguían en cola o buscando cuando el proceso murió pasan a
+    "no consultada" (motivo: interrumpida), dentro de resultados y de progreso, para que el
+    chat, el reporte y los contadores coincidan. Las ya terminadas se conservan."""
+    progreso = job.get("progreso") or []
+    resultados = job.get("resultados") or []
+    es_juridica = (job.get("datos") or {}).get("tipo_persona") == "juridica"
+    hechas = {r.get("lista_id") for r in resultados if isinstance(r, dict)}
+    for p in progreso:
+        if p.get("es_separador"):
+            if p.get("status") in ("buscando", "en_cola"):
+                p.update(status="error", log="Interrumpida")
+            continue
+        if p.get("estado"):
+            continue
+        p.update(status="error", estado="no_consultada", log="Interrumpida")
+        lid = p.get("lista")
+        if not es_juridica and lid and lid not in hechas:
+            resultados.append({
+                "lista_id": lid, "lista_nombre": p.get("nombre") or lid,
+                "estado": "no_consultada", "estado_texto": "No se pudo consultar",
+                "error": _MOTIVO_INTERRUMPIDA, "interrumpida": True,
+                "encontrados": 0, "registros": [],
+            })
+            hechas.add(lid)
+    job["progreso"], job["resultados"] = progreso, resultados
+    return job
+
+
+def contadores_job(job: dict) -> tuple:
+    """(completadas, total) a partir de progreso: sirven también para jobs cargados de la
+    base, que no guardan esos contadores (BUG-02)."""
+    filas = [p for p in (job.get("progreso") or []) if not p.get("es_separador")]
+    return sum(1 for p in filas if p.get("estado")), len(filas)
+
+
 def marcar_jobs_huerfanos_como_error():
     """
     Al arrancar el worker, marca como 'error' los jobs que quedaron en 'running'
-    o 'pending'. Tras un reinicio/crash esos jobs perdieron su thread y nunca
-    terminarían, dejando al frontend polleando indefinidamente ("se queda pensando").
-    Devuelve el número de jobs recuperados.
+    o 'pending', y cierra como "no consultada (interrumpida)" sus fuentes sin terminar.
+    Tras un reinicio/crash esos jobs perdieron su thread y nunca terminarían, dejando al
+    frontend polleando indefinidamente. Devuelve el número de jobs recuperados.
     """
     try:
         from datetime import datetime
         with get_db() as conn:
-            # El resumen explica al usuario por qué la consulta quedó incompleta
-            cur = conn.execute(
-                "UPDATE jobs SET status='error', finished_at=?, "
-                "resumen=CASE WHEN IFNULL(resumen,'')='' THEN ? ELSE resumen END "
-                "WHERE status IN ('running','pending')",
-                (datetime.now().isoformat(),
-                 "⚠️ **Consulta interrumpida** — el servidor se reinició mientras se consultaba. "
-                 "Las fuentes que no alcanzaron a terminar aparecen como no consultadas: repite la consulta.")
-            )
-            return cur.rowcount
-    except Exception:
+            filas = conn.execute(
+                "SELECT id, progreso, resultados, resumen, datos FROM jobs "
+                "WHERE status IN ('running','pending')").fetchall()
+            for f in filas:
+                job = cerrar_fuentes_interrumpidas({
+                    "progreso": json.loads(f["progreso"] or "[]"),
+                    "resultados": json.loads(f["resultados"] or "[]"),
+                    "datos": json.loads(f["datos"] or "{}"),
+                })
+                resumen = f["resumen"] or (
+                    "⚠️ **Consulta interrumpida** — el servidor se reinició mientras se consultaba. "
+                    "Las fuentes que alcanzaron a terminar se conservan; las demás aparecen como no "
+                    "consultadas. Puedes reintentar solo las fuentes fallidas.")
+                conn.execute(
+                    "UPDATE jobs SET status='error', finished_at=?, progreso=?, resultados=?, resumen=? "
+                    "WHERE id=?",
+                    (datetime.now().isoformat(),
+                     json.dumps(job["progreso"], ensure_ascii=False),
+                     json.dumps(job["resultados"], ensure_ascii=False), resumen, f["id"]))
+            return len(filas)
+    except Exception as e:
+        print(f"[init] error al cerrar jobs huérfanos: {e}", flush=True)
         return 0
 
 
@@ -625,7 +679,10 @@ def crear_consulta(usuario_id, empresa_id, contraparte_id=None, titulo=None, lis
 def get_consultas(empresa_id, limite=60):
     conn = get_db()
     rows = conn.execute(
-        """SELECT c.*, cp.nombre AS contraparte_nombre, cp.tipo_contraparte, cp.origen
+        """SELECT c.*, cp.nombre AS contraparte_nombre, cp.tipo_contraparte, cp.origen,
+                  (SELECT COUNT(*) FROM mensajes m
+                    WHERE m.consulta_id = c.id AND m.rol = 'user'
+                      AND json_extract(m.metadata, '$.listas') IS NOT NULL) AS analisis
            FROM consultas c
            LEFT JOIN contrapartes cp ON c.contraparte_id = cp.id AND cp.empresa_id = c.empresa_id
            WHERE c.empresa_id=?

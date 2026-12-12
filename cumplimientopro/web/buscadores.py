@@ -1205,11 +1205,15 @@ def _run_con_timeout(fn, datos, timeout=_FAST_TIMEOUT):
     return result.get("r")
 
 
-def _job_log(job: dict, lista_id: str, msg: str):
-    """Thread-safe: actualiza el log de progreso de una lista en el job."""
+def _job_log(job: dict, lista_id: str, msg: str, status: str = None):
+    """Thread-safe: actualiza el log (y opcionalmente el status) de una lista en el job."""
     for p in job["progreso"]:
         if p["lista"] == lista_id:
             p["log"] = msg
+            if status:
+                p["status"] = status
+                if status == "buscando":
+                    p["started_at"] = datetime.now().isoformat()
             break
 
 
@@ -1343,7 +1347,7 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
             return _finalizar_resultado(lista_id, resultado)
 
     # ── Ejecutar ──
-    _job_log(job, pkey, "Consultando...")
+    _job_log(job, pkey, "Consultando...", status="buscando")
     _t0 = time.time()
     print(f"[{lista_id}] inicio ({_telemetria()})", file=sys.__stdout__, flush=True)
     try:
@@ -1385,6 +1389,7 @@ def _marcar_progreso(p: dict, resultado: dict):
     p["estado"] = estado
     p["status"] = _ESTADO_A_STATUS[estado]
     p["encontrados"] = resultado.get("encontrados", 0)
+    p["finished_at"] = datetime.now().isoformat()
     if estado == "no_consultada":
         p["log"] = "No se pudo consultar"
     elif estado == "omitida":
@@ -1395,12 +1400,16 @@ def _marcar_progreso(p: dict, resultado: dict):
         p["log"] = _ESTADO_TEXTO[estado]
 
 
-def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int = None):
-    """Ejecuta las búsquedas en paralelo (rápidas) y secuencial (CAPTCHA/subprocess)."""
+def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int = None,
+                       previos: dict = None):
+    """Ejecuta las búsquedas en paralelo (rápidas) y secuencial (CAPTCHA/subprocess).
+    previos: {lista_id: resultado} ya obtenidos (reintento): no se vuelven a consultar."""
+    previos = previos or {}
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     job = _jobs[job_id]
     job["status"] = "running"
+    job["listas"] = list(listas)   # única fuente de verdad de lo que se ejecutó (BUG-10)
     job["total_listas"] = len(listas)
     job["completadas"] = 0
     _progress_lock = threading.Lock()
@@ -1413,10 +1422,17 @@ def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int 
     # Inicializar progreso para TODAS las listas
     for lid in listas:
         meta = LISTAS.get(lid, {})
-        job["progreso"].append({"lista": lid, "nombre": meta.get("nombre", lid), "status": "buscando", "log": ""})
-    save_job(job_id, job)
+        # "en_cola" hasta que empiece de verdad (BUG-04): antes todas salían "buscando"
+        job["progreso"].append({"lista": lid, "nombre": meta.get("nombre", lid), "status": "en_cola",
+                                "log": "En cola"})
+        if lid in previos:
+            _marcar_progreso(job["progreso"][-1], previos[lid])
+            job["progreso"][-1]["log"] = "Conservado de la consulta anterior"
 
-    results_map = {}  # lista_id → resultado
+    results_map = dict(previos)  # lista_id → resultado
+    job["completadas"] = len(results_map)
+    job["resultados"] = [results_map[l] for l in listas if l in results_map]
+    save_job(job_id, job)
 
     def _registrar_resultado(lid, resultado):
         """Thread-safe: registra resultado y actualiza progreso."""
@@ -1440,7 +1456,7 @@ def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int 
     #   3º ICIJ al final (carga 700 MB sin competir con Chromium)
     fast_sin_icij = [l for l in fast_listas if l != "icij"]
     fast_icij     = [l for l in fast_listas if l == "icij"]
-    orden_serial  = fast_sin_icij + heavy_listas + fast_icij
+    orden_serial  = [l for l in fast_sin_icij + heavy_listas + fast_icij if l not in previos]
 
     for lid in orden_serial:
         try:
@@ -1556,6 +1572,34 @@ def lanzar_busquedas(listas: list, datos: dict, consulta_id: int = None) -> str:
     return job_id
 
 
+def lanzar_reintento(job_id_original: str) -> str:
+    """BUG-04. Nuevo job con las mismas listas y datos: conserva los resultados que sí
+    terminaron y vuelve a consultar solo las fuentes no consultadas. Devuelve el job_id
+    nuevo, o lanza ValueError si no aplica."""
+    job = get_job(job_id_original)
+    if not job:
+        raise ValueError("Consulta no encontrada")
+    if job.get("status") not in ("done", "error"):
+        raise ValueError("La consulta todavía está en curso")
+    datos = dict(job.get("datos") or {})
+    if datos.get("tipo_persona") == "juridica":
+        raise ValueError("El reintento parcial aún no está disponible para personas jurídicas")
+    resultados = [r for r in (job.get("resultados") or []) if isinstance(r, dict)]
+    listas = job.get("listas") or [p["lista"] for p in job.get("progreso") or []
+                                   if p.get("lista") in LISTAS]
+    previos = {r["lista_id"]: r for r in resultados
+               if r.get("lista_id") in listas and r.get("estado") != "no_consultada"}
+    if len(previos) == len(listas):
+        raise ValueError("No hay fuentes fallidas para reintentar")
+    datos["reintento_de"] = job_id_original
+    job_id = nuevo_job(datos=datos)
+    t = threading.Thread(target=_job_runner,
+                         args=(ejecutar_busquedas, job_id, listas, datos, None, previos),
+                         daemon=True)
+    t.start()
+    return job_id
+
+
 def lanzar_busquedas_juridica(listas: list, datos: dict, representantes: list,
                                consulta_id: int = None) -> str:
     """
@@ -1627,6 +1671,7 @@ def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
     """Consulta la EMPRESA (razón social / NIT) y a cada representante legal."""
     job = _jobs[job_id]
     job["status"] = "running"
+    job["listas"] = list(listas)
     orig_stdout = sys.stdout
 
     nombre_empresa = (datos_empresa.get("nombre") or "").strip()

@@ -297,7 +297,8 @@ async function cargar(){
     document.getElementById('s-plan').textContent=c.plan_nombre||'Sin plan';
     document.getElementById('s-adicionales').textContent=c.tiene_plan?(c.consultas_adicionales||0):'—';
     document.getElementById('s-costo').textContent=c.costo_consulta_adicional?`Costo adicional: ${money(c.costo_consulta_adicional)}`:'Incluidas en plan';
-    document.getElementById('s-analisis').textContent=(d.consultas||[]).length;
+    // BUG-08: solo consultas con al menos un análisis lanzado
+    document.getElementById('s-analisis').textContent=(d.consultas||[]).reduce((n,c)=>n+(c.analisis||0),0);
 
     if(c.tiene_plan && c.total>0){
       const pct=Math.round((c.usadas/c.total)*100);
@@ -393,10 +394,11 @@ async function cargar(){
 
     // Consultas
     const consultasTbody=document.getElementById('consultas-tbody');
-    if((d.consultas||[]).length===0){
+    const conAnalisis=(d.consultas||[]).filter(q=>(q.analisis||0)>0);
+    if(conAnalisis.length===0){
       consultasTbody.innerHTML='<tr class="empty-row"><td colspan="4">Sin análisis realizados aún</td></tr>';
     } else {
-      consultasTbody.innerHTML=d.consultas.map(q=>`
+      consultasTbody.innerHTML=conAnalisis.map(q=>`
         <tr>
           <td>${esc(fmt(q.created_at))}</td>
           <td><a href="/" style="color:var(--azul);text-decoration:none;font-weight:600">${esc(q.contraparte_nombre||q.titulo||'—')}</a></td>

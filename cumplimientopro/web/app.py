@@ -1016,12 +1016,30 @@ def api_job_status(job_id):
     # Incluir job_id y progreso general en la respuesta
     resp = dict(job)
     resp["job_id"] = job_id
-    total = job.get("total_listas", 0)
-    completadas = job.get("completadas", 0)
+    # Jobs cargados de la base no traen los contadores: se derivan del progreso (BUG-02)
+    hechas_prog, total_prog = db.contadores_job(job)
+    total = job.get("total_listas") or total_prog
+    completadas = job.get("completadas") or hechas_prog
     resp["total_listas"] = total
     resp["completadas"] = completadas
     resp["porcentaje"] = round((completadas / total * 100) if total > 0 else 0)
     return jsonify(resp)
+
+
+@app.route("/api/job/<job_id>/reintentar", methods=["POST"])
+@rate_limit("30 per hour")
+@login_required
+def api_job_reintentar(job_id):
+    """Reintenta solo las fuentes no consultadas de un job (BUG-04). No descuenta cupo:
+    la consulta ya se cobró al lanzarla."""
+    job = bus.get_job(job_id)
+    if not job or not _job_es_de_empresa(job):
+        return jsonify({"error": "Job no encontrado"}), 404
+    try:
+        nuevo = bus.lanzar_reintento(job_id)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"job_id": nuevo, "ok": True})
 
 
 def _guardar_resultados_job(job: dict):
