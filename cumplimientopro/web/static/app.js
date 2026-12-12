@@ -1963,11 +1963,18 @@ function handleDrop(e) {
 }
 
 function usarDatosExtraidos() {
-  const d = state.datosExtraidos || {};
+  const d = Object.assign({}, state.datosExtraidos || {});   // copia: no se altera lo extraído
   if (d.nombres || d.apellidos) {
     document.getElementById('cp-nombre').value = [d.nombres, d.apellidos].filter(Boolean).join(' ');
   }
   if (d.razon_social) document.getElementById('cp-nombre').value = d.razon_social;
+  // Empresa (RUT o cámara de comercio): el documento principal es el NIT. Antes el NIT solo
+  // iba a "NIT empresa" y "Número documento / NIT" quedaba vacío.
+  const esEmpresa = !!(d.razon_social || d.tipo_empresa || /jur[ií]dica/i.test(d.tipo_contribuyente || ''));
+  if (esEmpresa && d.nit && !d.numero_doc) {
+    d.tipo_doc = 'NIT';
+    d.numero_doc = d.nit;
+  }
   if (d.tipo_doc) {
     const sel = document.getElementById('cp-tipdoc');
     const t = String(d.tipo_doc).toUpperCase().replace(/[^A-Z]/g, '');
