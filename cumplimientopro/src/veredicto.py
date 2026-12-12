@@ -72,6 +72,25 @@ def asegurar(texto):
     return texto
 
 
+ERROR_IA = "No se pudo analizar el resultado con IA"
+
+
+def _log_error_ia(e, contenido):
+    """BUG-03: registra el error completo de la IA (cuerpo incluido) y la forma de la
+    petición, sin la imagen ni datos personales."""
+    cuerpo = getattr(e, "body", None) or getattr(e, "response", None) or getattr(e, "message", None)
+    if isinstance(contenido, str):
+        forma = f"texto ({len(contenido)} caracteres)"
+    else:
+        partes = [k for msg in contenido for p in msg.get("parts", []) for k in p]
+        mimes = [p["inline_data"].get("mime_type") for msg in contenido
+                 for p in msg.get("parts", []) if "inline_data" in p]
+        tam = [len(p["inline_data"].get("data") or "") for msg in contenido
+               for p in msg.get("parts", []) if "inline_data" in p]
+        forma = f"partes={partes} mime={mimes} base64_len={tam}"
+    print(f"[ia] error {type(e).__name__}: {e!r} | cuerpo={cuerpo!r} | peticion: {forma}", flush=True)
+
+
 def con_llm(model, contenido):
     """Pide el análisis al LLM (texto, o lista de partes con imagen/PDF) y garantiza
     que empiece con la línea de veredicto."""
@@ -82,7 +101,8 @@ def con_llm(model, contenido):
     try:
         return asegurar(model.generate_content(contenido).text)
     except Exception as e:
-        return formatear(INDETERMINADO, f"No se pudo analizar el resultado con IA: {e}")
+        _log_error_ia(e, contenido)
+        return formatear(INDETERMINADO, f"{ERROR_IA}: {e}")
 
 
 def con_veredicto_fijo(model, prompt, veredicto, respaldo):

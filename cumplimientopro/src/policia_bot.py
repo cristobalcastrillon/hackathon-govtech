@@ -1,3 +1,4 @@
+import uuid
 import os
 import time
 import random
@@ -151,7 +152,7 @@ def _intentar_policia(tipo_id_codigo: str, numero_documento: str) -> dict:
         screenshots_dir = Path(__file__).parent.parent / "web" / "static" / "screenshots"
         screenshots_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime('%Y%m%d%H%M%S')
-        fname = f"policia_{numero_documento}_{ts}.png"
+        fname = f"policia_{ts}_{uuid.uuid4().hex[:12]}.png"  # sin cédula (BUG-22/SEC-01)
         screenshot_url = ""
 
         if not exito_captcha:

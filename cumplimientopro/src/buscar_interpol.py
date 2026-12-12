@@ -116,7 +116,11 @@ def _coincidencia(notice, buscadas):
     todas = apellidos | nombres
     if todas == buscadas:
         return "exacta"
-    if todas <= buscadas or buscadas <= todas:
+    if todas <= buscadas:
+        return "alta"
+    # Lo buscado está dentro de un nombre más largo: solo "alta" si al registro le sobra
+    # a lo sumo una palabra ("Daniel Lopez" en "Jorge Daniel Lopez Villalta" = parcial).
+    if buscadas <= todas and len(todas - buscadas) <= 1:
         return "alta"
     return "parcial"
 
@@ -127,6 +131,7 @@ def _registro(tipo, notice, nivel):
     return {
         "nombre": f"{notice.get('forename') or ''} {notice.get('name') or ''}".strip(),
         "notificacion": TIPOS[tipo][1],
+        "tipo_notificacion": tipo,
         "coincidencia": nivel,
         "nacionalidad": ", ".join(notice.get("nationalities") or []),
         "fecha_nacimiento": notice.get("date_of_birth") or "",

@@ -1,3 +1,4 @@
+import uuid
 import sys
 import os
 import time
@@ -243,7 +244,7 @@ def _generar_antecedentes_raw(tipo_id: int, numero_documento: str, nombre: str =
                     pdf_tmp = f"/tmp/procuraduria_{numero_documento}_{datetime.now().strftime('%Y%m%d%H%M%S')}.pdf"
                     screenshots_dir = Path(__file__).parent.parent / "web" / "static" / "screenshots"
                     screenshots_dir.mkdir(parents=True, exist_ok=True)
-                    fname = f"procuraduria_{numero_documento}_{datetime.now().strftime('%Y%m%d%H%M%S')}.png"
+                    fname = f"procuraduria_{datetime.now().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:12]}.png"  # sin cédula (BUG-22)
                     screenshot_path = str(screenshots_dir / fname)
 
                     with page.expect_download(timeout=60000) as download_info:

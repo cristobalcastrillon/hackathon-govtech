@@ -125,17 +125,33 @@ def _interpretar_respuesta(status: int, data, texto: str = "") -> dict:
     return data
 
 
-def _consulta_directa(url: str, params: dict) -> dict:
-    """Llamada HTTP directa (la API responde sin cookies de navegador; verificado 2026-10)."""
-    try:
-        r = requests.get(url, params=params, timeout=45,
-                         headers={"Accept": "application/json", "User-Agent": _UA,
-                                  "Origin": "https://consultaprocesos.ramajudicial.gov.co",
-                                  "Referer": "https://consultaprocesos.ramajudicial.gov.co/"})
-    except requests.Timeout:
-        raise RamaJudicialError("La API de la Rama Judicial no respondió a tiempo")
-    except requests.RequestException as e:
-        raise RamaJudicialError(f"No se pudo conectar con la API de la Rama Judicial: {type(e).__name__}")
+def _etapa(etapa: str, t0: float):
+    """BUG-06: deja en el log en qué etapa va (o se quedó) la consulta y cuánto lleva."""
+    print(f"[rama_judicial] {etapa} ({time.time() - t0:.1f}s)", flush=True)
+
+
+def _consulta_directa(url: str, params: dict, intentos: int = 2, timeout: int = 30) -> dict:
+    """Llamada HTTP directa (la API responde sin cookies de navegador; verificado 2026-10).
+    Un timeout o corte de conexión transitorio se reintenta con espera creciente (BUG-06)."""
+    t0 = time.time()
+    for intento in range(1, intentos + 1):
+        try:
+            _etapa(f"API directa, pagina={params.get('pagina')}, intento {intento}/{intentos}", t0)
+            r = requests.get(url, params=params, timeout=timeout,
+                             headers={"Accept": "application/json", "User-Agent": _UA,
+                                      "Origin": "https://consultaprocesos.ramajudicial.gov.co",
+                                      "Referer": "https://consultaprocesos.ramajudicial.gov.co/"})
+            break
+        except (requests.Timeout, requests.ConnectionError) as e:
+            _etapa(f"API directa: {type(e).__name__} en intento {intento}", t0)
+            if intento == intentos:
+                if isinstance(e, requests.Timeout):
+                    raise RamaJudicialError("La API de la Rama Judicial no respondió a tiempo")
+                raise RamaJudicialError(f"No se pudo conectar con la API de la Rama Judicial: {type(e).__name__}")
+            time.sleep(2 * intento)
+        except requests.RequestException as e:
+            raise RamaJudicialError(f"No se pudo conectar con la API de la Rama Judicial: {type(e).__name__}")
+    _etapa(f"API directa respondió HTTP {r.status_code}", t0)
     try:
         data = r.json()
     except ValueError:
@@ -215,8 +231,11 @@ def buscar_procesos_api(nombre: str, tipo_persona: str, cod_despacho: str = "", 
         # Posible bloqueo (WAF/cookies): reintentar desde un navegador real
         from urllib.parse import urlencode
         api_full = f"{PROC_URL}?{urlencode(qs_params)}"
+        t_nav = time.time()
+        _etapa("respaldo con navegador", t_nav)
         try:
             data = _consulta_navegador(api_full)
+            _etapa("respaldo con navegador terminado", t_nav)
         except DemasiadosResultados:
             raise
         except Exception as e_nav:
