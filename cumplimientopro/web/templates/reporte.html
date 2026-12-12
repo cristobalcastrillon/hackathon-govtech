@@ -70,7 +70,7 @@
     <div class="rpt-table-scroll">
       <table class="rpt-detail-table">
         {%- for key, val in reg.campos.items() %}
-        <tr><th>{{ key|replace('_', ' ')|capitalize }}</th><td>{{ valor(val) }}</td></tr>
+        <tr><th>{{ ETIQUETAS_CAMPO.get(key, key|replace('_', ' ')|capitalize) }}</th><td>{{ valor(val) }}</td></tr>
         {%- endfor %}
       </table>
     </div>
@@ -732,7 +732,7 @@
 
 <!-- ── Barra de acciones (flotante) ──────────────────────────────── -->
 <div class="rpt-actions-bar no-print">
-  <button type="button" class="rpt-action-btn rpt-btn-back" onclick="if (window.opener) { window.close(); } else { window.location.href = '/'; }">
+  <button type="button" class="rpt-action-btn rpt-btn-back" onclick="volverDesdeReporte()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
     Volver
   </button>
@@ -742,5 +742,18 @@
   </button>
 </div>
 
+<script>
+  /* BUG-23: el reporte se abre en una pestaña nueva con rel="noopener" (sin window.opener).
+     Si esta pestaña se puede cerrar (solo tiene esta página), "Volver" la cierra y deja
+     visible la app; si no, navega a la app en la misma pestaña. */
+  function volverDesdeReporte() {
+    if (history.length <= 1) {
+      window.close();
+      setTimeout(function () { if (!window.closed) window.location.href = '/'; }, 200);
+    } else {
+      window.location.href = '/';
+    }
+  }
+</script>
 </body>
 </html>

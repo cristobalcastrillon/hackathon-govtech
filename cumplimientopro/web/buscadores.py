@@ -262,6 +262,53 @@ def _alias_coincidente(variantes: list, q: set, nombre_principal: str) -> str:
     return ""
 
 
+def _motivo_coincidencia(variantes: list, q: set, por_doc: bool, doc: str) -> dict:
+    """match_on (documento | nombre | alias), valor_coincidente y score (0–1) de un registro.
+
+    score = palabras en común / palabras del más largo entre la consulta y el nombre."""
+    import matcher_nombres as mn
+    if por_doc:
+        return {"match_on": "documento", "valor_coincidente": doc, "score": 1.0, "fuerte": True}
+    mejor = None
+    for pos, v in enumerate(variantes):
+        t = set(mn.tokens(v))
+        comunes = len(q & t)
+        if not t or not comunes:
+            continue
+        score = round(comunes / max(len(q), len(t)), 2)
+        if mejor is None or score > mejor[0]:
+            mejor = (score, pos, v, t)
+    if mejor is None:
+        return {"match_on": "nombre", "valor_coincidente": "", "score": 0.0, "fuerte": False}
+    score, pos, v, t = mejor
+    # Fuerte: todas las palabras de uno están en el otro, comparten al menos 2 (o todas, si
+    # la consulta tiene una sola) y al registro le falta a lo sumo un nombre de la consulta.
+    fuerte = ((q <= t or t <= q) and len(q & t) >= min(2, len(q)) and len(t - q) <= 1)
+    return {"match_on": "nombre" if pos == 0 else "alias", "valor_coincidente": v,
+            "score": score, "fuerte": fuerte}
+
+
+def _explicar_coincidencia(nombre_consultado: str, valor: str, match_on: str, fuerte: bool) -> str:
+    """Por qué un registro coincide con el nombre consultado, en una frase legible:
+    qué nombre o alias, qué palabras comparte y cuáles tiene de más o de menos."""
+    import matcher_nombres as mn
+    q = mn.tokens(nombre_consultado)
+    t = mn.tokens(valor)
+    comunes = [x.upper() for x in t if x in q]
+    sobran = [x.upper() for x in t if x not in q]
+    faltan = [x.upper() for x in q if x not in t]
+    campo = "alias" if match_on == "alias" else "nombre"
+    texto = f"Por {campo} «{valor}»: comparte {', '.join(comunes) or 'ninguna palabra'}"
+    if sobran:
+        texto += f"; el registro además tiene {', '.join(sobran)}, que no se buscaron"
+    if faltan:
+        texto += f"; no tiene {', '.join(faltan)}"
+    if fuerte:
+        return texto + "."
+    return (texto + ". Posible homónimo: no es la misma persona solo por compartir esas palabras; "
+            "verifica documento y fecha de nacimiento antes de tomarlo como hallazgo.")
+
+
 def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento: str = "",
                   max_res: int = 20) -> dict:
     import matcher_nombres as mn
@@ -306,19 +353,37 @@ def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento:
                 descartados.append((i, sorted(nums)))
         ids -= {i for i, _ in descartados}
         incompletos -= {i for i, _ in descartados}
-    orden = sorted(por_doc) + sorted(ids - por_doc)
+    # Motivo de cada coincidencia (BUG-01): campo, valor y puntaje. Fuerte = por documento
+    # o nombre que cubre el registro (le falta a lo sumo un nombre). Débil = la consulta
+    # está contenida en un nombre/alias más largo ("Daniel Lopez" en "MARTINEZ LOPEZ, Jose
+    # Daniel"): se informa como posible homónimo y no sube el riesgo.
+    motivos = {i: _motivo_coincidencia(ind["vars"][i], q, i in por_doc, doc)
+               for i in por_doc | ids}
+    fuertes = {i for i, m in motivos.items() if m["fuerte"]}
+    orden = (sorted(por_doc) + sorted((ids - por_doc) & fuertes)
+             + sorted(ids - por_doc - fuertes, key=lambda i: -motivos[i]["score"]))
     registros = []
     for i in orden[:max_res]:
         r = dict(ind["regs"][i])
+        m = motivos[i]
         if i in por_doc:
-            r["coincide_por"] = "número de documento"
-        elif i in incompletos:
-            r["coincide_por"] = "nombre (el registro tiene menos nombres que el consultado — verificar)"
-        alias = _alias_coincidente(ind["vars"][i], q, r.get("nombre", ""))
-        if alias and i not in por_doc:
-            r["alias_coincidente"] = alias
+            r["coincide_por"] = "Número de documento"
+        else:
+            # Siempre se explica el vínculo: sin esto el reporte solo muestra el nombre
+            # principal del registro, que puede no parecerse al consultado (alias).
+            r["coincide_por"] = _explicar_coincidencia(nombre, m["valor_coincidente"] or r.get("nombre", ""),
+                                                       m["match_on"], m["fuerte"] and i not in incompletos)
+        if m["match_on"] == "alias":
+            r["alias_coincidente"] = m["valor_coincidente"]
+        r["match_on"] = m["match_on"]
+        r["valor_coincidente"] = m["valor_coincidente"]
+        r["score"] = m["score"]
         registros.append(r)
     res = {"encontrados": len(orden), "registros": registros}
+    if orden and not fuertes:
+        res["solo_nombre"] = True
+        res["detalle"] = (f"Sin coincidencia confirmada. {len(orden)} registro(s) comparten solo parte del "
+                          f"nombre (posible homónimo). {registros[0]['coincide_por']}")
     if descartados:
         homonimos = []
         for i, nums in descartados[:10]:
@@ -348,6 +413,12 @@ def _txt(v) -> str:
     return "" if v in ("-0-", "nan", "NaN") else v
 
 
+def _programas_ofac(valor: str) -> list:
+    """OFAC guarda varios programas como "SDGT] [TCO" (sin los corchetes de los
+    extremos): se devuelven como lista ["SDGT", "TCO"]."""
+    return [p.strip() for p in re.split(r"\]\s*\[", valor.strip().strip("[]")) if p.strip()]
+
+
 def _construir_ofac(archivos):
     regs, variantes, docs = [], [], []
     alias = {}
@@ -366,9 +437,12 @@ def _construir_ofac(archivos):
             if not nombre:
                 continue
             ent = _txt(row[0])
+            programas = _programas_ofac(_txt(row[3]) if len(row) > 3 else "")
             regs.append({"nombre": nombre, "tipo": _txt(row[2]) if len(row) > 2 else "",
-                         "programa": _txt(row[3]) if len(row) > 3 else "",
-                         "observaciones": (_txt(row[11]) if len(row) > 11 else "")[:300],
+                         "programa": ", ".join(programas),
+                         "programas": programas,
+                         # Completas: la UI recorta con "ver más" (BUG-15)
+                         "observaciones": _txt(row[11]) if len(row) > 11 else "",
                          "fuente": "OFAC " + ("Consolidada" if es_cons else "SDN"),
                          "id_ofac": ent})
             variantes.append([nombre] + alias.get((es_cons, ent), []))
@@ -581,16 +655,47 @@ def buscar_pep(nombre: str, numero_doc: str = "") -> dict:
 
 
 # ── Interpol ───────────────────────────────────────────────────────
+def _clasificar_interpol(registros: list, nombre: str = "") -> dict:
+    """BUG-05. Las Noticias Amarillas (personas desaparecidas) no indican riesgo de la
+    contraparte: van en "informativos" y no cuentan. De las Rojas/ONU, las "parcial"
+    (el registro tiene otras palabras que no se buscaron) son posible homónimo: si no hay
+    ninguna fuerte, la fuente queda como coincidencia solo por nombre (no sube el riesgo)."""
+    for r in registros:
+        if nombre and r.get("nombre"):
+            r["coincide_por"] = _explicar_coincidencia(nombre, r["nombre"], "nombre",
+                                                       r.get("coincidencia") != "parcial")
+        if r.get("coincidencia") == "parcial":
+            r["coincidencia"] = "parcial (posible homónimo)"
+    amarillas = [r for r in registros if r.get("tipo_notificacion") == "YELLOW"]
+    riesgo = [r for r in registros if r.get("tipo_notificacion") != "YELLOW"]
+    fuertes = [r for r in riesgo if not r["coincidencia"].startswith("parcial")]
+    parciales = [r for r in riesgo if r["coincidencia"].startswith("parcial")]
+    res = {"homonimos_parciales": len(parciales)}
+    if fuertes:
+        res.update(encontrados=len(fuertes), registros=fuertes)
+    else:
+        res.update(encontrados=len(parciales), registros=parciales)
+        if parciales:
+            res["solo_nombre"] = True
+    notas = []
+    if parciales and not fuertes:
+        notas.append(f"Sin coincidencia confirmada. {len(parciales)} notificación(es) con nombre solo "
+                     f"parecido (posible homónimo).")
+    if amarillas:
+        res["informativos"] = amarillas
+        notas.append(f"{len(amarillas)} Noticia(s) Amarilla(s) (persona desaparecida) con nombre "
+                     "parecido: informativas, no suman al riesgo.")
+    if notas:
+        res["detalle"] = " ".join(notas)
+    return res
+
+
 def buscar_interpol(nombre: str) -> dict:
     # Si la consulta no se completa devuelve "error" (nunca "limpio" sin consultar)
     try:
         import buscar_interpol as ip_mod
         registros = ip_mod.buscar_por_nombre(nombre)
-        # "parcial" = comparte un nombre y un apellido pero ambos tienen otras palabras
-        # distintas (homónimo casi seguro): se guarda el conteo pero no genera alerta.
-        fuertes = [r for r in registros if r["coincidencia"] != "parcial"]
-        return {"encontrados": len(fuertes), "registros": fuertes,
-                "homonimos_parciales": len(registros) - len(fuertes)}
+        return _clasificar_interpol(registros, nombre)
     except Exception as e:
         return {"error": f"No se pudo consultar Interpol: {e}", "encontrados": 0, "registros": []}
 
@@ -710,8 +815,15 @@ def _resultado_bot(fuente: str, analisis: str, surl: str = "") -> dict:
     if v == vd.HALLAZGO:
         return {"encontrados": 1, "registros": [_reg(explicacion, surl)], "detalle": explicacion}
     motivo = explicacion or "la fuente no devolvió un resultado reconocible"
-    return {"error": f"No se pudo consultar {fuente}: {motivo[:300]}", "encontrados": 0,
-            "registros": [_reg(motivo, surl)] if surl else [], "detalle": motivo}
+    if surl and motivo.startswith(vd.ERROR_IA):
+        # El portal sí respondió: lo que falló fue la lectura automática (BUG-03)
+        return {"error": f"{fuente} respondió, pero el resultado no se pudo interpretar "
+                         f"automáticamente. Revisa la captura del certificado.",
+                "revision_manual": True, "encontrados": 0,
+                "registros": [_reg("Revisión manual: abre la captura del certificado.", surl)]}
+    # Un solo mensaje: el motivo va en "error"; la tarjeta ya antepone "No se pudo consultar"
+    return {"error": motivo[:300], "encontrados": 0,
+            "registros": [_reg(motivo, surl)] if surl else []}
 
 
 def _analisis_y_url(res):
@@ -744,9 +856,12 @@ def buscar_inhabilidades(tipo_doc: str, numero_doc: str, fecha_exp: str) -> dict
         # El portal usa CX para cédula de extranjería
         tipo_doc = {"CE": "CX"}.get(tipo_doc.upper(), tipo_doc.upper())
         retorno = ipb.consultar_inhabilidades(tipo_doc, numero_doc, fecha_exp)
-        screenshot, surl = retorno if isinstance(retorno, tuple) else (retorno, "")
+        partes = list(retorno) if isinstance(retorno, tuple) else [retorno]
+        screenshot, surl, texto = (partes + ["", ""])[:3]
         if isinstance(screenshot, bytes):
-            analisis = ipb.interpretar_resultado_gemini(screenshot, numero_doc)
+            # BUG-03: primero la frase oficial del certificado; la IA solo como respaldo
+            analisis = (ipb.veredicto_por_texto(texto, numero_doc)
+                        or ipb.interpretar_resultado_gemini(screenshot, numero_doc))
             return _resultado_bot("Inhabilidades (Ley 1918 de 2018)", analisis, surl)
         motivo = screenshot if isinstance(screenshot, str) and screenshot else "el portal no devolvió resultado"
         return {"error": f"No se pudo consultar Inhabilidades: {motivo[:300]}", "encontrados": 0, "registros": []}
@@ -792,7 +907,7 @@ def buscar_bdme(tipo_doc: str, numero_doc: str, proxy_url: str = "") -> dict:
         try:
             screenshots_dir = Path(__file__).parent / "static" / "screenshots"
             screenshots_dir.mkdir(parents=True, exist_ok=True)
-            fname = f"bdme_{numero_doc}_{datetime.now().strftime('%Y%m%d%H%M%S')}.png"
+            fname = f"bdme_{datetime.now().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:12]}.png"  # sin documento (BUG-22)
             (screenshots_dir / fname).write_bytes(screenshot)
             surl = f"/static/screenshots/{fname}"
         except Exception as e:
@@ -1129,17 +1244,21 @@ def _run_con_timeout(fn, datos, timeout=_FAST_TIMEOUT):
     t.start()
     t.join(timeout)
     if t.is_alive():
-        raise TimeoutError(f"superó el límite de {timeout}s (portal lento o sin respuesta)")
+        raise TimeoutError(f"superó el límite de {timeout} s; portal lento o sin respuesta")
     if "e" in result:
         raise result["e"]
     return result.get("r")
 
 
-def _job_log(job: dict, lista_id: str, msg: str):
-    """Thread-safe: actualiza el log de progreso de una lista en el job."""
+def _job_log(job: dict, lista_id: str, msg: str, status: str = None):
+    """Thread-safe: actualiza el log (y opcionalmente el status) de una lista en el job."""
     for p in job["progreso"]:
         if p["lista"] == lista_id:
             p["log"] = msg
+            if status:
+                p["status"] = status
+                if status == "buscando":
+                    p["started_at"] = datetime.now().isoformat()
             break
 
 
@@ -1194,7 +1313,9 @@ def _telemetria() -> str:
 
 
 _LISTAS_NAVEGADOR = {"nsopw", "interpol"}
-_TIMEOUTS_RAPIDOS = {"icij": 240, "cia": 120}  # ICIJ: la primera carga en frío tarda ~2-3 min
+# ICIJ: la primera carga en frío tarda ~2-3 min. Rama Judicial: 2 intentos directos de 30 s
+# + respaldo con navegador; con 90 s no alcanzaba ni el reintento (BUG-06).
+_TIMEOUTS_RAPIDOS = {"icij": 240, "cia": 120, "rama_judicial": 180}
 
 _ESTADO_A_STATUS = {"limpio": "limpio", "coincidencia": "alerta", "coincidencia_nombre": "alerta",
                     "no_consultada": "error", "omitida": "omitida"}
@@ -1273,7 +1394,7 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
             return _finalizar_resultado(lista_id, resultado)
 
     # ── Ejecutar ──
-    _job_log(job, pkey, "Consultando...")
+    _job_log(job, pkey, "Consultando...", status="buscando")
     _t0 = time.time()
     print(f"[{lista_id}] inicio ({_telemetria()})", file=sys.__stdout__, flush=True)
     try:
@@ -1294,7 +1415,7 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
         print(f"[{lista_id}] fin en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
     except TimeoutError as e:
         print(f"[{lista_id}] TIMEOUT en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
-        resultado = {"error": f"La fuente no respondió a tiempo ({e})", "encontrados": 0, "registros": []}
+        resultado = {"error": f"La fuente no respondió a tiempo: {e}", "encontrados": 0, "registros": []}
     except Exception:
         print(f"[{lista_id}] ERROR en {int(time.time()-_t0)}s ({_telemetria()})\n{traceback.format_exc()}", file=sys.__stdout__, flush=True)
         resultado = {"error": f"Error interno al consultar {nombre_lista}", "encontrados": 0, "registros": []}
@@ -1315,6 +1436,7 @@ def _marcar_progreso(p: dict, resultado: dict):
     p["estado"] = estado
     p["status"] = _ESTADO_A_STATUS[estado]
     p["encontrados"] = resultado.get("encontrados", 0)
+    p["finished_at"] = datetime.now().isoformat()
     if estado == "no_consultada":
         p["log"] = "No se pudo consultar"
     elif estado == "omitida":
@@ -1325,12 +1447,16 @@ def _marcar_progreso(p: dict, resultado: dict):
         p["log"] = _ESTADO_TEXTO[estado]
 
 
-def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int = None):
-    """Ejecuta las búsquedas en paralelo (rápidas) y secuencial (CAPTCHA/subprocess)."""
+def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int = None,
+                       previos: dict = None):
+    """Ejecuta las búsquedas en paralelo (rápidas) y secuencial (CAPTCHA/subprocess).
+    previos: {lista_id: resultado} ya obtenidos (reintento): no se vuelven a consultar."""
+    previos = previos or {}
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     job = _jobs[job_id]
     job["status"] = "running"
+    job["listas"] = list(listas)   # única fuente de verdad de lo que se ejecutó (BUG-10)
     job["total_listas"] = len(listas)
     job["completadas"] = 0
     _progress_lock = threading.Lock()
@@ -1343,10 +1469,17 @@ def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int 
     # Inicializar progreso para TODAS las listas
     for lid in listas:
         meta = LISTAS.get(lid, {})
-        job["progreso"].append({"lista": lid, "nombre": meta.get("nombre", lid), "status": "buscando", "log": ""})
-    save_job(job_id, job)
+        # "en_cola" hasta que empiece de verdad (BUG-04): antes todas salían "buscando"
+        job["progreso"].append({"lista": lid, "nombre": meta.get("nombre", lid), "status": "en_cola",
+                                "log": "En cola"})
+        if lid in previos:
+            _marcar_progreso(job["progreso"][-1], previos[lid])
+            job["progreso"][-1]["log"] = "Conservado de la consulta anterior"
 
-    results_map = {}  # lista_id → resultado
+    results_map = dict(previos)  # lista_id → resultado
+    job["completadas"] = len(results_map)
+    job["resultados"] = [results_map[l] for l in listas if l in results_map]
+    save_job(job_id, job)
 
     def _registrar_resultado(lid, resultado):
         """Thread-safe: registra resultado y actualiza progreso."""
@@ -1370,7 +1503,7 @@ def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int 
     #   3º ICIJ al final (carga 700 MB sin competir con Chromium)
     fast_sin_icij = [l for l in fast_listas if l != "icij"]
     fast_icij     = [l for l in fast_listas if l == "icij"]
-    orden_serial  = fast_sin_icij + heavy_listas + fast_icij
+    orden_serial  = [l for l in fast_sin_icij + heavy_listas + fast_icij if l not in previos]
 
     for lid in orden_serial:
         try:
@@ -1486,6 +1619,34 @@ def lanzar_busquedas(listas: list, datos: dict, consulta_id: int = None) -> str:
     return job_id
 
 
+def lanzar_reintento(job_id_original: str) -> str:
+    """BUG-04. Nuevo job con las mismas listas y datos: conserva los resultados que sí
+    terminaron y vuelve a consultar solo las fuentes no consultadas. Devuelve el job_id
+    nuevo, o lanza ValueError si no aplica."""
+    job = get_job(job_id_original)
+    if not job:
+        raise ValueError("Consulta no encontrada")
+    if job.get("status") not in ("done", "error"):
+        raise ValueError("La consulta todavía está en curso")
+    datos = dict(job.get("datos") or {})
+    if datos.get("tipo_persona") == "juridica":
+        raise ValueError("El reintento parcial aún no está disponible para personas jurídicas")
+    resultados = [r for r in (job.get("resultados") or []) if isinstance(r, dict)]
+    listas = job.get("listas") or [p["lista"] for p in job.get("progreso") or []
+                                   if p.get("lista") in LISTAS]
+    previos = {r["lista_id"]: r for r in resultados
+               if r.get("lista_id") in listas and r.get("estado") != "no_consultada"}
+    if len(previos) == len(listas):
+        raise ValueError("No hay fuentes fallidas para reintentar")
+    datos["reintento_de"] = job_id_original
+    job_id = nuevo_job(datos=datos)
+    t = threading.Thread(target=_job_runner,
+                         args=(ejecutar_busquedas, job_id, listas, datos, None, previos),
+                         daemon=True)
+    t.start()
+    return job_id
+
+
 def lanzar_busquedas_juridica(listas: list, datos: dict, representantes: list,
                                consulta_id: int = None) -> str:
     """
@@ -1557,6 +1718,7 @@ def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
     """Consulta la EMPRESA (razón social / NIT) y a cada representante legal."""
     job = _jobs[job_id]
     job["status"] = "running"
+    job["listas"] = list(listas)
     orig_stdout = sys.stdout
 
     nombre_empresa = (datos_empresa.get("nombre") or "").strip()

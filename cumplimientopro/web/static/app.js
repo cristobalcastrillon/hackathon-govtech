@@ -245,20 +245,41 @@ function sujetoDe(r) {
   return (r && (r.sujeto || r.representante)) || '';
 }
 
-/** Texto de evidencia de un resultado: `detalle` (contrato) o, en formato viejo, el análisis/campos. */
-function detalleDe(r) {
-  if (r.detalle) return String(r.detalle);
-  const regs = Array.isArray(r.registros) ? r.registros : [];
+/* Campos de un registro que se muestran, en orden y con etiqueta (BUG-09). */
+const CAMPOS_REGISTRO = [
+  ['nombre', 'Nombre'], ['notificacion', 'Notificación'], ['alias_coincidente', 'Alias que coincide'],
+  ['coincide_por', 'Coincide por'], ['coincidencia', 'Coincidencia'], ['score', 'Puntaje'],
+  ['nacionalidad', 'Nacionalidad'], ['fecha_nacimiento', 'Nacimiento'], ['programa', 'Programa'],
+  ['tipo', 'Tipo'], ['cargo', 'Cargo'], ['entidad', 'Entidad'], ['fuente', 'Fuente'],
+  ['id_interpol', 'ID Interpol'], ['id_ofac', 'ID OFAC'], ['url', 'Ficha'],
+];
+
+function _lineaRegistro(reg) {
   const partes = [];
+  for (const [k, etiqueta] of CAMPOS_REGISTRO) {
+    const v = reg[k];
+    if (v === undefined || v === null || v === '' || typeof v === 'object') continue;
+    partes.push(`${etiqueta}: ${v}`);
+  }
+  if (partes.length) return partes.join(' · ');
+  // Formato desconocido: primeros campos de texto, también con su nombre
+  return Object.entries(reg)
+    .filter(([k, v]) => k !== 'screenshot_url' && k !== 'raw' && v && typeof v === 'string' && !v.startsWith('/'))
+    .slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(' · ');
+}
+
+/** Texto de evidencia de un resultado: `detalle` (contrato) y los registros con sus campos. */
+function detalleDe(r) {
+  const partes = r.detalle ? [String(r.detalle)] : [];
+  const regs = Array.isArray(r.registros) ? r.registros : [];
   for (const reg of regs.slice(0, 3)) {
     if (!reg || typeof reg !== 'object') continue;
     if (reg.analisis) { partes.push(String(reg.analisis)); continue; }
     if (estadoDe(r) === 'limpio') continue;   // en limpio solo mostramos análisis de la fuente
-    const vals = Object.entries(reg)
-      .filter(([k, v]) => k !== 'screenshot_url' && k !== 'raw' && v && typeof v === 'string' && !v.startsWith('/'))
-      .slice(0, 4).map(([, v]) => v);
-    if (vals.length) partes.push(vals.join(' | '));
+    const linea = _lineaRegistro(reg);
+    if (linea) partes.push(linea);
   }
+  if (regs.length > 3 && estadoDe(r) !== 'limpio') partes.push(`… y ${regs.length - 3} registro(s) más en el reporte.`);
   return partes.join('\n');
 }
 
@@ -308,6 +329,20 @@ function _instalarDelegacion() {
   if (hist) hist.addEventListener('click', e => {
     const item = e.target.closest('.hist-item');
     if (item && item.dataset.id) cargarConsulta(Number(item.dataset.id));
+  });
+  // BUG-17: el error de un campo se borra en cuanto se corrige, no al siguiente Guardar
+  const formCP = document.getElementById('form-cp');
+  if (formCP) ['input', 'change'].forEach(ev => formCP.addEventListener(ev, e => {
+    const campo = e.target;
+    if (!campo || !campo.id || campo.getAttribute('aria-invalid') !== 'true') return;
+    campo.removeAttribute('aria-invalid');
+    const err = document.getElementById(`err-${campo.id}`);
+    if (err) { err.textContent = ''; err.hidden = true; }
+  }));
+  const mensajes = document.getElementById('messages');
+  if (mensajes) mensajes.addEventListener('click', e => {
+    const btn = e.target.closest('[data-accion="reintentar-fallidas"]');
+    if (btn && btn.dataset.job) reintentarFallidas(btn.dataset.job, btn);
   });
   const lists = document.getElementById('lists-content');
   if (lists) lists.addEventListener('click', e => {
@@ -765,20 +800,9 @@ async function seleccionarCP(id) {
   }
   _reanexarProgresoSiAplica();
 
-  // Crear nueva consulta (puede fallar sin romper la UI)
-  try {
-    const data = await api('/api/consultas', {
-      json: {
-        contraparte_id: cp.id,
-        titulo: `Análisis: ${cp.nombre}`,
-        listas: Array.from(state.selectedListas)
-      }
-    });
-    // Solo si el usuario no cambió de contraparte mientras tanto
-    if (state.cpActual && state.cpActual.id === cp.id) state.consultaId = data.id;
-  } catch (e) {
-    console.warn('[seleccionarCP] No se pudo crear consulta:', e);
-  }
+  // La consulta se crea al primer mensaje o análisis (enviarMensaje), no al hacer clic:
+  // antes cada clic creaba una consulta vacía e inflaba el historial (BUG-08).
+  state.consultaId = null;
 
   try { await cargarHistorial(); } catch (e) { console.warn('[seleccionarCP] historial:', e); }
   const btn = document.getElementById('btn-editar-cp');
@@ -864,14 +888,18 @@ async function cargarConsulta(id) {
       try { _mostrarSugerenciaEstadosFinancieros(); } catch (e) {}
     }
   } else {
+    let listasPedidas = null;   // del último "Análisis solicitado…" (metadata.listas)
     for (const m of mensajes) {
       try {
         let meta = m.metadata;
         if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (e) { meta = null; } }
+        if (m.rol === 'user' && meta && Array.isArray(meta.listas)) listasPedidas = meta.listas;
         if (m.rol === 'assistant' && meta && Array.isArray(meta.resultados) && meta.resultados.length) {
-          _renderResultados({ resultados: meta.resultados, resumen: m.contenido, job_id: meta.job_id, status: meta.status || 'done' }, { guardado: true });
+          _renderResultados({ resultados: meta.resultados, resumen: m.contenido, job_id: meta.job_id,
+                              status: meta.status || 'done', listas: meta.listas || listasPedidas },
+                            { guardado: true, fecha: m.created_at });
         } else {
-          _renderMsg(m.rol, m.contenido || '');
+          _renderMsg(m.rol, m.contenido || '', m.created_at);
         }
       } catch (e) { console.warn('[cargarConsulta] msg:', e); }
     }
@@ -889,12 +917,12 @@ function agregarMensajeSistema(texto) {
   scrollBottom();
 }
 
-function _renderMsg(rol, contenido) {
+function _renderMsg(rol, contenido, fecha) {
   const msgs = document.getElementById('messages');
   const div = document.createElement('div');
   const rolSeguro = ['user', 'assistant', 'system'].includes(rol) ? rol : 'system';
   div.className = `msg ${rolSeguro}`;
-  div.innerHTML = `<div class="msg-bubble">${_formatearTexto(contenido)}</div><div class="msg-time">${_hora()}</div>`;
+  div.innerHTML = `<div class="msg-bubble">${_formatearTexto(contenido)}</div><div class="msg-time">${_hora(fecha)}</div>`;
   msgs.appendChild(div);
   return div;
 }
@@ -908,8 +936,10 @@ function _formatearTexto(texto) {
     .replace(/\n/g, '<br>');
 }
 
-function _hora() {
-  return new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+/** Hora de un mensaje: la de creación si se conoce (BUG-07); si no, la actual. */
+function _hora(fecha) {
+  const d = fecha ? new Date(fecha) : new Date();
+  return (isNaN(d) ? new Date() : d).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
 }
 
 function scrollBottom() {
@@ -976,7 +1006,8 @@ async function enviarMensaje() {
     if (!state.consultaId) {
       try {
         const d = await api('/api/consultas', {
-          json: { contraparte_id: state.cpActual.id, titulo: `Análisis: ${state.cpActual.nombre}` }
+          json: { contraparte_id: state.cpActual.id, titulo: _tituloConsulta(state.cpActual),
+                  listas: Array.from(state.selectedListas) }
         });
         state.consultaId = d.id;
       } catch (e) {
@@ -1106,8 +1137,16 @@ async function iniciarAnalisis() {
       : `Costo: ${costo} consulta(s) de tu plan (disponibles: ${sub.disponibles}).`,
   ];
   if (quitadas.length) lineas.push('', `No se consultarán por falta de datos: ${_describirQuitadas(quitadas)}.`);
-  lineas.push('', '¿Iniciar el análisis?');
-  if (!window.confirm(lineas.join('\n'))) {
+  // BUG-18: modal propio con el desglose de listas (antes window.confirm).
+  // El aviso de cancelación es solo de interfaz y no se guarda en la consulta (no es parte del análisis).
+  const nombresListas = Array.from(state.selectedListas).map(l => (state.listas[l] || {}).nombre || l);
+  const ok = await confirmarModal({
+    titulo: 'Confirmar análisis',
+    lineas: lineas.filter(Boolean),
+    detalle: nombresListas,
+    aceptar: 'Iniciar análisis',
+  });
+  if (!ok) {
     agregarMensajeSistema('Análisis cancelado. No se descontó ninguna consulta.');
     return;
   }
@@ -1130,35 +1169,11 @@ async function iniciarAnalisis() {
     loadDiv: null,
   };
 
-  const msgs = document.getElementById('messages');
-  const loadDiv = document.createElement('div');
-  loadDiv.className = 'msg assistant msg-loading';
-  loadDiv.setAttribute('aria-live', 'polite');
   const loadingMsg = conReps
     ? `Analizando ${reps.length} representante(s) en ${nListas} lista(s)...`
     : `Consultando ${nListas} lista(s) para ${cp.nombre}...`;
-  loadDiv.innerHTML = `<div class="msg-bubble">
-    <div class="loading-titulo">${esc(loadingMsg)}</div>
-    <div class="overall-progress">
-      <div class="overall-bar-wrap" role="progressbar" aria-label="Progreso del análisis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-        <div class="overall-bar-fill" data-rol="bar" style="width:0%"></div>
-      </div>
-      <span class="overall-pct" data-rol="pct">0%</span>
-    </div>
-    <div class="poll-nota" data-rol="nota" hidden></div>
-    <div class="progress-list" data-rol="lista"></div>
-  </div>`;
-  ctx.loadDiv = loadDiv;
-  msgs.appendChild(loadDiv);
-
   // Persona natural: un ítem por lista. Jurídica: los ítems llegan del servidor (por representante).
-  if (!conReps) {
-    const progList = loadDiv.querySelector('[data-rol="lista"]');
-    for (const lid of ctx.listas) {
-      const meta = state.listas[lid] || {};
-      progList.appendChild(_crearItemProgreso(lid, meta.nombre || lid, false, 'En espera...'));
-    }
-  }
+  ctx.loadDiv = _crearBloqueCarga(loadingMsg, conReps ? [] : ctx.listas);
   scrollForce();
 
   const payload = { listas: ctx.listas, datos, consulta_id: ctx.consultaId };
@@ -1169,7 +1184,7 @@ async function iniciarAnalisis() {
   try {
     data = await api('/api/analizar', { json: payload });
   } catch (e) {
-    loadDiv.remove();
+    ctx.loadDiv.remove();
     state.analizando = false;
     actualizarControles();
     if (e.status === 401) return;
@@ -1180,7 +1195,7 @@ async function iniciarAnalisis() {
     return;
   }
   if (!data.job_id) {
-    loadDiv.remove();
+    ctx.loadDiv.remove();
     state.analizando = false;
     actualizarControles();
     agregarMensajeSistema('El servidor no devolvió un identificador de análisis. Intenta de nuevo.');
@@ -1191,6 +1206,102 @@ async function iniciarAnalisis() {
   state.job = ctx;
   cargarSesion().catch(() => {});   // refresca contador de consultas
   _programarPoll(ctx, 1500);
+}
+
+/** Modal de confirmación accesible (reemplaza window.confirm). Resuelve true/false. */
+function confirmarModal({ titulo, lineas = [], detalle = [], aceptar = 'Aceptar', cancelar = 'Cancelar' }) {
+  return new Promise(resolve => {
+    const previo = document.activeElement;
+    const ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.innerHTML = `<div class="modal modal-confirmar" role="dialog" aria-modal="true" aria-labelledby="conf-titulo">
+      <div class="modal-header"><h2 class="modal-title" id="conf-titulo">${esc(titulo)}</h2></div>
+      <div class="modal-body">
+        ${lineas.map(l => `<p class="conf-linea">${esc(l)}</p>`).join('')}
+        ${detalle.length ? `<details class="conf-detalle"><summary>Listas a consultar (${detalle.length})</summary>
+          <ul>${detalle.map(d => `<li>${esc(d)}</li>`).join('')}</ul></details>` : ''}
+        <div class="conf-acciones">
+          <button type="button" class="btn-secundario" data-r="0">${esc(cancelar)}</button>
+          <button type="button" class="btn-primario" data-r="1">${esc(aceptar)}</button>
+        </div>
+      </div>
+    </div>`;
+    const cerrar = r => {
+      document.removeEventListener('keydown', onKey, true);
+      ov.remove();
+      if (previo && previo.focus) previo.focus();
+      resolve(r);
+    };
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(false); } };
+    ov.addEventListener('click', e => {
+      if (e.target === ov) return cerrar(false);
+      const b = e.target.closest('[data-r]');
+      if (b) cerrar(b.dataset.r === '1');
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(ov);
+    ov.querySelector('[data-r="1"]').focus();
+  });
+}
+
+/** Burbuja de progreso de un análisis; listas = ítems iniciales "En espera…". */
+function _crearBloqueCarga(titulo, listas) {
+  const msgs = document.getElementById('messages');
+  const loadDiv = document.createElement('div');
+  loadDiv.className = 'msg assistant msg-loading';
+  loadDiv.setAttribute('aria-live', 'polite');
+  loadDiv.innerHTML = `<div class="msg-bubble">
+    <div class="loading-titulo">${esc(titulo)}</div>
+    <div class="overall-progress">
+      <div class="overall-bar-wrap" role="progressbar" aria-label="Progreso del análisis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="overall-bar-fill" data-rol="bar" style="width:0%"></div>
+      </div>
+      <span class="overall-pct" data-rol="pct">0%</span>
+    </div>
+    <div class="poll-nota" data-rol="nota" hidden></div>
+    <div class="progress-list" data-rol="lista"></div>
+  </div>`;
+  msgs.appendChild(loadDiv);
+  const progList = loadDiv.querySelector('[data-rol="lista"]');
+  for (const lid of listas) {
+    const meta = state.listas[lid] || {};
+    progList.appendChild(_crearItemProgreso(lid, meta.nombre || lid, false, 'En espera...'));
+  }
+  return loadDiv;
+}
+
+/** BUG-04: vuelve a consultar solo las fuentes no consultadas de un análisis terminado. */
+async function reintentarFallidas(jobId, btn) {
+  if (state.analizando) { _avisoAnalisisEnCurso(); return; }
+  if (!state.cpActual) return;
+  if (btn) btn.disabled = true;
+  state.analizando = true;
+  actualizarControles();
+  let data;
+  try {
+    data = await api(`/api/job/${encodeURIComponent(jobId)}/reintentar`, { method: 'POST' });
+  } catch (e) {
+    state.analizando = false;
+    actualizarControles();
+    if (btn) btn.disabled = false;
+    if (e.status !== 401) agregarMensajeSistema(e.message || 'No se pudo reintentar.');
+    return;
+  }
+  const cp = state.cpActual;
+  const ctx = {
+    jobId: data.job_id, consultaId: state.consultaId, cpId: cp.id, cpNombre: cp.nombre,
+    listas: [], nReps: 0, fails: 0, timer: null, finalizado: false, loadDiv: null,
+  };
+  ctx.loadDiv = _crearBloqueCarga(`Reintentando las fuentes fallidas de ${cp.nombre}...`, []);
+  scrollForce();
+  state.job = ctx;
+  _programarPoll(ctx, 1500);
+}
+
+/** Título de una consulta, con fecha y hora para distinguirla en el historial (BUG-08). */
+function _tituloConsulta(cp) {
+  const ahora = new Date().toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return `Análisis: ${cp.nombre} · ${ahora}`;
 }
 
 /* ── Polling (un solo temporizador por job, encadenado, sin solapes) ── */
@@ -1348,8 +1459,9 @@ function _actualizarProgreso(ctx, job) {
     const terminado = !!estado;
     const isCached = typeof p.log === 'string' && /cache/i.test(p.log);
 
+    const enCola = !terminado && p.status === 'en_cola';
     const dot = item.querySelector('[data-rol="dot"]');
-    if (dot) dot.className = `progress-dot ${terminado ? estado : 'buscando'}`;
+    if (dot) dot.className = `progress-dot ${terminado ? estado : (enCola ? 'en_cola' : 'buscando')}`;
 
     const sFill = item.querySelector('[data-rol="sfill"]');
     if (sFill) {
@@ -1378,7 +1490,7 @@ function _actualizarProgreso(ctx, job) {
       } else {
         // Las líneas de telemetría interna ("[policia] fin en 55s (RAM=…)") no se muestran
         const logUtil = p.log && !/^\s*\[[\w-]+\]\s+(inicio|fin|ERROR)\b/.test(p.log) && !/RAM=\d/.test(p.log);
-        txt = logUtil ? errorLegible(p.log) : 'Consultando...';
+        txt = enCola ? 'En cola' : (logUtil ? errorLegible(p.log) : 'Consultando...');
         logEl.className = 'progress-log';
       }
       logEl.textContent = txt;
@@ -1432,7 +1544,7 @@ async function _terminarAnalisis(ctx, job) {
         json: {
           rol: 'assistant',
           contenido: job.resumen || 'Análisis finalizado.',
-          metadata: { resultados: job.resultados || [], job_id: jobId, status: job.status }
+          metadata: { resultados: job.resultados || [], job_id: jobId, status: job.status, listas: job.listas || ctx.listas }
         }
       });
     } catch (e) {
@@ -1440,6 +1552,24 @@ async function _terminarAnalisis(ctx, job) {
     }
   }
   await Promise.allSettled([cargarHistorial(), cargarReportes(), cargarSesion()]);
+}
+
+/** Persona natural: las listas pedidas sin resultado (consulta interrumpida) se muestran
+ *  como "No se pudo consultar" (BUG-02). Jurídica: se deja como viene. */
+function _completarInterrumpidas(job) {
+  const resultados = Array.isArray(job.resultados) ? job.resultados.slice() : [];
+  const pedidas = Array.isArray(job.listas) ? job.listas : [];
+  if (!pedidas.length || resultados.some(r => r && (r.representante || r.es_empresa))) return resultados;
+  const hechas = new Set(resultados.map(r => r && r.lista_id));
+  for (const lid of pedidas) {
+    if (hechas.has(lid)) continue;
+    resultados.push({
+      lista_id: lid, lista_nombre: (state.listas[lid] || {}).nombre || lid,
+      estado: 'no_consultada', encontrados: 0, registros: [], interrumpida: true,
+      error: 'La consulta se interrumpió antes de terminar esta fuente',
+    });
+  }
+  return resultados;
 }
 
 function _avisoIncompleto(job) {
@@ -1458,11 +1588,16 @@ function _avisoIncompleto(job) {
     const s = sujetoDe(r);
     return esc(r.lista_nombre || r.lista_id || '') + (s ? ` (${esc(s)})` : '');
   });
+  const jobId = job.job_id || job._job_id;
+  const esJuridica = resultados.some(r => r && (r.representante || r.es_empresa));
+  const puedeReintentar = jobId && !esJuridica && noConsultadas.length > 0;
   return `<div class="aviso-incompleto" role="alert">
     <strong>Consulta incompleta: ${X} de ${N} fuente(s) no pudieron consultarse.</strong>
     ${esError ? '<div>El análisis se interrumpió por un error técnico.</div>' : ''}
     ${nombres.length ? `<div>${nombres.join(', ')}</div>` : ''}
-    <div>Su resultado es desconocido: no equivale a «sin antecedentes». Repite la consulta para completarla.</div>
+    <div>Su resultado es desconocido: no equivale a «sin antecedentes».
+      ${puedeReintentar ? 'Puedes reintentar solo esas fuentes: las demás se conservan y no se descuenta otra consulta.' : 'Repite la consulta para completarla.'}</div>
+    ${puedeReintentar ? `<button type="button" class="btn-reintentar" data-accion="reintentar-fallidas" data-job="${esc(jobId)}">Reintentar fuentes fallidas</button>` : ''}
   </div>`;
 }
 
@@ -1473,15 +1608,20 @@ function _htmlTarjetaResultado(r) {
   const sujeto = sujetoDe(r);
 
   let cuerpo = '';
+  let motivo = '';
   if (estado === 'no_consultada') {
-    const motivo = errorLegible(r.error) || 'la fuente no respondió o la respuesta no se pudo interpretar';
-    cuerpo += `<div class="result-motivo">No se pudo consultar: ${esc(motivo)}</div>`;
+    // BUG-16: sin "No se pudo consultar X: No se pudo consultar…" ni el motivo repetido abajo
+    motivo = errorLegible(r.error).replace(/^(no se pudo consultar[^:]*:\s*)+/i, '')
+      || 'la fuente no respondió o la respuesta no se pudo interpretar';
+    cuerpo += r.revision_manual
+      ? `<div class="result-motivo">Revisión manual requerida: ${esc(motivo)}</div>`
+      : `<div class="result-motivo">No se pudo consultar: ${esc(motivo)}</div>`;
   }
   if (estado === 'coincidencia_nombre') {
     cuerpo += `<div class="result-nota">Búsqueda solo por nombre: puede tratarse de otra persona con el mismo nombre. Verifica documento y datos antes de tomarlo como hallazgo.</div>`;
   }
   const detalle = detalleDe(r);
-  if (detalle) {
+  if (detalle && !(motivo && errorLegible(detalle).includes(motivo))) {
     cuerpo += `<div class="result-detalle">${esc(detalle.length > 1200 ? detalle.slice(0, 1197) + '…' : detalle)}</div>`;
   }
 
@@ -1520,7 +1660,8 @@ function _htmlTarjetaResultado(r) {
 
 function _renderResultados(job, opciones = {}) {
   const msgs = document.getElementById('messages');
-  const resultados = Array.isArray(job.resultados) ? job.resultados : [];
+  job = Object.assign({}, job, { resultados: _completarInterrumpidas(job) });
+  const resultados = job.resultados;
 
   // Aviso de consulta incompleta (antes de las tarjetas)
   const aviso = _avisoIncompleto(job);
@@ -1559,7 +1700,7 @@ function _renderResultados(job, opciones = {}) {
   if (job.resumen) {
     const div = document.createElement('div');
     div.className = 'msg assistant';
-    div.innerHTML = `<div class="msg-bubble">${_formatearTexto(job.resumen)}</div><div class="msg-time">${_hora()}</div>`;
+    div.innerHTML = `<div class="msg-bubble">${_formatearTexto(job.resumen)}</div><div class="msg-time">${_hora(opciones.fecha)}</div>`;
     msgs.appendChild(div);
   }
 
@@ -2470,10 +2611,18 @@ function renderReportes(reportes) {
     const nombre = r.nombre || 'Sin nombre';
     const doc = r.numero_documento ? `${r.tipo_documento || ''} ${r.numero_documento}` : '';
     const fecha = fmtFecha(r.finished_at || r.created_at);
-    return `<a class="hist-item" href="/reporte/${encodeURIComponent(r.job_id)}" target="_blank" rel="noopener" title="Ver reporte de ${esc(nombre)}">
+    // BUG-12: check solo si terminó bien; un job con error o interrumpido se ve incompleto
+    const ok = r.status === 'done';
+    const icono = ok
+      ? '<path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>'
+      : '<path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>';
+    const color = ok ? '#635bff' : '#fb923c';
+    const fondo = ok ? 'rgba(99,91,255,.2)' : 'rgba(251,146,60,.2)';
+    const estadoTxt = ok ? '' : ' (incompleto)';
+    return `<a class="hist-item" href="/reporte/${encodeURIComponent(r.job_id)}" target="_blank" rel="noopener" title="Ver reporte de ${esc(nombre)}${estadoTxt}">
       <div style="display:flex;align-items:center;gap:8px">
-        <div aria-hidden="true" style="width:22px;height:22px;border-radius:4px;background:rgba(99,91,255,.2);display:flex;align-items:center;justify-content:center;flex-shrink:0">
-          <svg viewBox="0 0 24 24" style="width:12px;height:12px;fill:none;stroke:#80e9ff;stroke-width:2"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <div role="img" aria-label="${ok ? 'Completo' : 'Incompleto'}" style="width:22px;height:22px;border-radius:4px;background:${fondo};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+          <svg viewBox="0 0 24 24" aria-hidden="true" style="width:12px;height:12px;fill:none;stroke:${color};stroke-width:2">${icono}</svg>
         </div>
         <div style="min-width:0;flex:1">
           <div class="hist-title" style="font-size:11px">${esc(nombre)}</div>

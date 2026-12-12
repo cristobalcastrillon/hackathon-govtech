@@ -1,4 +1,6 @@
 import os
+import re
+import uuid
 import time
 import base64
 import requests
@@ -17,8 +19,10 @@ import captcha_utils as cu
 # ==============================================================
 
 # ── Constantes hardcodeadas (empresa consultante) ───────────────
-NOMBRE_EMPRESA = "Control & Risk"
-NIT_EMPRESA    = "901928149-0"
+# Empresa que figura como solicitante ante el portal. BUG-14: configurable para que
+# coincida con el registro de la empresa (los valores por defecto son los de siempre).
+NOMBRE_EMPRESA = os.environ.get("CUMPI_EMPRESA_NOMBRE") or "Control & Risk"
+NIT_EMPRESA    = os.environ.get("CUMPI_EMPRESA_NIT") or "901928149-0"
 
 # ── APIs ────────────────────────────────────────────────────────
 TWOCAPTCHA_API_KEY = os.environ.get("TWOCAPTCHA_API_KEY", "")
@@ -279,7 +283,8 @@ def _consultar_inhabilidades_raw(tipo_doc: str, numero_doc: str, fecha_exp: str)
         try:
             screenshots_dir = Path(__file__).parent.parent / "web" / "static" / "screenshots"
             screenshots_dir.mkdir(parents=True, exist_ok=True)
-            fname = f"inhabilidades_{datetime.now().strftime('%Y%m%d%H%M%S')}.png"
+            # Nombre no adivinable y sin colisiones entre consultas simultáneas (BUG-22/SEC-01)
+            fname = f"inhabilidades_{datetime.now().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:12]}.png"
             with open(screenshots_dir / fname, "wb") as f:
                 f.write(screenshot_bytes)
             screenshot_url = f"/static/screenshots/{fname}"
@@ -295,11 +300,12 @@ def _consultar_inhabilidades_raw(tipo_doc: str, numero_doc: str, fecha_exp: str)
 
         if "cbCondiciones" in body_text or "Términos y Condiciones" in body_text:
             # Portal rechazó el token → marcar como fallo de CAPTCHA
-            return b"__captcha_failed__", screenshot_url
+            return b"__captcha_failed__", screenshot_url, ""
 
     finally:
         pw.stop()
-    return screenshot_bytes, screenshot_url
+    # body_text permite decidir con la frase oficial sin depender de la IA (BUG-03)
+    return screenshot_bytes, screenshot_url, body_text
 
 
 def consultar_inhabilidades(tipo_doc: str, numero_doc: str, fecha_exp: str):
@@ -310,12 +316,12 @@ def consultar_inhabilidades(tipo_doc: str, numero_doc: str, fecha_exp: str):
         try:
             resultado = _consultar_inhabilidades_raw(tipo_doc, numero_doc, fecha_exp)
             if isinstance(resultado, tuple):
-                screen_bytes, surl = resultado
+                screen_bytes = resultado[0]
                 if screen_bytes == b"__captcha_failed__":
                     print(f"   ❌ CAPTCHA rechazado intento {intento}. {'Reintentando...' if intento < MAX_INTENTOS else 'Sin más intentos.'}")
                     time.sleep(2)
                     continue
-                return screen_bytes, surl
+                return resultado
             # Error string
             if isinstance(resultado, str) and resultado.startswith("ERROR"):
                 print(f"   ❌ Error intento {intento}: {resultado}")
@@ -326,6 +332,29 @@ def consultar_inhabilidades(tipo_doc: str, numero_doc: str, fecha_exp: str):
             print(f"   ❌ Excepción intento {intento}: {e}")
             time.sleep(2)
     return "ERROR: No se pudo resolver el CAPTCHA de Inhabilidades después de varios intentos.", ""
+
+
+_RE_NO_REGISTRA = re.compile(r"\bNO\s+(?:SE\s+)?REGISTRA\w*\s+(?:ALGUNA\s+)?INHABILIDAD")
+_RE_REGISTRA = re.compile(r"(?<!\bNO )\bREGISTRA\w*\s+(?:UNA\s+|ALGUNA\s+)?INHABILIDAD")
+
+
+def veredicto_por_texto(body_text: str, numero_doc: str):
+    """BUG-03. Decide con la frase oficial del certificado ("NO REGISTRA INHABILIDAD" /
+    "REGISTRA INHABILIDAD") sin usar IA. Exige que el número consultado aparezca en la
+    página, para no confundir el formulario o un texto explicativo con el resultado.
+    Devuelve el análisis con veredicto, o None si el texto no es concluyente."""
+    texto = vd.normalizar(vd.sin_citas(body_text or ""))
+    if not texto or not vd.documento_presente(texto, numero_doc):
+        return None
+    no_registra = bool(_RE_NO_REGISTRA.search(texto))
+    registra = bool(_RE_REGISTRA.search(_RE_NO_REGISTRA.sub(" ", texto)))
+    if no_registra and not registra:
+        return vd.formatear(vd.LIMPIO, "El certificado de la Policía Nacional (Ley 1918 de 2018) "
+                                       "indica: NO REGISTRA INHABILIDAD para el documento consultado.")
+    if registra and not no_registra:
+        return vd.formatear(vd.HALLAZGO, "El certificado de la Policía Nacional (Ley 1918 de 2018) "
+                                         "indica que el documento consultado REGISTRA INHABILIDAD.")
+    return None
 
 
 def interpretar_resultado_gemini(screenshot_bytes: bytes, numero_doc: str) -> str:
