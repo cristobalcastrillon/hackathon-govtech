@@ -69,7 +69,7 @@
     <div class="rpt-table-scroll">
       <table class="rpt-detail-table">
         {%- for key, val in reg.campos.items() %}
-        <tr><th>{{ key|replace('_', ' ')|capitalize }}</th><td>{{ valor(val) }}</td></tr>
+        <tr><th>{{ ETIQUETAS_CAMPO.get(key, key|replace('_', ' ')|capitalize) }}</th><td>{{ valor(val) }}</td></tr>
         {%- endfor %}
       </table>
     </div>

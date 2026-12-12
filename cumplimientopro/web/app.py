@@ -1223,6 +1223,30 @@ def _fecha_co(iso):
     return d.astimezone(_TZ_CO).strftime("%Y-%m-%d %H:%M")
 
 
+# Campos de un registro en el reporte: primero por qué coincide, con etiquetas legibles.
+_ETIQUETAS_CAMPO = {
+    "coincide_por": "Por qué coincide", "nombre": "Nombre en la fuente",
+    "alias_coincidente": "Alias que coincide", "notificacion": "Notificación",
+    "coincidencia": "Nivel de coincidencia", "score": "Similitud (0–1)", "tipo": "Tipo",
+    "programa": "Programa", "nacionalidad": "Nacionalidad", "fecha_nacimiento": "Fecha de nacimiento",
+    "observaciones": "Observaciones", "fuente": "Fuente", "id_ofac": "ID OFAC",
+    "id_interpol": "ID Interpol", "url": "Ficha",
+}
+# Internos: ya quedan explicados en "Por qué coincide"
+_CAMPOS_OCULTOS = {"match_on", "valor_coincidente", "tipo_notificacion", "raw"}
+
+
+def _campos_registro(reg: dict) -> dict:
+    campos = {k: str(v) for k, v in reg.items()
+              if k != "screenshot_url" and k not in _CAMPOS_OCULTOS
+              and v not in (None, "") and isinstance(v, (str, int, float)) and len(str(v)) < 2000}
+    orden = [k for k in _ETIQUETAS_CAMPO if k in campos] + [k for k in campos if k not in _ETIQUETAS_CAMPO]
+    return {k: campos[k] for k in orden}
+
+
+app.jinja_env.globals["ETIQUETAS_CAMPO"] = _ETIQUETAS_CAMPO
+
+
 def _entrada_reporte(r):
     """Fila de reporte de una fuente, con el estado unificado de buscadores."""
     lid = r.get("lista_id", "")
@@ -1238,8 +1262,7 @@ def _entrada_reporte(r):
         if reg.get("analisis"):
             registros_detalle.append({"analisis": reg["analisis"], "campos": {}})
         else:
-            campos = {k: str(v) for k, v in reg.items()
-                      if k != "screenshot_url" and v and isinstance(v, (str, int, float)) and len(str(v)) < 500}
+            campos = _campos_registro(reg)
             if campos:
                 registros_detalle.append({"analisis": "", "campos": campos})
     estado = r.get("estado", "limpio")

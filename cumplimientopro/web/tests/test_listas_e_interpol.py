@@ -116,3 +116,31 @@ def test_interpol_solo_amarilla_queda_limpio():
     registros = [{"nombre": "X", "tipo_notificacion": "YELLOW", "coincidencia": "exacta"}]
     r = b._finalizar_resultado("interpol", b._clasificar_interpol(registros))
     assert r["estado"] == "limpio" and r["informativos"]
+
+
+# ── Reporte del 12/12 (job 43dabc44): el vínculo debe quedar explicado ──
+INTERPOL_PDF = [
+    {"nombre": "FERNANDO DANIEL ALVIRZU LOPEZ", "notificacion": "Amarilla (persona desaparecida)",
+     "tipo_notificacion": "YELLOW", "coincidencia": "parcial", "id_interpol": "2022/66818"},
+    {"nombre": "JORGE DANIEL LOPEZ VILLALTA", "notificacion": "Roja (buscado internacional)",
+     "tipo_notificacion": "RED", "coincidencia": "parcial", "id_interpol": "2018/38707"},
+]
+
+
+def test_interpol_del_reporte_explica_homonimo():
+    import copy
+    r = b._finalizar_resultado("interpol", b._clasificar_interpol(copy.deepcopy(INTERPOL_PDF), "Daniel Lopez"))
+    assert r["estado"] == "coincidencia_nombre"
+    roja = r["registros"][0]
+    assert roja["nombre"] == "JORGE DANIEL LOPEZ VILLALTA"
+    assert "comparte DANIEL, LOPEZ" in roja["coincide_por"]
+    assert "JORGE, VILLALTA" in roja["coincide_por"] and "Posible homónimo" in roja["coincide_por"]
+    assert roja["coincidencia"] == "parcial (posible homónimo)"
+    assert "Sin coincidencia confirmada" in r["detalle"] and "Amarilla" in r["detalle"]
+
+
+def test_explicacion_de_coincidencia_por_alias():
+    t = b._explicar_coincidencia("Daniel Lopez", "MARTINEZ LOPEZ, Jose Daniel", "alias", False)
+    assert t.startswith("Por alias «MARTINEZ LOPEZ, Jose Daniel»: comparte")
+    assert "LOPEZ" in t and "DANIEL" in t and "MARTINEZ" in t and "JOSE" in t
+    assert "Posible homónimo" in t

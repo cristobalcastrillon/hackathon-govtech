@@ -288,6 +288,27 @@ def _motivo_coincidencia(variantes: list, q: set, por_doc: bool, doc: str) -> di
             "score": score, "fuerte": fuerte}
 
 
+def _explicar_coincidencia(nombre_consultado: str, valor: str, match_on: str, fuerte: bool) -> str:
+    """Por qué un registro coincide con el nombre consultado, en una frase legible:
+    qué nombre o alias, qué palabras comparte y cuáles tiene de más o de menos."""
+    import matcher_nombres as mn
+    q = mn.tokens(nombre_consultado)
+    t = mn.tokens(valor)
+    comunes = [x.upper() for x in t if x in q]
+    sobran = [x.upper() for x in t if x not in q]
+    faltan = [x.upper() for x in q if x not in t]
+    campo = "alias" if match_on == "alias" else "nombre"
+    texto = f"Por {campo} «{valor}»: comparte {', '.join(comunes) or 'ninguna palabra'}"
+    if sobran:
+        texto += f"; el registro además tiene {', '.join(sobran)}, que no se buscaron"
+    if faltan:
+        texto += f"; no tiene {', '.join(faltan)}"
+    if fuerte:
+        return texto + "."
+    return (texto + ". Posible homónimo: no es la misma persona solo por compartir esas palabras; "
+            "verifica documento y fecha de nacimiento antes de tomarlo como hallazgo.")
+
+
 def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento: str = "",
                   max_res: int = 20) -> dict:
     import matcher_nombres as mn
@@ -346,12 +367,12 @@ def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento:
         r = dict(ind["regs"][i])
         m = motivos[i]
         if i in por_doc:
-            r["coincide_por"] = "número de documento"
-        elif i in incompletos:
-            r["coincide_por"] = "nombre (el registro tiene menos nombres que el consultado — verificar)"
-        elif not m["fuerte"]:
-            r["coincide_por"] = ("nombre parcial (el registro tiene otros nombres que no se "
-                                 "buscaron: posible homónimo — verificar)")
+            r["coincide_por"] = "Número de documento"
+        else:
+            # Siempre se explica el vínculo: sin esto el reporte solo muestra el nombre
+            # principal del registro, que puede no parecerse al consultado (alias).
+            r["coincide_por"] = _explicar_coincidencia(nombre, m["valor_coincidente"] or r.get("nombre", ""),
+                                                       m["match_on"], m["fuerte"] and i not in incompletos)
         if m["match_on"] == "alias":
             r["alias_coincidente"] = m["valor_coincidente"]
         r["match_on"] = m["match_on"]
@@ -361,6 +382,8 @@ def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento:
     res = {"encontrados": len(orden), "registros": registros}
     if orden and not fuertes:
         res["solo_nombre"] = True
+        res["detalle"] = (f"Sin coincidencia confirmada. {len(orden)} registro(s) comparten solo parte del "
+                          f"nombre (posible homónimo). {registros[0]['coincide_por']}")
     if descartados:
         homonimos = []
         for i, nums in descartados[:10]:
@@ -632,15 +655,21 @@ def buscar_pep(nombre: str, numero_doc: str = "") -> dict:
 
 
 # ── Interpol ───────────────────────────────────────────────────────
-def _clasificar_interpol(registros: list) -> dict:
+def _clasificar_interpol(registros: list, nombre: str = "") -> dict:
     """BUG-05. Las Noticias Amarillas (personas desaparecidas) no indican riesgo de la
     contraparte: van en "informativos" y no cuentan. De las Rojas/ONU, las "parcial"
     (el registro tiene otras palabras que no se buscaron) son posible homónimo: si no hay
     ninguna fuerte, la fuente queda como coincidencia solo por nombre (no sube el riesgo)."""
+    for r in registros:
+        if nombre and r.get("nombre"):
+            r["coincide_por"] = _explicar_coincidencia(nombre, r["nombre"], "nombre",
+                                                       r.get("coincidencia") != "parcial")
+        if r.get("coincidencia") == "parcial":
+            r["coincidencia"] = "parcial (posible homónimo)"
     amarillas = [r for r in registros if r.get("tipo_notificacion") == "YELLOW"]
     riesgo = [r for r in registros if r.get("tipo_notificacion") != "YELLOW"]
-    fuertes = [r for r in riesgo if r["coincidencia"] != "parcial"]
-    parciales = [r for r in riesgo if r["coincidencia"] == "parcial"]
+    fuertes = [r for r in riesgo if not r["coincidencia"].startswith("parcial")]
+    parciales = [r for r in riesgo if r["coincidencia"].startswith("parcial")]
     res = {"homonimos_parciales": len(parciales)}
     if fuertes:
         res.update(encontrados=len(fuertes), registros=fuertes)
@@ -648,10 +677,16 @@ def _clasificar_interpol(registros: list) -> dict:
         res.update(encontrados=len(parciales), registros=parciales)
         if parciales:
             res["solo_nombre"] = True
+    notas = []
+    if parciales and not fuertes:
+        notas.append(f"Sin coincidencia confirmada. {len(parciales)} notificación(es) con nombre solo "
+                     f"parecido (posible homónimo).")
     if amarillas:
         res["informativos"] = amarillas
-        res["detalle"] = (f"{len(amarillas)} Noticia(s) Amarilla(s) (persona desaparecida) con "
-                          "nombre parecido: informativas, no suman al riesgo.")
+        notas.append(f"{len(amarillas)} Noticia(s) Amarilla(s) (persona desaparecida) con nombre "
+                     "parecido: informativas, no suman al riesgo.")
+    if notas:
+        res["detalle"] = " ".join(notas)
     return res
 
 
@@ -660,7 +695,7 @@ def buscar_interpol(nombre: str) -> dict:
     try:
         import buscar_interpol as ip_mod
         registros = ip_mod.buscar_por_nombre(nombre)
-        return _clasificar_interpol(registros)
+        return _clasificar_interpol(registros, nombre)
     except Exception as e:
         return {"error": f"No se pudo consultar Interpol: {e}", "encontrados": 0, "registros": []}
 
