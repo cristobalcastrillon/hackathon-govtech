@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Mantiene ~/hackathon-govtech (clon base) en main igual a origin/main.
+# Corre por cron cada minuto. Solo avanza en fast-forward: si el clon base no está en
+# main, tiene cambios sin commit o divergió, no toca nada y lo deja en el log.
+set -u
+REPO="$HOME/hackathon-govtech"
+LOG="$HOME/.team/logs/sincronizar-main.log"
+log(){ printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+exec 9>"$HOME/.team/logs/.sincronizar-main.lock"
+flock -n 9 || exit 0
+
+cd "$REPO" || { log "ERROR no existe $REPO"; exit 1; }
+git fetch -q --prune origin 2>>"$LOG" || { log "ERROR git fetch falló"; exit 1; }
+
+local_sha=$(git rev-parse -q --verify refs/heads/main) || exit 0
+remoto_sha=$(git rev-parse -q --verify refs/remotes/origin/main) || exit 0
+[[ "$local_sha" == "$remoto_sha" ]] && exit 0
+
+rama=$(git symbolic-ref --short -q HEAD || echo DETACHED)
+if [[ "$rama" != "main" ]]; then
+  log "OMITIDO el clon base está en '$rama', no en main"; exit 0; fi
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  log "OMITIDO el clon base tiene cambios sin commit"; exit 0; fi
+if ! git merge-base --is-ancestor "$local_sha" "$remoto_sha"; then
+  log "OMITIDO main local divergió de origin/main"; exit 0; fi
+
+if git merge -q --ff-only "$remoto_sha" 2>>"$LOG"; then
+  log "OK main ${local_sha:0:7} -> ${remoto_sha:0:7}: $(git log -1 --format=%s "$remoto_sha")"
+else
+  log "ERROR no se pudo avanzar main"
+fi
