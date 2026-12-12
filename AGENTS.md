@@ -10,7 +10,7 @@ Documentos de referencia (en `docs/`), en orden de autoridad:
 3. [`docs/recon_guard_co_science_proposal.md`](docs/recon_guard_co_science_proposal.md) — fundamento, ecuaciones y guion de demo.
 4. `docs/conversacion_completa_diseno.md` — historial de diseño (solo contexto).
 
-Si hay contradicción entre ellos, manda el de menor número; si falta algo, se decide y se anota en §10.
+Si hay contradicción entre ellos, manda el de menor número; si falta algo, se decide y se anota en §11.
 
 ---
 
@@ -31,7 +31,8 @@ Los bloques salen de la guía (§7.3). Escribe tu nombre al tomar uno. Cada quie
 |---|---|---|---|
 | B1 Infra + datos | `docker-compose.yml`, `sql/*`, `scripts/ingest_datos_gov.py`, `data/` | _TBD_ | `<usuario>/infra-datos` |
 | B2 Motor de cupos | `backend/services/budget_engine.py`, `routers/caps.py`, `routers/actors_needs.py`, `scripts/stress_test_concurrency.py` | _TBD_ | `<usuario>/budget-engine` |
-| B3 Proveedores | `backend/services/restrictive_lists.py`, `vendor_vetting.py`, `routers/vendors.py` | _TBD_ | `<usuario>/vendors` |
+| B3 Proveedores | `backend/services/restrictive_lists.py`, `vendor_vetting.py`, `routers/vendors.py` | juan | `feat/vendors` |
+| Núcleo CumplimientoPRO (apoyo a B3) | `nucleo/` | daniel | `nucleo-sin-interfaz` |
 | B4 Fraude + IA | `price_benchmark.py`, `doc_extractor.py`, `dian_mock.py`, `routers/allocations.py`, `routers/invoices.py` | _TBD_ | `<usuario>/fraud-ia` |
 | B5 Blockchain + satélite | `contracts/EmergencyAuditLedger.sol`, `blockchain_anchor.py`, `outbox_sync.py`, `dynamic_world.py` | _TBD_ | `<usuario>/ledger-gee` |
 | B6 Frontend + video | `frontend/`, `routers/dashboard.py` | _TBD_ | `<usuario>/frontend` |
@@ -53,7 +54,7 @@ La VM tiene **un solo usuario Linux (`equipo`)** para los tres y **una sola cuen
 - **Cada persona trabaja solo en `~/ws/<usuario>`** (un *git worktree* propio). `~/hackathon-govtech` es el clon base: no se trabaja ahí ni se cambia su rama, porque se la cambiarías a los demás.
 - Ramas: cada rama tiene **un dueño**, asignado **automáticamente** por tu llave SSH: la rama sin dueño en la que hagas el primer commit o push queda a tu nombre en `~/.team/ramas.tsv` (también son tuyas las que empiezan por `<usuario>/`). El nombre es libre (`nucleo-sin-interfaz`, `feat/precios`…). Una rama que ya es de otra persona no se puede tocar. Para un tema nuevo, dentro de tu carpeta: `git switch -c <rama> origin/main`. Opcional: `asignar-rama <rama>` la reserva antes de empezar.
 - Ramas actuales: `nucleo-sin-interfaz` (Daniel), `feat/vendors` (Juan). La asignación real vive en `~/.team/ramas.tsv`.
-- **Después de cada cambio verificado** (corre, o pasa su prueba): commit + `git push -u origin HEAD` **a tu rama**. Así nada se pierde y los demás ven tu avance.
+- **Después de cada cambio verificado** (corre, o pasa su prueba): commit + `git push -u origin HEAD` **a tu rama**, con la bitácora de tu componente al día (§9). Así nada se pierde y los demás ven tu avance.
 - Hooks activos (`~/.team/hooks`), que bloquean:
   - commits sin identidad, en `main` o en ramas que no son tuyas;
   - push a `main` o a la rama de otra persona.
@@ -87,9 +88,10 @@ Sigue la guía (Paso 0). Quien cree una carpeta respeta esta forma:
 │   ├── processed/               # salidas de scripts
 │   └── demo/                    # fixtures pequeños y versionados para la demo offline
 └── docs/
+    └── componentes/             # bitácora por componente (§9)
 ```
 
-## 5. Stack (acordado; no cambiar sin anotarlo en §10)
+## 5. Stack (acordado; no cambiar sin anotarlo en §11)
 
 | Capa | Tecnología |
 |---|---|
@@ -154,23 +156,42 @@ El primer contrato ya está definido: [`schemas/restrictive_lists_result.schema.
 - Toda variable nueva se agrega a `.env.example` con un comentario, en el mismo PR que la usa.
 - Los servicios leen la configuración **solo** de variables de entorno; nada de URLs ni llaves quemadas en el código.
 
-## 9. Reglas para agentes de IA
+## 9. Bitácoras de componentes (coherencia entre piezas)
+
+Cada componente tiene una bitácora en [`docs/componentes/<componente>.md`](docs/componentes/README.md) (plantilla: `_plantilla.md`). Dice qué hace la pieza, **qué expone, qué consume y en qué versión**, qué cambió en cada commit y qué falta coordinar. Es la forma en que cada persona (y su agente) sabe cómo va el resto sin leer todo su código.
+
+**Reglas:**
+1. **Cada uno actualiza solo su bitácora**, y lo hace **en el mismo commit** que cambia el código: estado, última actualización (fecha + commit), interfaces si cambiaron y una línea en "Cambios por versión". Un cambio que altera lo que otros usan se marca **⚠️ ROMPE** y dice a quién afecta.
+2. **Antes de empezar y antes de cada push**, lee la bitácora **más reciente** de los componentes con los que tu pieza interactúa (los que consumes y los que te consumen). La más reciente suele estar en la rama del otro, no en `main`:
+   ```bash
+   git fetch origin
+   git show origin/<rama>:docs/componentes/<componente>.md
+   git log origin/main..origin/<rama> --oneline
+   ```
+3. **Verifica la coherencia** con lo que leíste: nombres de campos, esquemas en `schemas/`, firmas de funciones, endpoints, tablas y variables de entorno. Si no cuadra:
+   - si el ajuste es tuyo, hazlo antes del push;
+   - si es del otro, anótalo en **"Coordinación pendiente"** de tu bitácora y avísale. **No edites código ni bitácoras ajenas.**
+4. En "Interfaces que consume" anota la **versión que asumes** (commit o esquema). Así se nota cuando el otro avanza y tú quedas desfasado.
+5. Un componente nuevo crea su bitácora desde la plantilla y se agrega a la tabla de `docs/componentes/README.md`.
+
+## 10. Reglas para agentes de IA
 
 Si eres un agente trabajando en este repo:
 
 1. Lee este archivo y la guía de construcción antes de escribir código. Identifica de qué bloque (§2) es la persona con la que trabajas y **quédate en esos archivos**.
 2. Antes de nada corre `quien-soy`. Trabaja **solo** en `~/ws/<usuario>` y en las ramas de esa persona; nunca en `~/hackathon-govtech` ni en `main`. Si `quien-soy` falla, detente y pide a la persona que se registre.
    - **Después de cada cambio verificado** (lo ejecutaste o pasó su prueba), haz commit y `git push -u origin HEAD` a la rama de la persona, sin esperar a que lo pida. Nada sin verificar se sube.
+   - **Antes de cada push**, aplica §9: lee las bitácoras más recientes de los componentes relacionados, verifica la coherencia y actualiza la bitácora de tu componente en el mismo commit.
    - Nunca hagas merge a `main`, force-push, `--no-verify`, ni push a ramas de otros.
 3. Respeta `schemas/`, el vocabulario canónico y las convenciones de §7. Si necesitas cambiar un contrato, **propónlo a la persona**; no lo cambies en silencio.
 4. **No inventes datos, endpoints de datos.gov.co, resultados ni fuentes.** Si algo falta, déjalo como `TODO` explícito o en un `*_mock.py` marcado como simulado.
 5. Registra en `data/SOURCES.md` toda fuente nueva, y en `.env.example` toda variable nueva.
-6. No cambies el stack (§5) ni agregues dependencias pesadas sin anotarlo en §10.
+6. No cambies el stack (§5) ni agregues dependencias pesadas sin anotarlo en §11.
 7. No metas PII en blockchain, logs, fixtures ni commits.
 8. Antes de proponer un PR, verifica que tu módulo corre (aunque sea un `curl` o un test mínimo) y di cómo probarlo.
-9. Si descubres una decisión que debería ser común, propón agregarla a §10.
+9. Si descubres una decisión que debería ser común, propón agregarla a §11.
 
-## 10. Registro de decisiones
+## 11. Registro de decisiones
 
 | Fecha | Decisión | Quién |
 |---|---|---|
@@ -178,4 +199,5 @@ Si eres un agente trabajando en este repo:
 | 2026-12-12 | Esquemas de datos en `schemas/`; `contracts/` queda solo para Solidity | Equipo |
 | 2026-12-12 | Dinero en pesos COP enteros (`BIGINT`); solo el ledger usa centavos | Equipo (confirmar: la propuesta habla de centavos) |
 | 2026-12-12 | VM compartida: identidad por llave SSH, carpeta `~/ws/<usuario>` y ramas con dueño (`<usuario>/*` o asignadas en `~/.team/ramas.tsv`); push tras cada cambio verificado | Equipo |
+| 2026-12-12 | Bitácora por componente en `docs/componentes/`; se lee (rama del otro) y se actualiza antes de cada push | Equipo |
 | 2026-12-12 | Listas restrictivas = CumplimientoPRO, integrada vía adaptador con salida estandarizada | Equipo |
