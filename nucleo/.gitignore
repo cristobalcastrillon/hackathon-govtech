@@ -1,0 +1,6 @@
+# Datos locales: listas descargadas, caché de resultados y evidencias de consultas
+datos/
+.env
+__pycache__/
+.pytest_cache/
+*.egg-info/
