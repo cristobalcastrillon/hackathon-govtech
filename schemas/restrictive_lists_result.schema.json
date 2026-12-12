@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "restrictive_lists_result",
+  "title": "Resultado del adaptador de listas restrictivas (CumplimientoPRO)",
+  "type": "object",
+  "required": ["documento", "vinculante_hit", "no_vinculante_hits", "fuentes_consultadas", "evidence_hash"],
+  "properties": {
+    "documento": { "type": "string", "pattern": "^[0-9]+$", "description": "NIT sin DV o cédula, solo dígitos" },
+    "vinculante_hit": { "type": "boolean", "description": "true si aparece en ONU, SIRI, Contraloría o caducidad SECOP: HARD_BLOCK" },
+    "no_vinculante_hits": { "type": "array", "items": { "type": "string" }, "description": "Señales informativas que suben el riesgo (p. ej. PEP)" },
+    "fuentes_consultadas": { "type": "array", "items": { "type": "string" } },
+    "evidence_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 de la evidencia; es lo único que va al ledger" },
+    "simulado": { "type": "boolean", "default": false }
+  },
+  "additionalProperties": false
+}

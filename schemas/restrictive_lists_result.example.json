@@ -1,0 +1,8 @@
+{
+  "documento": "900123456",
+  "vinculante_hit": false,
+  "no_vinculante_hits": ["PEP"],
+  "fuentes_consultadas": ["ONU", "OFAC", "SIRI", "CONTRALORIA", "SECOP_MULTAS"],
+  "evidence_hash": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+  "simulado": false
+}

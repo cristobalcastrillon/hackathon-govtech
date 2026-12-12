@@ -1,0 +1,34 @@
+# Secretos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Datos grandes (ver data/SOURCES.md)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+
+# Foundry
+cache/
+broadcast/
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
