@@ -9,7 +9,7 @@ va y qué cambió.
 | Infra + datos (B1) | [infra-datos.md](infra-datos.md) | _TBD_ | — |
 | Motor de cupos (B2) | [motor-cupos.md](motor-cupos.md) | _TBD_ | — |
 | Proveedores / listas restrictivas (B3) | [proveedores.md](proveedores.md) | juan | `feat/vendors` |
-| Núcleo CumplimientoPRO | [nucleo-cumplimiento.md](nucleo-cumplimiento.md) | daniel | `nucleo-sin-interfaz` |
+| Núcleo CumplimientoPRO | [nucleo-cumplimiento.md](nucleo-cumplimiento.md) | daniel | `nucleo-sin-interfaz`, `proveedores` |
 | Fraude + IA (B4) | [fraude-ia.md](fraude-ia.md) | _TBD_ | — |
 | Ledger + satélite (B5) | [ledger-satelite.md](ledger-satelite.md) | _TBD_ | — |
 | Frontend (B6) | [frontend.md](frontend.md) | _TBD_ | — |

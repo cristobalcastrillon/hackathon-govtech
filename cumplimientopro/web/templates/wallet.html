@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mi Wallet — CumplimientoPRO</title>
+<style>
+:root{--azul:#203b5c;--amarillo:#FEE600;--verde:#22c55e;--rojo:#dc2626;--gris:#6b7280;--bg:#f4f6f9}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:#111827;min-height:100vh}
+
+/* NAV */
+.topbar{background:var(--azul);padding:0 24px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10}
+.topbar-brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:16px;text-decoration:none}
+.topbar-right{display:flex;align-items:center;gap:12px}
+.back-btn{color:rgba(255,255,255,.7);text-decoration:none;font-size:13px;display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:6px;transition:background .15s}
+.back-btn:hover{background:rgba(255,255,255,.1);color:#fff}
+.back-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2}
+.user-chip{background:rgba(255,255,255,.1);color:#fff;border-radius:20px;padding:5px 12px;font-size:12px;display:flex;align-items:center;gap:6px}
+.user-dot{width:20px;height:20px;border-radius:50%;background:var(--amarillo);color:var(--azul);font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center}
+
+/* LAYOUT */
+.page{max-width:960px;margin:0 auto;padding:28px 20px 60px}
+.page-title{font-size:22px;font-weight:800;color:var(--azul);margin-bottom:4px}
+.page-sub{font-size:13px;color:var(--gris);margin-bottom:28px}
+
+/* GRID CARDS RESUMEN */
+.summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:32px}
+.sum-card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.sum-label{font-size:11px;color:var(--gris);text-transform:uppercase;font-weight:600;margin-bottom:6px}
+.sum-value{font-size:28px;font-weight:800;color:var(--azul);line-height:1}
+.sum-detail{font-size:12px;color:var(--gris);margin-top:4px}
+.sum-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:20px;font-size:11px;font-weight:600;margin-top:6px}
+.badge-green{background:#dcfce7;color:#16a34a}
+.badge-yellow{background:#fef9c3;color:#ca8a04}
+.badge-red{background:#fee2e2;color:#dc2626}
+.badge-gray{background:#f3f4f6;color:#6b7280}
+
+/* PROGRESS BAR */
+.progress-wrap{height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden;margin-top:10px}
+.progress-fill{height:100%;border-radius:3px;transition:width .4s}
+
+/* SECCIONES */
+.section{background:#fff;border-radius:12px;box-shadow:0 1px 4px rgba(0,0,0,.06);margin-bottom:24px;overflow:hidden}
+.section-head{padding:16px 20px;border-bottom:1px solid #f3f4f6;display:flex;align-items:center;justify-content:space-between}
+.section-title{font-size:14px;font-weight:700;color:var(--azul);display:flex;align-items:center;gap:8px}
+.section-title svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
+.section-body{padding:0}
+
+/* TABLA */
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;color:var(--gris);text-transform:uppercase;font-weight:600;padding:10px 20px;text-align:left;background:#fafafa;border-bottom:1px solid #f3f4f6}
+td{padding:12px 20px;font-size:13px;color:#374151;border-bottom:1px solid #f9fafb}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:#fafafa}
+.empty-row td{text-align:center;color:var(--gris);padding:28px;font-size:13px}
+.table-scroll{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.table-scroll table{min-width:520px}
+@media(max-width:600px){
+  .topbar{padding:0 12px;gap:8px}
+  .topbar-brand span.brand-txt{display:none}
+  .user-chip span{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .back-btn{padding:6px 8px}
+  .back-btn .back-txt{display:none}
+  .page{padding:20px 12px 48px}
+  .plan-stats{grid-template-columns:1fr 1fr}
+  .modal{padding:24px 18px}
+  .section-head{flex-wrap:wrap;gap:8px}
+}
+
+/* PLAN CARD DESTACADA */
+.plan-card{padding:20px;background:linear-gradient(135deg,var(--azul),#2d5a8e);color:#fff;border-radius:12px;margin:0 20px 20px;position:relative;overflow:hidden}
+.plan-card::after{content:'';position:absolute;right:-20px;top:-20px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.05)}
+.plan-name{font-size:18px;font-weight:800;margin-bottom:2px}
+.plan-dates{font-size:12px;color:rgba(255,255,255,.6);margin-bottom:14px}
+.plan-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.plan-stat-label{font-size:10px;color:rgba(255,255,255,.5);text-transform:uppercase;font-weight:600}
+.plan-stat-val{font-size:20px;font-weight:800;color:#FEE600}
+.plan-stat-sub{font-size:11px;color:rgba(255,255,255,.5)}
+.no-plan{padding:32px 20px;text-align:center}
+.no-plan-icon{font-size:40px;margin-bottom:12px}
+.no-plan p{color:var(--gris);font-size:13px;margin-bottom:16px}
+.btn-plan{background:var(--amarillo);color:var(--azul);padding:10px 24px;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none;display:inline-block}
+
+/* ESTADO CHIPS */
+.chip{display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600}
+.chip-activa,.chip-aprobado{background:#dcfce7;color:#16a34a}
+.chip-reemplazada,.chip-anulado{background:#f3f4f6;color:#6b7280}
+.chip-pendiente{background:#fef9c3;color:#ca8a04}
+.chip-rechazado,.chip-error{background:#fee2e2;color:#dc2626}
+
+/* RECARGA BTN */
+.btn-recarga{background:var(--amarillo);color:var(--azul);padding:6px 14px;border-radius:6px;font-weight:700;font-size:12px;text-decoration:none;display:inline-block}
+.btn-comprar{background:var(--amarillo);color:var(--azul);padding:8px 18px;border-radius:8px;font-weight:700;font-size:13px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:opacity .15s}
+.btn-comprar:hover{opacity:.88}
+.btn-comprar:disabled{opacity:.5;cursor:not-allowed}
+
+/* MODAL */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal{background:#fff;border-radius:16px;padding:32px;width:100%;max-width:440px;box-shadow:0 20px 60px rgba(0,0,0,.2);position:relative}
+.modal-close{position:absolute;top:16px;right:16px;background:none;border:none;font-size:20px;cursor:pointer;color:var(--gris);line-height:1}
+.modal h2{font-size:18px;font-weight:800;color:var(--azul);margin-bottom:4px}
+.modal-sub{font-size:13px;color:var(--gris);margin-bottom:24px}
+.modal-row{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.qty-ctrl{display:flex;align-items:center;gap:0;border:2px solid #e5e7eb;border-radius:10px;overflow:hidden}
+.qty-btn{width:40px;height:44px;background:#f3f4f6;border:none;font-size:20px;cursor:pointer;color:var(--azul);font-weight:700;transition:background .1s}
+.qty-btn:hover{background:#e5e7eb}
+.qty-input{width:70px;height:44px;border:none;text-align:center;font-size:18px;font-weight:700;color:var(--azul);outline:none}
+.precio-preview{background:#f0f4ff;border-radius:10px;padding:14px 16px;margin-bottom:20px}
+.precio-preview .label{font-size:11px;color:var(--gris);text-transform:uppercase;font-weight:600;margin-bottom:4px}
+.precio-preview .total{font-size:26px;font-weight:800;color:var(--azul)}
+.precio-preview .detalle{font-size:12px;color:var(--gris);margin-top:2px}
+.modal-footer{display:flex;gap:10px;justify-content:flex-end}
+.btn-cancelar{background:#f3f4f6;color:#374151;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;border:none;cursor:pointer}
+.btn-pagar{background:var(--azul);color:#fff;padding:10px 24px;border-radius:8px;font-weight:700;font-size:13px;border:none;cursor:pointer;display:flex;align-items:center;gap:8px}
+.btn-pagar:disabled{opacity:.5;cursor:not-allowed}
+.wompi-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--gris);margin-top:10px}
+.wompi-badge svg{width:14px;height:14px}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <a href="/" class="topbar-brand">
+    <span class="brand-txt">CumplimientoPRO</span>
+  </a>
+  <div class="topbar-right">
+    <a href="/" class="back-btn" aria-label="Volver a la plataforma">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 19l-7-7 7-7"/></svg>
+      <span class="back-txt">Volver a la plataforma</span>
+    </a>
+    <div class="user-chip">
+      <div class="user-dot" id="u-initial">?</div>
+      <span id="u-nombre">...</span>
+    </div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="page-title">Mi Wallet</div>
+  <div class="page-sub" id="empresa-label">Cargando información...</div>
+
+  <!-- RESUMEN -->
+  <div class="summary-grid" id="summary-grid">
+    <div class="sum-card">
+      <div class="sum-label">Consultas disponibles</div>
+      <div class="sum-value" id="s-disponibles">—</div>
+      <div class="sum-detail" id="s-total">de — en plan</div>
+      <div class="progress-wrap"><div class="progress-fill" id="s-progress" style="width:0;background:var(--verde)"></div></div>
+    </div>
+    <div class="sum-card">
+      <div class="sum-label">Consultas usadas</div>
+      <div class="sum-value" id="s-usadas">—</div>
+      <div class="sum-detail" id="s-plan">Sin plan activo</div>
+    </div>
+    <div class="sum-card">
+      <div class="sum-label">Créditos adicionales</div>
+      <div class="sum-value" id="s-adicionales">—</div>
+      <div class="sum-detail" id="s-costo">Costo por consulta: —</div>
+    </div>
+    <div class="sum-card">
+      <div class="sum-label">Historial de análisis</div>
+      <div class="sum-value" id="s-analisis">—</div>
+      <div class="sum-detail">consultas realizadas</div>
+    </div>
+  </div>
+
+  <!-- PLAN ACTIVO -->
+  <div class="section">
+    <div class="section-head">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"/></svg>
+        Plan activo
+      </div>
+      <a href="/planes" class="btn-recarga">Ver planes</a>
+    </div>
+    <div id="plan-body">
+      <div class="no-plan"><div class="no-plan-icon">📋</div><p>Cargando...</p></div>
+    </div>
+  </div>
+
+  <!-- HISTORIAL SUSCRIPCIONES -->
+  <div class="section">
+    <div class="section-head">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24"><path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+        Historial de suscripciones
+      </div>
+    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">Plan</th><th scope="col">Estado</th><th scope="col">Inicio</th><th scope="col">Vencimiento</th><th scope="col">Consultas</th></tr></thead>
+      <tbody id="subs-tbody"><tr class="empty-row"><td colspan="5">Cargando...</td></tr></tbody>
+    </table></div>
+  </div>
+
+  <!-- HISTORIAL PAGOS -->
+  <div class="section">
+    <div class="section-head">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24"><path d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
+        Historial de pagos y recargas
+      </div>
+    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">Fecha</th><th scope="col">Concepto</th><th scope="col">Monto</th><th scope="col">Estado</th><th scope="col">Referencia</th></tr></thead>
+      <tbody id="pagos-tbody"><tr class="empty-row"><td colspan="5">Cargando...</td></tr></tbody>
+    </table></div>
+  </div>
+
+  <!-- HISTORIAL CONSULTAS -->
+  <div class="section">
+    <div class="section-head">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        Historial de análisis
+      </div>
+    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">Fecha</th><th scope="col">Contraparte</th><th scope="col">Tipo</th><th scope="col">Origen</th></tr></thead>
+      <tbody id="consultas-tbody"><tr class="empty-row"><td colspan="4">Cargando...</td></tr></tbody>
+    </table></div>
+  </div>
+</div>
+
+<!-- MODAL COMPRAR CRÉDITOS -->
+<div class="modal-overlay" id="modal-recarga" onclick="if(event.target===this)cerrarModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-recarga-titulo">
+    <button type="button" class="modal-close" onclick="cerrarModal()" aria-label="Cerrar">✕</button>
+    <h2 id="modal-recarga-titulo">⚡ Comprar créditos adicionales</h2>
+    <p class="modal-sub" id="modal-sub">Consultas adicionales a tu suscripción activa</p>
+
+    <label for="qty-input" style="display:block;margin-bottom:8px;font-size:13px;color:#374151;font-weight:600">¿Cuántas consultas necesitas?</label>
+    <div class="modal-row">
+      <div class="qty-ctrl">
+        <button type="button" class="qty-btn" onclick="cambiarQty(-1)" aria-label="Menos">−</button>
+        <input class="qty-input" id="qty-input" type="number" min="2" max="5000" value="5" oninput="actualizarPrecio()">
+        <button type="button" class="qty-btn" onclick="cambiarQty(1)" aria-label="Más">+</button>
+      </div>
+      <span style="font-size:12px;color:var(--gris)">mínimo 2</span>
+    </div>
+
+    <div class="precio-preview">
+      <div class="label">Total a pagar</div>
+      <div class="total" id="precio-total">—</div>
+      <div class="detalle" id="precio-detalle">— por consulta</div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn-cancelar" onclick="cerrarModal()">Cancelar</button>
+      <button class="btn-pagar" id="btn-pagar" onclick="iniciarRecarga()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
+        Pagar con Wompi
+      </button>
+    </div>
+    <div style="text-align:center">
+      <span class="wompi-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        Pago seguro procesado por Wompi
+      </span>
+    </div>
+  </div>
+</div>
+
+<script>
+function fmt(d){if(!d)return '—';const dt=new Date(d);return isNaN(dt)?d:dt.toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'numeric'});}
+function money(n){return new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(n||0);}
+function esc(v){if(v===null||v===undefined)return '';return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function chip(estado){const e=String(estado||'').toLowerCase().replace(/[^a-z_]/g,'');return`<span class="chip chip-${e}">${esc(estado||'—')}</span>`;}
+
+async function apiW(url, opts){
+  let r;
+  try{ r=await fetch(url, opts); }catch(e){ const er=new Error('No hay conexión con el servidor.'); er.status=0; throw er; }
+  if(r.status===401){ window.location.href='/login'; const er=new Error('Sesión expirada'); er.status=401; throw er; }
+  const ct=r.headers.get('content-type')||'';
+  const d=ct.includes('application/json')?await r.json().catch(()=>null):null;
+  if(!r.ok){ const er=new Error(r.status===429?'Demasiadas solicitudes, espera un momento.':((d&&d.error)||`Error HTTP ${r.status}`)); er.status=r.status; throw er; }
+  if(!d){ const er=new Error('Respuesta inesperada del servidor.'); er.status=r.status; throw er; }
+  return d;
+}
+
+async function cargar(){
+  try{
+    const d=await apiW('/api/wallet');
+
+    // Nav
+    document.getElementById('u-initial').textContent=(d.empresa?.nombre||'?')[0].toUpperCase();
+    document.getElementById('u-nombre').textContent=d.empresa?.nombre||'';
+    document.getElementById('empresa-label').textContent=`${d.empresa?.nombre||''} · NIT ${d.empresa?.nit||'—'}`;
+
+    const c=d.cupo||{};
+
+    // Resumen
+    document.getElementById('s-disponibles').textContent=c.tiene_plan?(c.disponibles??'—'):'—';
+    document.getElementById('s-total').textContent=c.tiene_plan?`de ${c.total} en plan`:'Sin plan activo';
+    document.getElementById('s-usadas').textContent=c.tiene_plan?(c.usadas??0):'—';
+    document.getElementById('s-plan').textContent=c.plan_nombre||'Sin plan';
+    document.getElementById('s-adicionales').textContent=c.tiene_plan?(c.consultas_adicionales||0):'—';
+    document.getElementById('s-costo').textContent=c.costo_consulta_adicional?`Costo adicional: ${money(c.costo_consulta_adicional)}`:'Incluidas en plan';
+    document.getElementById('s-analisis').textContent=(d.consultas||[]).length;
+
+    if(c.tiene_plan && c.total>0){
+      const pct=Math.round((c.usadas/c.total)*100);
+      const fill=document.getElementById('s-progress');
+      fill.style.width=pct+'%';
+      fill.style.background=pct>=90?'#dc2626':pct>=70?'#f97316':'#22c55e';
+    }
+
+    // Guardar costo adicional globalmente para el modal
+    window._costoAdicional = c.costo_consulta_adicional || 0;
+    window._tienePlan = c.tiene_plan || false;
+
+    // Tarjeta resumen créditos adicionales — agregar botón comprar si aplica
+    const cardAdicionales = document.getElementById('s-costo');
+    if(c.tiene_plan && c.costo_consulta_adicional > 0){
+      cardAdicionales.innerHTML = `Costo adicional: ${esc(money(c.costo_consulta_adicional))}
+        <br><button type="button" onclick="abrirModal()" class="btn-comprar" style="margin-top:10px;font-size:11px;padding:6px 12px">
+          ⚡ Comprar créditos
+        </button>`;
+    } else if(c.tiene_plan){
+      cardAdicionales.textContent = 'Consultas incluidas en tu plan';
+    } else {
+      cardAdicionales.textContent = 'Adquiere un plan para recargar';
+    }
+
+    // Plan activo
+    const planBody=document.getElementById('plan-body');
+    const sub=d.suscripciones?.find(s=>s.sub_estado==='activa'||s.estado==='activa');
+    if(sub && c.tiene_plan){
+      const usadas=c.usadas||0;const total=c.total||0;const adicionales=c.consultas_adicionales||0;
+      const pct=total>0?Math.round((usadas/total)*100):0;
+      const colorBar=pct>=90?'#dc2626':pct>=70?'#f97316':'#FEE600';
+      const btnRecarga = c.costo_consulta_adicional > 0
+        ? `<button type="button" onclick="abrirModal()" style="margin-top:16px;background:var(--amarillo);color:var(--azul);border:none;padding:9px 20px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+            ⚡ Comprar créditos adicionales
+           </button>`
+        : '';
+      planBody.innerHTML=`
+        <div class="plan-card">
+          <div class="plan-name">${esc(sub.plan_nombre||'Plan')}</div>
+          <div class="plan-dates">Vigente hasta ${esc(fmt(sub.fecha_fin||c.fecha_fin))}</div>
+          <div class="plan-stats">
+            <div><div class="plan-stat-label">Disponibles</div><div class="plan-stat-val">${esc(c.disponibles)}</div><div class="plan-stat-sub">de ${esc(total)} totales</div></div>
+            <div><div class="plan-stat-label">Usadas</div><div class="plan-stat-val">${esc(usadas)}</div><div class="plan-stat-sub">consultas</div></div>
+            <div><div class="plan-stat-label">Adicionales</div><div class="plan-stat-val">${esc(adicionales)}</div><div class="plan-stat-sub">${c.costo_consulta_adicional?esc(money(c.costo_consulta_adicional))+'/c.':'incluidas'}</div></div>
+          </div>
+          <div style="margin-top:14px">
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:rgba(255,255,255,.5);margin-bottom:4px"><span>Uso del plan</span><span>${pct}%</span></div>
+            <div style="height:6px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden"><div style="height:100%;border-radius:3px;background:${colorBar};width:${pct}%"></div></div>
+          </div>
+          ${btnRecarga}
+        </div>`;
+    } else {
+      planBody.innerHTML=`<div class="no-plan"><div class="no-plan-icon">📋</div><p>No tienes un plan activo. Adquiere un plan para comenzar a realizar consultas.</p><a href="/planes" class="btn-plan">Ver planes disponibles</a></div>`;
+    }
+
+    // Suscripciones
+    const subsTbody=document.getElementById('subs-tbody');
+    if((d.suscripciones||[]).length===0){
+      subsTbody.innerHTML='<tr class="empty-row"><td colspan="5">Sin suscripciones registradas</td></tr>';
+    } else {
+      subsTbody.innerHTML=d.suscripciones.map(s=>`
+        <tr>
+          <td><strong>${esc(s.plan_nombre||'—')}</strong></td>
+          <td>${chip(s.estado||s.sub_estado)}</td>
+          <td>${esc(fmt(s.fecha_inicio))}</td>
+          <td>${esc(fmt(s.fecha_fin))}</td>
+          <td>${esc(s.consultas_usadas||0)} / ${esc(s.consultas_incluidas||0)}${s.consultas_adicionales?` <span style="color:#4b5563;font-size:11px">(+${esc(s.consultas_adicionales)} extra)</span>`:''}</td>
+        </tr>`).join('');
+    }
+
+    // Pagos
+    const pagosTbody=document.getElementById('pagos-tbody');
+    if((d.pagos||[]).length===0){
+      pagosTbody.innerHTML='<tr class="empty-row"><td colspan="5">Sin pagos registrados</td></tr>';
+    } else {
+      pagosTbody.innerHTML=d.pagos.map(p=>{
+        const concepto=p.concepto||'Suscripción';
+        const esRecarga=p.wompi_referencia?.startsWith('RECARGA-');
+        const btnVerificar = p.estado==='pendiente' && p.wompi_referencia
+          ? `<button type="button" data-ref="${esc(p.wompi_referencia)}" class="btn-verificar" style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid #d1d5db;background:#f9fafb;cursor:pointer;color:#374151">🔄 Verificar</button>`
+          : '';
+        return`<tr>
+          <td>${esc(fmt(p.created_at))}</td>
+          <td>${esRecarga?'🔄 Recarga de consultas':'📋 '+esc(concepto)}</td>
+          <td><strong>${esc(money(p.monto))}</strong></td>
+          <td>${chip(p.estado)}${btnVerificar}</td>
+          <td style="font-size:11px;color:#4b5563;font-family:monospace" title="${esc(p.wompi_referencia||'')}">${esc((p.wompi_referencia||'—').substring(0,24))}${p.wompi_referencia&&p.wompi_referencia.length>24?'…':''}</td>
+        </tr>`;
+      }).join('');
+      pagosTbody.querySelectorAll('.btn-verificar').forEach(b => b.addEventListener('click', () => verificarPago(b.dataset.ref, b)));
+    }
+
+    // Consultas
+    const consultasTbody=document.getElementById('consultas-tbody');
+    if((d.consultas||[]).length===0){
+      consultasTbody.innerHTML='<tr class="empty-row"><td colspan="4">Sin análisis realizados aún</td></tr>';
+    } else {
+      consultasTbody.innerHTML=d.consultas.map(q=>`
+        <tr>
+          <td>${esc(fmt(q.created_at))}</td>
+          <td><a href="/" style="color:var(--azul);text-decoration:none;font-weight:600">${esc(q.contraparte_nombre||q.titulo||'—')}</a></td>
+          <td>${esc(q.tipo_contraparte||'—')}</td>
+          <td><span style="font-size:11px;padding:2px 8px;border-radius:10px;background:#f3f4f6;color:#374151">${esc(q.origen||'—')}</span></td>
+        </tr>`).join('');
+    }
+
+  } catch(e){
+    if(e.status===401) return;
+    console.error(e);
+    document.getElementById('empresa-label').textContent='Error al cargar datos: '+e.message;
+  }
+}
+
+cargar();
+
+// ── Modal de compra de créditos adicionales ───────────────────────
+function abrirModal(){
+  if(!window._tienePlan){
+    alert('Necesitas un plan activo para comprar créditos adicionales.');
+    return;
+  }
+  if(!window._costoAdicional || window._costoAdicional <= 0){
+    alert('Tu plan actual no permite comprar créditos adicionales.\nUpgrade a un plan superior para habilitarlo.');
+    return;
+  }
+  document.getElementById('modal-sub').textContent =
+    `Créditos adicionales a ${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(window._costoAdicional)} por consulta`;
+  actualizarPrecio();
+  document.getElementById('modal-recarga').classList.add('open');
+}
+
+function cerrarModal(){
+  document.getElementById('modal-recarga').classList.remove('open');
+}
+
+function cambiarQty(delta){
+  const input = document.getElementById('qty-input');
+  let val = parseInt(input.value) + delta;
+  if(val < 2) val = 2;
+  if(val > 5000) val = 5000;
+  input.value = val;
+  actualizarPrecio();
+}
+
+function actualizarPrecio(){
+  const input = document.getElementById('qty-input');
+  let qty = parseInt(input.value) || 2;
+  if(qty < 2){ qty = 2; input.value = 2; }
+  if(qty > 5000){ qty = 5000; input.value = 5000; }
+  const costo = window._costoAdicional || 0;
+  const total = costo * qty;
+  const fmt = n => new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(n);
+  document.getElementById('precio-total').textContent = fmt(total);
+  document.getElementById('precio-detalle').textContent = `${qty} consultas × ${fmt(costo)} c/u`;
+}
+
+async function iniciarRecarga(){
+  const qty = parseInt(document.getElementById('qty-input').value) || 0;
+  if(qty < 2){ alert('Mínimo 2 consultas.'); return; }
+
+  const btn = document.getElementById('btn-pagar');
+  btn.disabled = true;
+  btn.innerHTML = '⏳ Generando pago...';
+
+  try{
+    const data = await apiW('/api/recarga',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({cantidad: qty})
+    });
+
+    if(data.mode==='redirect' && data.payment_url){
+      // Redirigir al checkout de Wompi
+      irAPago(data.payment_url);
+    } else {
+      alert('No se pudo generar el link de pago. Intenta nuevamente.');
+      btn.disabled=false; btn.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg> Pagar con Wompi';
+    }
+  }catch(e){
+    if(e.status===401) return;
+    alert(e.message || 'Error al generar el pago.');
+    btn.disabled=false; btn.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg> Pagar con Wompi';
+  }
+}
+
+// Cerrar modal con Escape
+document.addEventListener('keydown', e => { if(e.key==='Escape') cerrarModal(); });
+
+async function verificarPago(referencia, btn) {
+  btn.disabled = true;
+  btn.textContent = '⏳ Verificando...';
+  try {
+    const data = await apiW('/api/pago/verificar', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({referencia})
+    });
+    if (data.estado === 'aprobado') {
+      btn.textContent = '✅ Aprobado';
+      btn.style.background = '#dcfce7';
+      btn.style.color = '#16a34a';
+      setTimeout(() => cargar(), 800);  // recargar wallet
+    } else if (data.estado === 'rechazado' || data.estado === 'anulado') {
+      btn.textContent = '❌ Rechazado';
+      btn.style.background = '#fee2e2';
+      btn.style.color = '#dc2626';
+    } else {
+      btn.textContent = '⏳ ' + (data.wompi_status || 'Pendiente');
+      btn.disabled = false;
+    }
+  } catch(e) {
+    if (e.status === 401) return;
+    btn.textContent = '⚠️ ' + (e.status === 429 ? 'Espera un momento' : 'Error');
+    btn.title = e.message;
+    btn.disabled = false;
+  }
+}
+</script>
+<script>
+// Dentro del módulo del ERP (iframe) Wompi no se deja mostrar: el pago abre en otra pestaña.
+function irAPago(url){
+  if (window.top === window.self) { window.location.href = url; return; }
+  var w = window.open(url, '_blank');
+  if (w) { w.opener = null; return; }
+  try { window.top.location.href = url; } catch (e) { window.location.href = url; }
+}
+</script>
+</body>
+</html>

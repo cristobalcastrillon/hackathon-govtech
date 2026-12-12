@@ -1,0 +1,1699 @@
+"""
+Orquestador de búsquedas en listas restrictivas.
+Importa los módulos de src/ y coordina la ejecución de cada búsqueda.
+"""
+import asyncio
+import re
+import hashlib
+import time
+import traceback
+import os
+import sys
+import json
+import unicodedata
+import threading
+import uuid
+from pathlib import Path
+from datetime import datetime, timedelta
+
+import socket
+import requests
+import pandas as pd
+
+from database import save_job, load_job
+from llm_client import GenerativeModel
+
+# ── Paths ─────────────────────────────────────────────────────────
+ROOT_DIR  = Path(__file__).parent.parent
+SRC_DIR   = ROOT_DIR / "src"
+OFAC_DIR  = ROOT_DIR / "bases OFAC"
+ONU_DIR   = ROOT_DIR / "Bases ONU"
+BID_DIR   = ROOT_DIR / "Bases BID"
+EUR_DIR   = ROOT_DIR / "Bases Europol"
+FSF_DIR   = ROOT_DIR / "Bases FSF"
+BM_DIR    = ROOT_DIR / "Bases Banco Mundial"
+DIAN_DIR  = ROOT_DIR / "Bases DIAN"
+
+sys.path.insert(0, str(SRC_DIR))
+
+_gemini = GenerativeModel()  # Usa OPENAI_API_KEY + LLM_MODEL del env (default gpt-5-nano)
+
+# ── Caché de archivos locales ──────────────────────────────────────
+_cache: dict = {}
+
+# ── Job queue async ────────────────────────────────────────────────
+_jobs: dict = {}
+_jobs_lock = threading.Lock()
+
+# ── Semáforo global: máx Chromium simultáneos (host 2 cores / 1.9 GB RAM) ──
+# Con ICIJ cargado en memoria (~700 MB) + Flask (~700 MB), solo cabe 1 Chromium (~200 MB)
+# sin caer en OOM. Subir a 2 mata subprocess silenciosamente cuando ICIJ está activo.
+_MAX_PLAYWRIGHT_CONCURRENT = 1
+_playwright_semaphore = threading.Semaphore(_MAX_PLAYWRIGHT_CONCURRENT)
+
+# ── Caché de resultados de consultas (3 días TTL) ──────────────────
+_CACHE_TTL_DAYS = 3
+_results_cache: dict = {}   # {cache_key: {"ts": datetime, "result": dict}}
+_results_cache_lock = threading.Lock()
+
+
+def _cache_key(lista_id: str, datos: dict) -> str:
+    """Genera clave única para cache basada en lista + datos de entrada."""
+    # Todos los campos que pueden usar las búsquedas (p.ej. PEP también busca por
+    # documento aunque solo "requiera" nombre) + versión de las listas locales.
+    partes = [lista_id, str(_version_listas())]
+    for campo in ("nombre", "tipo_documento", "numero_documento", "fecha_expedicion", "nit"):
+        partes.append(_norm(str(datos.get(campo, ""))))
+    raw = "|".join(partes)
+    return hashlib.md5(raw.encode()).hexdigest()
+
+
+def _version_listas() -> float:
+    """Fecha de modificación más reciente de las listas descargadas: si se
+    actualiza una lista, las entradas de caché anteriores dejan de usarse."""
+    mt = 0.0
+    for d in (OFAC_DIR, ONU_DIR, BID_DIR, FSF_DIR, DIAN_DIR):
+        try:
+            for f in d.iterdir():
+                mt = max(mt, f.stat().st_mtime)
+        except OSError:
+            pass
+    return mt
+
+
+def _cache_get(lista_id: str, datos: dict) -> dict | None:
+    """Retorna resultado cacheado si existe y no ha expirado."""
+    key = _cache_key(lista_id, datos)
+    with _results_cache_lock:
+        entry = _results_cache.get(key)
+    if not entry:
+        return None
+    if datetime.now() - entry["ts"] > timedelta(days=_CACHE_TTL_DAYS):
+        with _results_cache_lock:
+            _results_cache.pop(key, None)
+        return None
+    return entry["result"]
+
+
+_RESULTS_CACHE_MAX = 100  # máximo de entradas para evitar crecimiento ilimitado
+
+def _cache_set(lista_id: str, datos: dict, result: dict):
+    """Guarda resultado en cache. Evicta la entrada más antigua si supera el máximo."""
+    key = _cache_key(lista_id, datos)
+    with _results_cache_lock:
+        _results_cache[key] = {"ts": datetime.now(), "result": result}
+        # Evictar entradas más antiguas si supera el límite
+        if len(_results_cache) > _RESULTS_CACHE_MAX:
+            oldest_key = min(_results_cache, key=lambda k: _results_cache[k]["ts"])
+            _results_cache.pop(oldest_key, None)
+
+
+# Fuentes que NO se cachean: portales con captcha y consultas en vivo (scraping).
+# Solo se cachean búsquedas en listas descargadas y APIs estables.
+_NO_CACHE = {"contraloria", "policia", "inhabilidades", "registraduria", "bdme", "procuraduria",
+             "rama_judicial", "nsopw", "interpol", "cia"}
+
+# Coincidencias solo por nombre en fuentes informativas: posible homónimo (ámbar),
+# no hallazgo confirmado. Las listas de sanciones (OFAC, ONU, UE...) son "coincidencia".
+_LISTAS_HOMONIMO = {"rama_judicial", "icij", "cia", "nsopw"}
+
+# Tipos de documento que admite cada portal (si no, la fuente queda "omitida")
+_TIPOS_SOPORTADOS = {
+    "contraloria":   {"CC", "CE", "TI", "PA", "PEP", "PPT"},
+    "policia":       {"CC", "CE", "PA"},
+    "inhabilidades": {"CC", "CE", "PA"},
+    "registraduria": {"CC"},
+    "bdme":          {"CC", "NIT", "TI", "CE", "PA", "PPT"},
+    "procuraduria":  {"CC", "PEP", "NIT", "CE", "PPT"},
+}
+_PROC_TIPO = {"CC": 1, "PEP": 0, "NIT": 2, "CE": 5, "PPT": 10}
+_NOMBRE_CAMPO = {"numero_documento": "número de documento", "fecha_expedicion": "fecha de expedición",
+                 "tipo_documento": "tipo de documento", "nombre": "nombre"}
+
+
+def nuevo_job(datos: dict = None) -> str:
+    job_id = str(uuid.uuid4())
+    job = {
+        "status": "pending",
+        "progreso": [],
+        "resultados": [],
+        "resumen": "",
+        "datos": datos or {},
+        "created_at": datetime.now().isoformat()
+    }
+    with _jobs_lock:
+        _jobs[job_id] = job
+    save_job(job_id, job)
+    return job_id
+
+
+def get_job(job_id: str) -> dict:
+    # Primero memoria; si no está (otro worker o reinicio), recuperar de DB
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+    if job is None:
+        job = load_job(job_id)
+        if job:
+            with _jobs_lock:
+                _jobs[job_id] = job  # re-cachear
+    return job
+
+
+# ── Definición de listas ────────────────────────────────────────────
+LISTAS = {
+    "ofac":          {"nombre": "OFAC (SDN + Consolidado)",         "cat": "internacional", "req": ["nombre"], "captcha": False},
+    "onu":           {"nombre": "ONU – Lista Consolidada",          "cat": "internacional", "req": ["nombre"], "captcha": False},
+    "bm":            {"nombre": "Banco Mundial",                    "cat": "internacional", "req": ["nombre"], "captcha": False},
+    "bid":           {"nombre": "BID – Banco Interamericano",       "cat": "internacional", "req": ["nombre"], "captcha": False},
+    "europol":       {"nombre": "UE Sanciones (duplicado de FSF)",           "cat": "internacional", "req": ["nombre"], "captcha": False},
+    "fsf":           {"nombre": "FSF – Sanciones Financieras UE",   "cat": "internacional", "req": ["nombre"], "captcha": False},
+    "interpol":      {"nombre": "Interpol (Noticias Rojas/Amarillas)","cat": "internacional","req": ["nombre"], "captcha": False},
+    "cia":           {"nombre": "CIA – Líderes Mundiales",          "cat": "internacional", "req": ["nombre"], "captcha": False},
+    "icij":          {"nombre": "ICIJ – Panama/Pandora Papers",     "cat": "offshore",      "req": ["nombre"], "captcha": False},
+    "pep":           {"nombre": "PEP Colombia (SIGEP)",             "cat": "colombia",      "req": ["nombre"], "captcha": False},
+    "rama_judicial": {"nombre": "Rama Judicial",                    "cat": "colombia",      "req": ["nombre"], "captcha": False},
+    "contraloria":   {"nombre": "Contraloría",                      "cat": "colombia",      "req": ["tipo_documento","numero_documento"], "captcha": True,
+                      "portal": "https://cfiscal.contraloria.gov.co/certificados/certificadopersonanatural.aspx"},
+    "policia":       {"nombre": "Policía Nacional",                  "cat": "colombia",      "req": ["tipo_documento","numero_documento"], "captcha": True,
+                      "portal": "https://antecedentes.policia.gov.co:7005/WebJudicial/antecedentes.xhtml"},
+    "inhabilidades": {"nombre": "Inhabilidades Policía",            "cat": "colombia",      "req": ["tipo_documento","numero_documento","fecha_expedicion"], "captcha": True,
+                      "portal": "https://inhabilidades.policia.gov.co:8080/"},
+    "registraduria": {"nombre": "Registraduría",                    "cat": "colombia",      "req": ["numero_documento","fecha_expedicion"], "captcha": True,
+                      "portal": "https://certvigenciacedula.registraduria.gov.co/"},
+    "bdme":          {"nombre": "BDME – Deudores Morosos",          "cat": "colombia",      "req": ["tipo_documento","numero_documento"], "captcha": True,
+                      "portal": "https://eris.contaduria.gov.co/BDME/"},
+    "procuraduria":  {"nombre": "Procuraduría",                     "cat": "colombia",      "req": ["tipo_documento","numero_documento"], "captcha": True,
+                      "portal": "https://www.procuraduria.gov.co/Pages/Generacion-de-antecedentes.aspx"},
+    "nsopw":         {"nombre": "NSOPW – Registro Sexual EE.UU.",   "cat": "eeuu",          "req": ["nombre"], "captcha": False},
+    "dian":          {"nombre": "DIAN – Proveedores Ficticios",     "cat": "colombia",      "req": ["nombre"], "captcha": False},
+}
+
+# Nota: "bdme" NO va en la preselección por defecto (portal lento, ~5 min).
+# Sigue disponible en LISTAS para que el usuario lo marque manualmente si lo necesita.
+LISTAS_NACIONAL      = ["ofac","onu","bm","bid","pep","contraloria","policia",
+                         "inhabilidades","registraduria","procuraduria","rama_judicial","dian","icij"]
+LISTAS_INTERNACIONAL = ["ofac","onu","bm","bid","fsf","interpol","cia","icij"]
+# "europol" se conserva en LISTAS solo para mostrar consultas antiguas: era una copia de FSF.
+LISTAS_OCULTAS = {"europol"}
+
+
+# ── Normalización ──────────────────────────────────────────────────
+def _norm(texto: str) -> str:
+    if not texto or not isinstance(texto, str):
+        return ""
+    t = unicodedata.normalize("NFD", texto)
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return t.lower().strip()
+
+
+# ── Listas descargadas (OFAC, ONU, BID, UE, DIAN) ──────────────────
+# Coincidencia por palabras completas, sin importar orden, tildes ni puntuación
+# (src/matcher_nombres.py), con índice invertido construido una vez por versión
+# del archivo. Antes se buscaba el nombre completo como subcadena: "Nicolas Maduro
+# Moros" no encontraba "MADURO MOROS, Nicolas" en OFAC.
+_INDICES: dict = {}
+_INDICES_LOCK = threading.Lock()
+
+
+def _indice_lista(clave: str, archivos: list, construir):
+    """construir(archivos) -> (registros, variantes_por_registro, texto_documentos)."""
+    import matcher_nombres as mn
+    firma = tuple((str(f), f.stat().st_mtime) for f in archivos)
+    with _INDICES_LOCK:
+        hit = _INDICES.get(clave)
+        if hit and hit["firma"] == firma:
+            return hit
+        t0 = time.time()
+        regs, variantes, docs = construir(archivos)
+        idx = mn.IndiceTokens()
+        for i, v in enumerate(variantes):
+            idx.agregar(i, v)
+        idx.construir()
+        hit = {"firma": firma, "regs": regs, "idx": idx, "docs": docs, "vars": variantes}
+        _INDICES[clave] = hit
+        print(f"[{clave}] índice: {len(regs)} registros en {time.time()-t0:.1f}s", flush=True)
+        return hit
+
+
+# Números de identificación que trae un registro (cédula, pasaporte, NIT, ID nacional...):
+# secuencias de 6 a 15 dígitos, con puntos o guiones internos, que no sean teléfonos/fax.
+_RE_NUM_ID = re.compile(r"(?<![\d])\d[\d.\-]{4,}\d(?![\d])")
+
+
+def _numeros_documento(texto: str) -> set:
+    nums = set()
+    texto = texto or ""
+    for m in _RE_NUM_ID.finditer(texto):
+        antes = texto[max(0, m.start() - 25):m.start()].lower()
+        if any(k in antes for k in ("phone", "telephone", "fax", "tel.", "tel:", "teléfono", "telefono")):
+            continue
+        d = re.sub(r"\D", "", m.group())
+        if 6 <= len(d) <= 15:
+            nums.add(d.lstrip("0"))
+    return nums
+
+
+def _alias_coincidente(variantes: list, q: set, nombre_principal: str) -> str:
+    """Nombre o alias del registro que contiene las palabras buscadas (si no es el principal)."""
+    import matcher_nombres as mn
+    for v in variantes:
+        if q and q <= set(mn.tokens(v)):
+            return "" if v == nombre_principal else v
+    return ""
+
+
+def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento: str = "",
+                  max_res: int = 20) -> dict:
+    import matcher_nombres as mn
+    archivos = [f for f in archivos if f.exists()]
+    if not archivos:
+        return {"error": "La lista no está descargada en el servidor", "encontrados": 0, "registros": []}
+    tiene_nombre = bool(mn.tokens_consulta(nombre))
+    doc = re.sub(r"\D", "", str(documento or ""))
+    if not tiene_nombre and len(doc) < 6:
+        return {"error": "Nombre vacío o sin palabras significativas", "encontrados": 0, "registros": []}
+    ind = _indice_lista(clave, archivos, construir)
+    ids = set(ind["idx"].buscar(nombre)) if tiene_nombre else set()
+    # Segunda pasada: el registro tiene MENOS nombres que el cliente (cliente "JUAN CARLOS
+    # PEREZ GOMEZ" vs lista "PEREZ GOMEZ, Juan"): coincide si TODAS las palabras del
+    # registro (mínimo 2) están en el nombre consultado.
+    incompletos = set()
+    q = set(mn.tokens_consulta(nombre)) if tiene_nombre else set()
+    if len(q) >= 3:
+        for i in ind["idx"].buscar_parcial(nombre):
+            if i in ids:
+                continue
+            for v in ind["vars"][i]:
+                t = set(mn.tokens(v))
+                if len(t) >= 2 and t <= q:
+                    incompletos.add(i)
+                    break
+    ids |= incompletos
+    por_doc = set()
+    if len(doc) >= 6:
+        patron = re.compile(r"(?<!\d)" + r"[.,\s-]?".join(doc) + r"(?!\d)")
+        por_doc = {i for i, d in enumerate(ind["docs"]) if d and patron.search(d)}
+    # Con documento: un registro que coincide solo por nombre pero que en la lista tiene
+    # OTRO número de identificación es un homónimo, no la persona consultada (misma regla
+    # que PEP). Se informa aparte y no cuenta como coincidencia. Si el registro no trae
+    # ningún número, no se puede descartar y queda como coincidencia por nombre.
+    descartados = []
+    if len(doc) >= 6:
+        doc_n = doc.lstrip("0")
+        for i in sorted(ids - por_doc):
+            nums = _numeros_documento(ind["docs"][i])
+            if nums and doc_n not in nums:
+                descartados.append((i, sorted(nums)))
+        ids -= {i for i, _ in descartados}
+        incompletos -= {i for i, _ in descartados}
+    orden = sorted(por_doc) + sorted(ids - por_doc)
+    registros = []
+    for i in orden[:max_res]:
+        r = dict(ind["regs"][i])
+        if i in por_doc:
+            r["coincide_por"] = "número de documento"
+        elif i in incompletos:
+            r["coincide_por"] = "nombre (el registro tiene menos nombres que el consultado — verificar)"
+        alias = _alias_coincidente(ind["vars"][i], q, r.get("nombre", ""))
+        if alias and i not in por_doc:
+            r["alias_coincidente"] = alias
+        registros.append(r)
+    res = {"encontrados": len(orden), "registros": registros}
+    if descartados:
+        homonimos = []
+        for i, nums in descartados[:10]:
+            reg = ind["regs"][i]
+            homonimos.append({"nombre": reg.get("nombre", ""),
+                              "alias_coincidente": _alias_coincidente(ind["vars"][i], q, reg.get("nombre", "")),
+                              "documentos_en_lista": nums[:5],
+                              "fuente": reg.get("fuente", "")})
+        res["homonimos_descartados"] = len(descartados)
+        res["homonimos"] = homonimos
+        if not orden:
+            ejemplos = "; ".join(
+                f"{h['alias_coincidente'] or h['nombre']}"
+                + (f" (alias de {h['nombre']})" if h["alias_coincidente"] else "")
+                + f", documento en la lista: {', '.join(h['documentos_en_lista'][:2])}"
+                for h in homonimos[:3])
+            res["detalle"] = (f"Sin coincidencias con el documento consultado. Se descartaron "
+                              f"{len(descartados)} homónimo(s) que en la lista tienen otro documento: "
+                              f"{ejemplos}.")
+    return res
+
+
+def _txt(v) -> str:
+    if v is None or (isinstance(v, float) and v != v):
+        return ""
+    v = str(v).strip()
+    return "" if v in ("-0-", "nan", "NaN") else v
+
+
+def _construir_ofac(archivos):
+    regs, variantes, docs = [], [], []
+    alias = {}
+    for alt in ("ALT.CSV", "CONS_ALT.CSV"):
+        f = OFAC_DIR / alt
+        if f.exists():
+            for row in pd.read_csv(f, header=None, dtype=str, encoding="latin-1",
+                                   on_bad_lines="skip").itertuples(index=False):
+                if len(row) > 3 and _txt(row[3]):
+                    alias.setdefault((alt.startswith("CONS"), _txt(row[0])), []).append(_txt(row[3]))
+    for f in archivos:
+        es_cons = f.name.upper().startswith("CONS")
+        df = pd.read_csv(f, header=None, dtype=str, encoding="latin-1", on_bad_lines="skip")
+        for row in df.itertuples(index=False):
+            nombre = _txt(row[1])
+            if not nombre:
+                continue
+            ent = _txt(row[0])
+            regs.append({"nombre": nombre, "tipo": _txt(row[2]) if len(row) > 2 else "",
+                         "programa": _txt(row[3]) if len(row) > 3 else "",
+                         "observaciones": (_txt(row[11]) if len(row) > 11 else "")[:300],
+                         "fuente": "OFAC " + ("Consolidada" if es_cons else "SDN"),
+                         "id_ofac": ent})
+            variantes.append([nombre] + alias.get((es_cons, ent), []))
+            docs.append(_txt(row[11]) if len(row) > 11 else "")
+    return regs, variantes, docs
+
+
+def buscar_ofac(nombre: str, documento: str = "") -> dict:
+    try:
+        return _buscar_lista("ofac", [OFAC_DIR / "SDN.CSV", OFAC_DIR / "CONS_PRIM.CSV"],
+                             _construir_ofac, nombre, documento)
+    except Exception as e:
+        return {"error": f"No se pudo consultar OFAC: {e}", "encontrados": 0, "registros": []}
+
+
+def _construir_onu(archivos):
+    import xml.etree.ElementTree as ET
+    regs, variantes, docs = [], [], []
+    xml = ONU_DIR / "consolidated_onu.xml"
+    if xml.exists():
+        raiz = ET.parse(xml).getroot()
+        for tipo, tag_alias, tag_doc in (("INDIVIDUAL", "INDIVIDUAL_ALIAS", "INDIVIDUAL_DOCUMENT"),
+                                         ("ENTITY", "ENTITY_ALIAS", None)):
+            for n in raiz.iter(tipo):
+                nombre = " ".join(_txt(n.findtext(t)) for t in
+                                  ("FIRST_NAME", "SECOND_NAME", "THIRD_NAME", "FOURTH_NAME")).strip()
+                nombre = re.sub(r"\s+", " ", nombre)
+                if not nombre:
+                    continue
+                alias = [_txt(a.findtext("ALIAS_NAME")) for a in n.findall(tag_alias)]
+                alias += [_txt(n.findtext("NAME_ORIGINAL_SCRIPT"))]
+                nums = [_txt(d.findtext("NUMBER")) for d in n.findall(tag_doc)] if tag_doc else []
+                regs.append({"nombre": nombre, "tipo": "Persona" if tipo == "INDIVIDUAL" else "Entidad",
+                             "referencia": _txt(n.findtext("REFERENCE_NUMBER")),
+                             "lista": _txt(n.findtext("UN_LIST_TYPE")),
+                             "fecha_inclusion": _txt(n.findtext("LISTED_ON")),
+                             "fuente": "ONU – Lista Consolidada"})
+                variantes.append([nombre] + [a for a in alias if a])
+                docs.append(" ".join(nums) + " " + _txt(n.findtext("COMMENTS1")))
+        return regs, variantes, docs
+    df = pd.read_excel(ONU_DIR / "Lista_Restringida_ONU.xlsx", dtype=str)
+    for row in df.to_dict("records"):
+        nombre = " ".join(_txt(row.get(c)) for c in ("FIRST_NAME", "SECOND_NAME", "THIRD_NAME", "FOURTH_NAME")).strip()
+        if nombre:
+            regs.append({"nombre": re.sub(r"\s+", " ", nombre), "referencia": _txt(row.get("REFERENCE_NUMBER")),
+                         "lista": _txt(row.get("UN_LIST_TYPE")), "fuente": "ONU – Lista Consolidada"})
+            variantes.append([nombre])
+            docs.append(_txt(row.get("COMMENTS1")))
+    return regs, variantes, docs
+
+
+def buscar_onu(nombre: str, documento: str = "") -> dict:
+    try:
+        return _buscar_lista("onu", [ONU_DIR / "consolidated_onu.xml", ONU_DIR / "Lista_Restringida_ONU.xlsx"],
+                             _construir_onu, nombre, documento)
+    except Exception as e:
+        return {"error": f"No se pudo consultar la lista ONU: {e}", "encontrados": 0, "registros": []}
+
+
+def _construir_bid(archivos):
+    df = pd.read_csv(BID_DIR / "sanctioned_firms_individuals_dataset.csv", dtype=str,
+                     encoding="utf-8-sig", on_bad_lines="skip")
+    if "Title" not in df.columns:
+        raise ValueError("el archivo del BID no tiene la columna 'Title'")
+    regs, variantes = [], []
+    for row in df.to_dict("records"):
+        nombre = _txt(row.get("Title"))
+        if not nombre:
+            continue
+        otros = [x.strip() for x in re.split(r"[;|]", _txt(row.get("Other Name"))) if x.strip()]
+        regs.append({"nombre": nombre, "tipo": _txt(row.get("Entity")), "pais": _txt(row.get("Country")),
+                     "nacionalidad": _txt(row.get("Nationality")), "desde": _txt(row.get("From")),
+                     "hasta": _txt(row.get("To")), "practica": _txt(row.get("Prohibited Practice")),
+                     "fuente": "BID – Empresas e individuos sancionados"})
+        variantes.append([nombre] + otros)
+    return regs, variantes, [""] * len(regs)
+
+
+def buscar_bid(nombre: str) -> dict:
+    try:
+        return _buscar_lista("bid", [BID_DIR / "sanctioned_firms_individuals_dataset.csv"], _construir_bid, nombre)
+    except Exception as e:
+        return {"error": f"No se pudo consultar la lista del BID: {e}", "encontrados": 0, "registros": []}
+
+
+def _construir_ue(archivos):
+    f = sorted(archivos)[-1]
+    df = pd.read_csv(f, sep=";", dtype=str, encoding="utf-8-sig", on_bad_lines="skip")
+    if "Naal_wholename" not in df.columns:
+        raise ValueError("el archivo de sanciones UE no tiene la columna 'Naal_wholename'")
+    col_doc = next((c for c in df.columns if c.lower() == "iden_number"), None)
+    cols = ["Entity_logical_id", "Subject_type", "Naal_programme", "Naal_wholename",
+            "Naal_firstname", "Naal_middlename", "Naal_lastname"] + ([col_doc] if col_doc else [])
+    por_ent: dict = {}
+    for row in df[cols].itertuples(index=False, name=None):
+        ent = row[0]
+        e = por_ent.get(ent)
+        if e is None:
+            e = por_ent[ent] = {"nombres": [], "docs": set(), "tipo": _txt(row[1]), "programa": _txt(row[2])}
+        for v in (_txt(row[3]), " ".join(x for x in (_txt(row[4]), _txt(row[5]), _txt(row[6])) if x)):
+            if v and v not in e["nombres"]:
+                e["nombres"].append(v)
+        if col_doc and _txt(row[7]):
+            e["docs"].add(_txt(row[7]))
+    regs, variantes, docs = [], [], []
+    for ent, e in por_ent.items():
+        if not e["nombres"]:
+            continue
+        # Mostrar preferiblemente un nombre en alfabeto latino
+        visible = max(e["nombres"], key=lambda n: sum(c.isascii() and c.isalpha() for c in n))
+        regs.append({"nombre": visible, "tipo": e["tipo"], "programa": e["programa"],
+                     "id_ue": _txt(ent), "fuente": "UE – Sanciones financieras (FSF)"})
+        variantes.append(e["nombres"])
+        docs.append(" ".join(e["docs"]))
+    return regs, variantes, docs
+
+
+def precargar_listas():
+    """Construye los índices de las listas descargadas al arrancar (la primera
+    consulta no paga el costo de leer y preparar los archivos)."""
+    for fn in (lambda: buscar_ofac("PRECARGA"), lambda: buscar_onu("PRECARGA"),
+               lambda: buscar_bid("PRECARGA"), lambda: buscar_fsf("PRECARGA"),
+               lambda: buscar_dian("PRECARGA")):
+        try:
+            fn()
+        except Exception as e:
+            print(f"[precarga] {e}", flush=True)
+
+
+def buscar_fsf(nombre: str) -> dict:
+    try:
+        archivos = sorted(list(FSF_DIR.glob("*.csv")) + list(FSF_DIR.glob("*.CSV")))[-1:]
+        return _buscar_lista("fsf", archivos, _construir_ue, nombre)
+    except Exception as e:
+        return {"error": f"No se pudo consultar la lista de sanciones UE: {e}", "encontrados": 0, "registros": []}
+
+
+def buscar_europol(nombre: str) -> dict:
+    # El archivo de "Europol" es la misma lista de sanciones financieras de la UE
+    # que FSF (mismo contenido): no se consulta dos veces ni se presenta como Europol.
+    return {"omitida": True, "encontrados": 0, "registros": [],
+            "motivo": "Es la misma lista de sanciones de la UE que «FSF – Sanciones Financieras UE»"}
+
+
+def _construir_dian(archivos):
+    df = pd.read_excel(sorted(archivos)[-1], dtype=str)
+    col_nombre = next((c for c in df.columns if "NOMBRE" in c.upper() or "RAZON" in c.upper()), None)
+    col_nit = next((c for c in df.columns if c.strip().upper() == "NIT"), None)
+    if not col_nombre:
+        raise ValueError("el archivo de la DIAN no tiene columna de nombre o razón social")
+    regs, variantes, docs = [], [], []
+    for row in df.to_dict("records"):
+        nombre = _txt(row.get(col_nombre))
+        if not nombre:
+            continue
+        regs.append({"nombre": nombre, "nit": _txt(row.get(col_nit)) if col_nit else "",
+                     **{k: _txt(v) for k, v in row.items()
+                        if k not in (col_nombre, col_nit, "_pagina") and _txt(v)},
+                     "fuente": "DIAN – Proveedores ficticios"})
+        variantes.append([nombre])
+        docs.append(_txt(row.get(col_nit)) if col_nit else "")
+    return regs, variantes, docs
+
+
+def buscar_dian(nombre: str, documento: str = "") -> dict:
+    try:
+        archivos = sorted(DIAN_DIR.glob("*.xlsx"))[-1:]
+        return _buscar_lista("dian", archivos, _construir_dian, nombre, documento)
+    except Exception as e:
+        return {"error": f"No se pudo consultar la lista de la DIAN: {e}", "encontrados": 0, "registros": []}
+
+
+
+# ── Banco Mundial ──────────────────────────────────────────────────
+def buscar_bm(nombre: str) -> dict:
+    try:
+        import buscar_bm as bm_mod
+        firmas = bm_mod.cargar_todas_las_firmas()
+        hits = bm_mod.buscar_en_firmas(firmas, nombre)
+        registros = [bm_mod.formatear_registro(h) for h in hits[:20]]
+        return {"encontrados": len(hits), "registros": registros}
+    except Exception as e:
+        return {"error": str(e), "encontrados": 0, "registros": []}
+
+
+# ── PEP Colombia ───────────────────────────────────────────────────
+def buscar_pep(nombre: str, numero_doc: str = "") -> dict:
+    try:
+        import buscar_pep as pep_mod
+        doc = re.sub(r"\D", "", numero_doc or "")
+        por_nombre = pep_mod.consultar_por_nombre(nombre)
+        if not doc:
+            return {"encontrados": len(por_nombre), "registros": por_nombre[:20], "solo_nombre": True}
+        # Con documento: un PEP homónimo con OTRO documento no es la persona consultada
+        _doc = lambda r: re.sub(r"\D", "", str(r.get("numero_documento", "")))
+        confirmados = list(pep_mod.consultar_por_documento(doc))
+        vistos = {_doc(r) for r in confirmados}
+        confirmados += [r for r in por_nombre if _doc(r) == doc and doc not in vistos]
+        sin_doc = [r for r in por_nombre if not _doc(r)]
+        descartados = sum(1 for r in por_nombre if _doc(r) and _doc(r) != doc)
+        if confirmados:
+            return {"encontrados": len(confirmados), "registros": confirmados[:20],
+                    "homonimos_descartados": descartados}
+        if sin_doc:
+            return {"encontrados": len(sin_doc), "registros": sin_doc[:20], "solo_nombre": True,
+                    "homonimos_descartados": descartados}
+        return {"encontrados": 0, "registros": [], "homonimos_descartados": descartados}
+    except Exception as e:
+        return {"error": f"No se pudo consultar SIGEP (PEP): {e}", "encontrados": 0, "registros": []}
+
+
+# ── Interpol ───────────────────────────────────────────────────────
+def buscar_interpol(nombre: str) -> dict:
+    # Si la consulta no se completa devuelve "error" (nunca "limpio" sin consultar)
+    try:
+        import buscar_interpol as ip_mod
+        registros = ip_mod.buscar_por_nombre(nombre)
+        # "parcial" = comparte un nombre y un apellido pero ambos tienen otras palabras
+        # distintas (homónimo casi seguro): se guarda el conteo pero no genera alerta.
+        fuertes = [r for r in registros if r["coincidencia"] != "parcial"]
+        return {"encontrados": len(fuertes), "registros": fuertes,
+                "homonimos_parciales": len(registros) - len(fuertes)}
+    except Exception as e:
+        return {"error": f"No se pudo consultar Interpol: {e}", "encontrados": 0, "registros": []}
+
+
+# ── CIA Líderes ────────────────────────────────────────────────────
+def buscar_cia(nombre: str) -> dict:
+    """Líderes mundiales (CIA) en los ~199 países publicados, por nombre completo."""
+    try:
+        import buscar_cia_leaders as cia_mod
+        r = cia_mod.buscar_en_todos_los_paises(nombre)  # lanza si no se pudo y no hay coincidencias
+        info = {"paises_buscados": r["paises_consultados"],
+                "paises_con_resultado": r["paises_con_resultado"],
+                "paises_fallidos": r["paises_no_consultados"]}
+        regs = r["registros"]
+        if regs:
+            return {"encontrados": len(regs), "registros": regs[:20], **info,
+                    "nota": f"{len(regs)} coincidencia(s) por nombre — posibles homónimos"}
+        if r["paises_no_consultados"]:
+            return {"error": f"No se pudo consultar CIA en {len(r['paises_no_consultados'])} país(es): "
+                             f"{', '.join(r['paises_no_consultados'][:6])}", "encontrados": 0,
+                    "registros": [], **info}
+        return {"encontrados": 0, "registros": [], **info}
+    except Exception as e:
+        return {"error": f"No se pudo consultar CIA – Líderes Mundiales: {e}", "encontrados": 0, "registros": []}
+
+
+# ── ICIJ ───────────────────────────────────────────────────────────
+def buscar_icij(nombre: str) -> dict:
+    try:
+        import buscar_icij as icij_mod
+        icij_mod.cargar_datos()
+        officers = icij_mod.buscar_officers(nombre)
+        todos = []
+        for off in officers[:10]:
+            todos.extend(icij_mod.construir_resultados(off))
+        return {"encontrados": len(todos), "registros": todos[:20]}
+    except Exception as e:
+        return {"error": str(e), "encontrados": 0, "registros": []}
+
+
+# ── Rama Judicial ──────────────────────────────────────────────────
+def buscar_rama_judicial(nombre: str) -> dict:
+    """Procesos por nombre (API pública). Más de 1.000 resultados = consulta no
+    completada (se pide un nombre más específico), nunca "limpio"."""
+    try:
+        import rama_judicial_bot as rj
+        data = rj.buscar_procesos_api(nombre, "nat")  # lanza RamaJudicialError / DemasiadosResultados
+        procesos = data.get("procesos") or []
+        total = int((data.get("paginacion") or {}).get("cantidadRegistros") or len(procesos))
+        return {"encontrados": total, "registros": procesos[:20]}
+    except Exception as e:
+        return {"error": f"No se pudo consultar la Rama Judicial: {e}", "encontrados": 0, "registros": [],
+                "requiere_mas_datos": type(e).__name__ == "DemasiadosResultados"}
+
+
+# ── NSOPW ──────────────────────────────────────────────────────────
+def buscar_nsopw(nombre: str) -> dict:
+    """Registro de ofensores sexuales de EE. UU. (NSOPW) leyendo los datos que usa el
+    propio portal (sin IA). Se prueban los apellidos probables del nombre hispano."""
+    try:
+        import buscar_nsopw as nsopw_mod
+        from matcher_nombres import detalle
+        candidatos = nsopw_mod.candidatos_nombre_apellido(nombre)[:2]
+        if not candidatos:
+            return {"error": "No se pudo consultar NSOPW: nombre vacío", "encontrados": 0, "registros": []}
+        registros, vistos, juris_err, busquedas = [], set(), set(), []
+        for first, last in candidatos:
+            r = nsopw_mod.consultar_nsopw(first, last)  # lanza si la consulta no se completa
+            busquedas.append(f"Nombre={first} Apellido={last}")
+            juris_err.update(r.get("jurisdicciones_con_error") or [])
+            for x in r["registros"]:
+                clave = x.get("url") or x.get("nombre")
+                if clave in vistos:
+                    continue
+                vistos.add(clave)
+                d = detalle(nombre, [x.get("nombre", "")] + str(x.get("alias", "")).split(" | "))
+                x = {k: v for k, v in x.items() if not isinstance(v, (bytes, bytearray))}
+                x.update(coincidencia=d["tipo"], puntaje=round(d["puntaje"], 2), busqueda=busquedas[-1])
+                registros.append(x)
+        # Cuentan los que comparten la mayoría del nombre; el resto queda como referencia
+        fuertes = [x for x in registros if x["coincidencia"] in ("exacta", "contenida") or x["puntaje"] >= 0.6]
+        fuertes.sort(key=lambda x: -x["puntaje"])
+        res = {"encontrados": len(fuertes), "registros": fuertes[:20], "busquedas": busquedas,
+               "otros_resultados": len(registros) - len(fuertes)}
+        if juris_err:
+            if not fuertes:
+                return {"error": f"No se pudo consultar NSOPW: {len(juris_err)} registro(s) estatal(es) no "
+                                 f"respondieron ({', '.join(sorted(map(str, juris_err))[:8])})",
+                        "encontrados": 0, "registros": []}
+            res["advertencia"] = f"{len(juris_err)} registro(s) estatal(es) no respondieron"
+        return res
+    except Exception as e:
+        return {"error": f"No se pudo consultar NSOPW: {e}", "encontrados": 0, "registros": []}
+
+
+# ── Bots con CAPTCHA ───────────────────────────────────────────────
+# Los bots devuelven un análisis que empieza con "VEREDICTO: LIMPIO|HALLAZGO|
+# INDETERMINADO" (src/veredicto.py). Solo VEREDICTO: LIMPIO cuenta como limpio;
+# sin veredicto (captcha fallido, tiempo agotado, error) la fuente queda
+# "no consultada". Antes se buscaban palabras sueltas en el texto libre del LLM
+# y cualquier respuesta no reconocida se daba por limpia.
+
+def _reg(analisis: str, screenshot_url: str = "") -> dict:
+    r = {"analisis": analisis}
+    if screenshot_url:
+        r["screenshot_url"] = screenshot_url
+    return r
+
+
+def _resultado_bot(fuente: str, analisis: str, surl: str = "") -> dict:
+    import veredicto as vd
+    analisis = (analisis or "").strip()
+    v = vd.leer(analisis)
+    explicacion = re.sub(r"^\s*\**VEREDICTO\s*:?\s*\**\s*\w+\**\s*", "", analisis).strip()
+    if v == vd.LIMPIO:
+        return {"encontrados": 0, "registros": [_reg(explicacion, surl)], "detalle": explicacion}
+    if v == vd.HALLAZGO:
+        return {"encontrados": 1, "registros": [_reg(explicacion, surl)], "detalle": explicacion}
+    motivo = explicacion or "la fuente no devolvió un resultado reconocible"
+    return {"error": f"No se pudo consultar {fuente}: {motivo[:300]}", "encontrados": 0,
+            "registros": [_reg(motivo, surl)] if surl else [], "detalle": motivo}
+
+
+def _analisis_y_url(res):
+    if isinstance(res, dict):
+        return res.get("analisis", "") or "", res.get("screenshot_url", "") or ""
+    return (res or ""), ""
+
+
+def buscar_contraloria(tipo_doc: str, numero_doc: str) -> dict:
+    try:
+        import contraloria_bot as cb
+        return _resultado_bot("la Contraloría", *_analisis_y_url(
+            cb.generar_antecedentes_contraloria(tipo_doc, numero_doc)))
+    except Exception as e:
+        return {"error": f"No se pudo consultar la Contraloría: {e}", "encontrados": 0, "registros": []}
+
+
+def buscar_policia(tipo_doc: str, numero_doc: str) -> dict:
+    try:
+        import policia_bot as pb
+        return _resultado_bot("la Policía Nacional", *_analisis_y_url(
+            pb.consultar_policia(tipo_doc, numero_doc)))
+    except Exception as e:
+        return {"error": f"No se pudo consultar la Policía Nacional: {e}", "encontrados": 0, "registros": []}
+
+
+def buscar_inhabilidades(tipo_doc: str, numero_doc: str, fecha_exp: str) -> dict:
+    try:
+        import inhabilidades_policia_bot as ipb
+        # El portal usa CX para cédula de extranjería
+        tipo_doc = {"CE": "CX"}.get(tipo_doc.upper(), tipo_doc.upper())
+        retorno = ipb.consultar_inhabilidades(tipo_doc, numero_doc, fecha_exp)
+        screenshot, surl = retorno if isinstance(retorno, tuple) else (retorno, "")
+        if isinstance(screenshot, bytes):
+            analisis = ipb.interpretar_resultado_gemini(screenshot, numero_doc)
+            return _resultado_bot("Inhabilidades (Ley 1918 de 2018)", analisis, surl)
+        motivo = screenshot if isinstance(screenshot, str) and screenshot else "el portal no devolvió resultado"
+        return {"error": f"No se pudo consultar Inhabilidades: {motivo[:300]}", "encontrados": 0, "registros": []}
+    except Exception as e:
+        return {"error": f"No se pudo consultar Inhabilidades: {e}", "encontrados": 0, "registros": []}
+
+
+def buscar_registraduria(numero_doc: str, fecha_exp: str) -> dict:
+    try:
+        import registraduria_bot as rb
+        return _resultado_bot("la Registraduría", *_analisis_y_url(
+            rb.consultar_registraduria(numero_doc, fecha_exp)))
+    except Exception as e:
+        return {"error": f"No se pudo consultar la Registraduría: {e}", "encontrados": 0, "registros": []}
+
+
+def buscar_procuraduria(tipo_doc: int, numero_doc: str, nombre: str = "") -> dict:
+    try:
+        import procuraduria_bot as proc
+        return _resultado_bot("la Procuraduría", *_analisis_y_url(
+            proc.generar_antecedentes(tipo_doc, numero_doc, nombre)))
+    except Exception as e:
+        return {"error": f"No se pudo consultar la Procuraduría: {e}", "encontrados": 0, "registros": []}
+
+
+def buscar_bdme(tipo_doc: str, numero_doc: str, proxy_url: str = "") -> dict:
+    # Mapeo de tipo_documento estándar → ID GWT del portal BDME
+    _BDME_TIPO = {
+        "CC": "28979", "NIT": "28980", "TI": "28981",
+        "CE": "28982", "PA": "28983", "PPT": "263418",
+    }
+    tipo_val = _BDME_TIPO.get(tipo_doc.upper(), "28979")
+    try:
+        import buscar_bdme as bdme_mod
+        # Pass proxy found by main process — skip expensive in-subprocess discovery
+        screenshot = bdme_mod.consultar_bdme(tipo_val, numero_doc, "2", proxy_url=proxy_url)
+        if not isinstance(screenshot, bytes):
+            return {"error": "Portal BDME no disponible (puede requerir IP colombiana o estar en mantenimiento).", "encontrados": 0,
+                    "registros": [{"analisis": "⚠️ El portal BDME (eris.contaduria.gov.co) no respondió. Puede estar en mantenimiento o requerir conexión desde Colombia."}]}
+        analisis = bdme_mod.analizar_bdme_gemini(screenshot, numero_doc)
+        # Guardar screenshot
+        surl = ""
+        try:
+            screenshots_dir = Path(__file__).parent / "static" / "screenshots"
+            screenshots_dir.mkdir(parents=True, exist_ok=True)
+            fname = f"bdme_{numero_doc}_{datetime.now().strftime('%Y%m%d%H%M%S')}.png"
+            (screenshots_dir / fname).write_bytes(screenshot)
+            surl = f"/static/screenshots/{fname}"
+        except Exception as e:
+            print(f"Error guardando screenshot BDME: {e}")
+        return _resultado_bot("el BDME", analisis, surl)
+    except Exception as e:
+        return {"error": f"No se pudo consultar el BDME: {e}", "encontrados": 0, "registros": []}
+
+
+# ── Despacho central ───────────────────────────────────────────────
+_DESPACHADORES = {
+    "ofac":          lambda d: buscar_ofac(d.get("nombre", ""), d.get("numero_documento", "") or d.get("nit", "")),
+    "onu":           lambda d: buscar_onu(d.get("nombre", ""), d.get("numero_documento", "") or d.get("nit", "")),
+    "bm":            lambda d: buscar_bm(d.get("nombre", "")),
+    "bid":           lambda d: buscar_bid(d.get("nombre", "")),
+    "europol":       lambda d: buscar_europol(d.get("nombre", "")),
+    "fsf":           lambda d: buscar_fsf(d.get("nombre", "")),
+    "interpol":      lambda d: buscar_interpol(d.get("nombre", "")),
+    "cia":           lambda d: buscar_cia(d.get("nombre", "")),
+    "icij":          lambda d: buscar_icij(d.get("nombre", "")),
+    "pep":           lambda d: buscar_pep(d.get("nombre", ""), d.get("numero_documento", "")),
+    "rama_judicial": lambda d: buscar_rama_judicial(d.get("nombre", "")),
+    "contraloria":   lambda d: buscar_contraloria(d.get("tipo_documento","CC"), d.get("numero_documento","")),
+    "policia":       lambda d: buscar_policia(d.get("tipo_documento","CC"), d.get("numero_documento","")),
+    "inhabilidades": lambda d: buscar_inhabilidades(d.get("tipo_documento","CC"), d.get("numero_documento",""), d.get("fecha_expedicion","")),
+    "registraduria": lambda d: buscar_registraduria(d.get("numero_documento",""), d.get("fecha_expedicion","")),
+    "bdme":          lambda d: buscar_bdme(d.get("tipo_documento","CC"), d.get("numero_documento","")),
+    "procuraduria":  lambda d: buscar_procuraduria(_PROC_TIPO.get(d.get("tipo_documento", "CC").upper(), 1), d.get("numero_documento",""), d.get("nombre","")),
+    "nsopw":         lambda d: buscar_nsopw(d.get("nombre", "")),
+    "dian":          lambda d: buscar_dian(d.get("nombre", ""), d.get("nit", "") or d.get("numero_documento", "")),
+}
+
+
+class _JobLogger:
+    """Redirige print() del hilo al campo 'log' del progreso del job (tiempo real)."""
+    def __init__(self, original, job, lista_id):
+        self._orig = original
+        self._job = job
+        self._lid = lista_id
+
+    def write(self, text):
+        self._orig.write(text)
+        clean = text.strip()
+        if clean:
+            for p in self._job["progreso"]:
+                if p["lista"] == self._lid:
+                    p["log"] = clean
+                    break
+
+    def flush(self):
+        self._orig.flush()
+
+
+def _run_en_hilo_fresco(fn, datos, timeout=240):
+    """Mantiene compatibilidad — redirige a _run_en_subprocess para bots captcha."""
+    return fn(datos)
+
+
+# ── Mapa: lista_id → (bot_name, lambda que extrae args de datos) ────
+_CAPTCHA_SUBPROCESS = {
+    "contraloria":  lambda d: ("contraloria",  [d.get("tipo_documento","CC"),   d.get("numero_documento","")]),
+    "policia":      lambda d: ("policia",       [d.get("tipo_documento","CC"),   d.get("numero_documento","")]),
+    "inhabilidades":lambda d: ("inhabilidades", [d.get("tipo_documento","CC"),   d.get("numero_documento",""), d.get("fecha_expedicion","")]),
+    "registraduria":lambda d: ("registraduria", [d.get("numero_documento",""),   d.get("fecha_expedicion","")]),
+    "bdme":         lambda d: ("bdme",          [d.get("tipo_documento","CC"), d.get("numero_documento",""), d.get("_bdme_proxy", "")]),
+    "procuraduria": lambda d: ("procuraduria",  [_PROC_TIPO.get(d.get("tipo_documento", "CC").upper(), 1), d.get("numero_documento",""), d.get("nombre","")]),
+}
+
+_BDME_TIPO_MAP = {"CC":"28979","NIT":"28980","TI":"28981","CE":"28982","PA":"28983","PPT":"263418"}
+
+
+_SUBPROCESS_TIMEOUTS = {
+    "bdme": 360,           # BDME: 2 intentos × ~3min con GWT wait acotado
+    "contraloria": 300,    # Contraloría: 2Captcha + descarga PDF + análisis Gemini
+    "procuraduria": 300,   # Procuraduría: 2Captcha + descarga
+    "registraduria": 120,  # Registraduría: WAF detectado rápido
+}
+
+
+def _bdme_portal_direct() -> bool:
+    """Check if BDME portal is directly reachable (no proxy needed)."""
+    try:
+        sock = socket.create_connection(("eris.contaduria.gov.co", 443), timeout=8)
+        sock.close()
+        return True
+    except (socket.timeout, socket.error, OSError):
+        return False
+
+
+# Cache de proxy BDME — en memoria (por worker) + archivo (compartido entre workers/reinicios)
+_BDME_PROXY_CACHE = {"proxy": "", "ts": 0.0}
+_BDME_PROXY_TTL = 600   # 10 min en memoria
+_BDME_PROXY_FILE = "/tmp/bdme_proxy_cache.txt"  # formato: "proxy|timestamp"
+
+
+def _proxy_cache_load():
+    """Lee proxy cacheado en disco. Retorna (proxy, ts) o ("", 0)."""
+    try:
+        with open(_BDME_PROXY_FILE) as f:
+            parts = f.read().strip().split("|")
+            if len(parts) == 2:
+                return parts[0], float(parts[1])
+    except Exception:
+        pass
+    return "", 0.0
+
+
+def _proxy_cache_save(proxy: str):
+    """Persiste proxy en disco para que lo usen otros workers."""
+    try:
+        with open(_BDME_PROXY_FILE, "w") as f:
+            f.write(f"{proxy}|{time.time()}")
+    except Exception:
+        pass
+
+
+def _bdme_find_proxy_fast() -> str:
+    """
+    Busca un proxy colombiano funcional usando requests en PARALELO.
+    Se ejecuta en el proceso principal ANTES de lanzar el subprocess de BDME.
+    Cachea el último proxy funcional 10 min; si DNS falla, reutiliza el cache aunque expirara.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    _BDME_URL = "https://eris.contaduria.gov.co/BDME/"
+    _GWT_JS_URL = "https://eris.contaduria.gov.co/BDME/bdme/bdme.nocache.js"
+    _PROXY_API = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&country=co&protocol=http&proxy_format=protocolipport&format=text&timeout=5000"
+
+    # Check if portal is directly reachable
+    try:
+        sock = socket.create_connection(("eris.contaduria.gov.co", 443), timeout=8)
+        sock.close()
+        print("   ✅ Portal BDME alcanzable directamente")
+        return ""  # no proxy needed
+    except (socket.timeout, socket.error, OSError):
+        pass
+
+    env_proxy = os.environ.get("COLOMBIA_PROXY", "")
+    if env_proxy:
+        print(f"   🌐 Usando proxy de env: {env_proxy}")
+        return env_proxy
+
+    # Cache en memoria (mismo worker)
+    now = time.time()
+    if _BDME_PROXY_CACHE["proxy"] and (now - _BDME_PROXY_CACHE["ts"]) < _BDME_PROXY_TTL:
+        print(f"   ⚡ Proxy cacheado (memoria): {_BDME_PROXY_CACHE['proxy']}")
+        return _BDME_PROXY_CACHE["proxy"]
+
+    # Cache en disco (compartido entre workers y reinicios)
+    disk_proxy, disk_ts = _proxy_cache_load()
+    if disk_proxy and (now - disk_ts) < _BDME_PROXY_TTL:
+        _BDME_PROXY_CACHE["proxy"] = disk_proxy
+        _BDME_PROXY_CACHE["ts"] = disk_ts
+        print(f"   ⚡ Proxy cacheado (disco): {disk_proxy}")
+        return disk_proxy
+
+    _DEADLINE = 20  # segundos máximos para todo el proceso de descubrimiento
+    _deadline_ts = time.time() + _DEADLINE
+    print(f"   🔍 Buscando proxy colombiano (deadline {_DEADLINE}s)...")
+
+    import urllib3
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+    # Fetch de las 3 fuentes en PARALELO (antes era secuencial: 3×10s = 30s)
+    fuentes = [
+        _PROXY_API,
+        "https://api.proxyscrape.com/v2/?request=displayproxies&country=co&protocol=http&proxy_format=protocolipport&format=text&timeout=6000",
+        "https://proxylist.geonode.com/api/proxy-list?country=CO&protocols=http%2Chttps&limit=100&page=1&sort_by=lastChecked&sort_type=desc",
+    ]
+
+    def _fetch_source(src):
+        try:
+            r = requests.get(src, timeout=7)
+            if "geonode" in src:
+                data = r.json().get("data", [])
+                return [f"http://{d['ip']}:{d['port']}" for d in data if d.get("ip") and d.get("port")]
+            return [p.strip() for p in r.text.strip().split("\n") if p.strip() and ":" in p]
+        except Exception:
+            return []
+
+    proxies = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for result in pool.map(_fetch_source, fuentes):
+            proxies += result
+
+    # Deduplicar y normalizar
+    seen, unique = set(), []
+    for p in proxies:
+        if not p.startswith("http"):
+            p = "http://" + p
+        if p not in seen:
+            seen.add(p)
+            unique.append(p)
+    proxies = unique
+
+    if not proxies:
+        print("   ❌ No hay proxies colombianos disponibles")
+        if _BDME_PROXY_CACHE["proxy"]:
+            return _BDME_PROXY_CACHE["proxy"]
+        return ""
+
+    # Tiempo restante del deadline para la fase de test
+    remaining = _deadline_ts - time.time()
+    if remaining < 3:
+        print("   ⏰ Sin tiempo para testar proxies, usando cache expirado si existe")
+        return _BDME_PROXY_CACHE.get("proxy", "")
+
+    print(f"   📋 {len(proxies)} proxies. Probando en paralelo ({int(remaining)}s restantes)...")
+
+    def _test_proxy(proxy_url):
+        test_timeout = min(8, max(3, _deadline_ts - time.time() - 0.5))
+        if test_timeout < 1:
+            return None
+        try:
+            resp = requests.get(
+                _BDME_URL,
+                proxies={"http": proxy_url, "https": proxy_url},
+                timeout=test_timeout, verify=False,
+            )
+            if resp.status_code in (200, 301, 302) and len(resp.text) > 500:
+                return proxy_url
+        except Exception:
+            pass
+        return None
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        futures = {pool.submit(_test_proxy, p): p for p in proxies[:50]}
+        for future in as_completed(futures, timeout=max(1, _deadline_ts - time.time())):
+            result = future.result()
+            if result:
+                print(f"   ✅ Proxy funcional: {result}")
+                for f in futures:
+                    f.cancel()
+                _BDME_PROXY_CACHE["proxy"] = result
+                _BDME_PROXY_CACHE["ts"] = time.time()
+                _proxy_cache_save(result)
+                return result
+
+    # Último recurso: cache expirado
+    if _BDME_PROXY_CACHE["proxy"]:
+        print(f"   ⚠️ Ningún proxy nuevo, reusando cache expirado: {_BDME_PROXY_CACHE['proxy']}")
+        return _BDME_PROXY_CACHE["proxy"]
+
+    print("   ❌ Ningún proxy alcanzó el portal BDME")
+    return ""
+
+
+def _run_en_subprocess(lista_id: str, datos: dict, timeout: int = 300) -> dict:
+    """
+    Corre el bot Playwright en un subproceso totalmente aislado.
+    Evita el crash de macOS por fork() dentro de greenlet.
+    """
+    import subprocess, json as _json
+
+    # Pre-discover proxy for BDME (fast, requests-only, in main process)
+    if lista_id == "bdme":
+        proxy = _bdme_find_proxy_fast()
+        if proxy == "" and not _bdme_portal_direct():
+            # No proxy found and portal unreachable
+            return {"error": "Portal BDME no disponible (requiere IP colombiana). No se encontró proxy funcional.",
+                    "encontrados": 0, "registros": []}
+        datos = {**datos, "_bdme_proxy": proxy}
+
+    builder = _CAPTCHA_SUBPROCESS.get(lista_id)
+    if not builder:
+        raise ValueError(f"Bot subprocess no configurado para: {lista_id}")
+
+    bot_name, args = builder(datos)
+    runner = os.path.join(os.path.dirname(__file__), "playwright_runner.py")
+    req = _json.dumps({"bot": bot_name, "args": args})
+    timeout = _SUBPROCESS_TIMEOUTS.get(lista_id, timeout)
+
+    # Semáforo global: limita subprocesos Playwright concurrentes (SaaS multi-usuario)
+    _playwright_semaphore.acquire()
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, runner],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=None,          # stderr pasa directo al log del servidor
+            start_new_session=True,  # grupo de procesos propio: bot + sus navegadores
+        )
+        try:
+            stdout_bytes, _ = proc.communicate(input=req.encode(), timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # Matar SOLO este bot y sus navegadores (antes un pkill mataba los de
+            # todas las consultas en curso de otros usuarios)
+            import signal
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+            raise TimeoutError(f"superó {timeout}s")
+        raw = stdout_bytes.decode("utf-8", errors="replace").strip()
+        rc = proc.returncode
+        if not raw:
+            # rc < 0 = killed by signal; -9 = SIGKILL (típico de OOM killer)
+            if rc == -9 or rc == 137:
+                raise RuntimeError(
+                    f"Bot '{bot_name}' OOM-killed (rc={rc}). RAM insuficiente: "
+                    f"libera memoria o reduce concurrencia.")
+            raise RuntimeError(f"Subproceso no retornó resultado (rc={rc}).")
+        resp = _json.loads(raw)
+        if not resp.get("ok"):
+            raise RuntimeError(resp.get("error", "Error desconocido en subproceso"))
+        return resp["result"]
+    finally:
+        _playwright_semaphore.release()
+
+
+# Timeout máx para un bot rápido (sin captcha). Evita que un portal que cuelga
+# la conexión (sin responder ni cerrar) bloquee el job entero indefinidamente.
+_FAST_TIMEOUT = 90  # segundos
+
+
+def _run_con_timeout(fn, datos, timeout=_FAST_TIMEOUT):
+    """
+    Ejecuta fn(datos) con límite de tiempo en un hilo daemon.
+    Si fn se cuelga (p.ej. requests sin timeout contra un portal caído),
+    lanza TimeoutError en vez de bloquear el thread del job para siempre.
+    El hilo colgado se abandona (daemon) y no impide que el job continúe.
+    """
+    result = {}
+
+    def _worker():
+        try:
+            result["r"] = fn(datos)
+        except Exception as e:
+            result["e"] = e
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise TimeoutError(f"superó el límite de {timeout}s (portal lento o sin respuesta)")
+    if "e" in result:
+        raise result["e"]
+    return result.get("r")
+
+
+def _job_log(job: dict, lista_id: str, msg: str):
+    """Thread-safe: actualiza el log de progreso de una lista en el job."""
+    for p in job["progreso"]:
+        if p["lista"] == lista_id:
+            p["log"] = msg
+            break
+
+
+_SCREENSHOTS_DIR = Path(__file__).parent / "static" / "screenshots"
+
+
+def _limpiar_archivos():
+    """
+    Borra solo PDFs y PNGs temporales de /tmp generados por los bots.
+    Las capturas en static/screenshots se borran únicamente cuando su job
+    es purgado por purgar_jobs_antiguos() en database.py, garantizando que
+    el reporte siempre pueda mostrar las imágenes mientras el job exista.
+    """
+    import glob as _glob
+    patrones = [
+        "/tmp/procuraduria_*.pdf", "/tmp/contraloria_*.pdf",
+        "/tmp/policia_*.pdf",      "/tmp/bdme_*.pdf",
+        "/tmp/bdme_*.png",         "/tmp/registraduria_*.pdf",
+        "/tmp/inhabilidades_*.pdf",
+    ]
+    for pat in patrones:
+        for f in _glob.glob(pat):
+            try:
+                Path(f).unlink()
+            except Exception:
+                pass
+
+
+def _telemetria() -> str:
+    """Snapshot corto: RAM + Chromium vivos. Seguro ante errores."""
+    import subprocess as _sp
+    ram = "?"
+    chrom = "?"
+    try:
+        import psutil as _ps
+        ram = f"{int(_ps.virtual_memory().used/(1024*1024))}MB"
+    except Exception:
+        try:
+            with open("/proc/meminfo") as _f:
+                _mem = {k.strip(): int(v.strip().split()[0])
+                        for k, _, v in (l.partition(":") for l in _f)}
+            ram = f"{(_mem.get('MemTotal',0) - _mem.get('MemAvailable',0)) // 1024}MB"
+        except Exception:
+            pass
+    try:
+        out = _sp.run(["pgrep", "-c", "-f", "chromium|chrome"],
+                      capture_output=True, timeout=1)
+        chrom = out.stdout.decode().strip() or "0"
+    except Exception:
+        pass
+    return f"RAM={ram} chrom={chrom}"
+
+
+_LISTAS_NAVEGADOR = {"nsopw", "interpol"}
+_TIMEOUTS_RAPIDOS = {"icij": 240, "cia": 120}  # ICIJ: la primera carga en frío tarda ~2-3 min
+
+_ESTADO_A_STATUS = {"limpio": "limpio", "coincidencia": "alerta", "coincidencia_nombre": "alerta",
+                    "no_consultada": "error", "omitida": "omitida"}
+_ESTADO_TEXTO = {"limpio": "Sin coincidencias", "coincidencia": "Coincidencia",
+                 "coincidencia_nombre": "Posible homónimo — revisar",
+                 "no_consultada": "No se pudo consultar", "omitida": "Omitida — no consultada"}
+
+
+def _finalizar_resultado(lista_id: str, r) -> dict:
+    """Asigna el estado final de una fuente. Única regla para panel, reporte y resumen:
+    solo es "limpio" lo que se consultó de verdad sin coincidencias."""
+    nombre_lista = LISTAS.get(lista_id, {}).get("nombre", lista_id)
+    r = dict(r) if isinstance(r, dict) else {"error": "La fuente devolvió una respuesta inválida"}
+    err = r.get("error")
+    if "error" in r and not str(err or "").strip():
+        err = "Error desconocido"
+    if err:
+        texto = str(err)
+        if "Traceback (most recent call last)" in texto:
+            print(f"[{lista_id}] traza:\n{texto}", flush=True)
+            texto = f"Error interno al consultar {nombre_lista}"
+        r["error"] = texto[:400]
+        r["encontrados"] = 0
+        r["estado"] = "no_consultada"
+    else:
+        r.pop("error", None)
+        n = r.get("encontrados") or 0
+        if r.get("omitida"):
+            r["estado"] = "omitida"
+        elif n > 0:
+            r["estado"] = ("coincidencia_nombre"
+                           if lista_id in _LISTAS_HOMONIMO or r.get("solo_nombre") else "coincidencia")
+        else:
+            r["estado"] = "limpio"
+    r["estado_texto"] = _ESTADO_TEXTO[r["estado"]]
+    r["lista_id"] = lista_id
+    r["lista_nombre"] = nombre_lista
+    return r
+
+
+def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
+                         progress_key: str = None) -> dict:
+    """Ejecuta UNA búsqueda individual. Thread-safe para uso con ThreadPoolExecutor.
+    progress_key: clave alternativa en job["progreso"] (usado por flujo juridica donde
+    la clave es "rep{idx}_{lista_id}" en vez de lista_id)."""
+    meta = LISTAS.get(lista_id, {})
+    nombre_lista = meta.get("nombre", lista_id)
+    fn = _DESPACHADORES.get(lista_id)
+    pkey = progress_key or lista_id  # clave real en job["progreso"]
+
+    if not fn:
+        return _finalizar_resultado(lista_id, {"error": "Lista no implementada", "encontrados": 0, "registros": []})
+
+    # ── Datos requeridos y tipo de documento: si no aplican, "omitida" (nunca limpio) ──
+    faltan = [c for c in meta.get("req", []) if not str(datos.get(c, "") or "").strip()]
+    if faltan:
+        motivo = "Falta " + ", ".join(_NOMBRE_CAMPO.get(c, c) for c in faltan)
+        _job_log(job, pkey, f"Omitida: {motivo}")
+        return _finalizar_resultado(lista_id, {"omitida": True, "motivo": motivo,
+                                               "encontrados": 0, "registros": []})
+    tipos = _TIPOS_SOPORTADOS.get(lista_id)
+    tipo_doc = str(datos.get("tipo_documento") or "CC").upper()
+    if tipos and tipo_doc not in tipos:
+        motivo = f"El portal no admite el tipo de documento {tipo_doc}"
+        _job_log(job, pkey, f"Omitida: {motivo}")
+        return _finalizar_resultado(lista_id, {"omitida": True, "motivo": motivo,
+                                               "encontrados": 0, "registros": []})
+
+    # ── Cache ──
+    if lista_id not in _NO_CACHE:
+        cached = _cache_get(lista_id, datos)
+        if cached is not None:
+            resultado = cached.copy()
+            resultado["_cached"] = True
+            _job_log(job, pkey, "⚡ Resultado reciente (caché)")
+            return _finalizar_resultado(lista_id, resultado)
+
+    # ── Ejecutar ──
+    _job_log(job, pkey, "Consultando...")
+    _t0 = time.time()
+    print(f"[{lista_id}] inicio ({_telemetria()})", file=sys.__stdout__, flush=True)
+    try:
+        if meta.get("captcha"):
+            if lista_id in _CAPTCHA_SUBPROCESS:
+                resultado = _run_en_subprocess(lista_id, datos)
+            else:
+                resultado = _run_en_hilo_fresco(fn, datos)
+        elif lista_id in _LISTAS_NAVEGADOR:
+            # Usan navegador: el semáforo se toma FUERA del temporizador, para que
+            # esperar turno no cuente como tiempo de consulta.
+            with _playwright_semaphore:
+                resultado = _run_con_timeout(fn, datos, 150)
+        else:
+            # Bots rápidos (APIs/archivos): timeout duro para que un portal
+            # colgado no bloquee el job entero indefinidamente.
+            resultado = _run_con_timeout(fn, datos, _TIMEOUTS_RAPIDOS.get(lista_id, _FAST_TIMEOUT))
+        print(f"[{lista_id}] fin en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
+    except TimeoutError as e:
+        print(f"[{lista_id}] TIMEOUT en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
+        resultado = {"error": f"La fuente no respondió a tiempo ({e})", "encontrados": 0, "registros": []}
+    except Exception:
+        print(f"[{lista_id}] ERROR en {int(time.time()-_t0)}s ({_telemetria()})\n{traceback.format_exc()}", file=sys.__stdout__, flush=True)
+        resultado = {"error": f"Error interno al consultar {nombre_lista}", "encontrados": 0, "registros": []}
+    finally:
+        # Limpieza automática: /tmp + screenshots > 5
+        if meta.get("captcha"):
+            _limpiar_archivos()
+
+    resultado = _finalizar_resultado(lista_id, resultado)
+    # Cache solo resultados completos de listas/APIs estables
+    if resultado["estado"] in ("limpio", "coincidencia", "coincidencia_nombre") and lista_id not in _NO_CACHE:
+        _cache_set(lista_id, datos, resultado)
+    return resultado
+
+
+def _marcar_progreso(p: dict, resultado: dict):
+    estado = resultado.get("estado") or _finalizar_resultado(p["lista"], resultado)["estado"]
+    p["estado"] = estado
+    p["status"] = _ESTADO_A_STATUS[estado]
+    p["encontrados"] = resultado.get("encontrados", 0)
+    if estado == "no_consultada":
+        p["log"] = "No se pudo consultar"
+    elif estado == "omitida":
+        p["log"] = resultado.get("motivo") or "Omitida"
+    elif resultado.get("_cached"):
+        p["log"] = "⚡ Resultado reciente (caché)"
+    else:
+        p["log"] = _ESTADO_TEXTO[estado]
+
+
+def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int = None):
+    """Ejecuta las búsquedas en paralelo (rápidas) y secuencial (CAPTCHA/subprocess)."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    job = _jobs[job_id]
+    job["status"] = "running"
+    job["total_listas"] = len(listas)
+    job["completadas"] = 0
+    _progress_lock = threading.Lock()
+    orig_stdout = sys.stdout
+
+    # Separar listas rápidas (paralelas) de pesadas (secuenciales)
+    fast_listas = [lid for lid in listas if not LISTAS.get(lid, {}).get("captcha")]
+    heavy_listas = [lid for lid in listas if LISTAS.get(lid, {}).get("captcha")]
+
+    # Inicializar progreso para TODAS las listas
+    for lid in listas:
+        meta = LISTAS.get(lid, {})
+        job["progreso"].append({"lista": lid, "nombre": meta.get("nombre", lid), "status": "buscando", "log": ""})
+    save_job(job_id, job)
+
+    results_map = {}  # lista_id → resultado
+
+    def _registrar_resultado(lid, resultado):
+        """Thread-safe: registra resultado y actualiza progreso."""
+        with _progress_lock:
+            results_map[lid] = resultado
+            job["completadas"] = len(results_map)
+            for p in job["progreso"]:
+                if p["lista"] == lid:
+                    _marcar_progreso(p, resultado)
+                    break
+            job["resultados"] = [results_map[l] for l in listas if l in results_map]
+            save_job(job_id, job)
+
+    # ── Ejecución 100% secuencial por consulta ──
+    # Correr todo en paralelo saturaba CPU en host de 2 cores:
+    #   · BDME fallaba al buscar proxy (tests requests timeout por CPU ocupada)
+    #   · Chromium bots morían por OOM al competir con ICIJ (~700 MB)
+    # Serializar: UX más lenta pero estable. Orden pensado para mejor feedback:
+    #   1º fast sin ICIJ (respuesta casi inmediata, llena la UI)
+    #   2º captcha (pesados, CPU libre, BDME encuentra proxy)
+    #   3º ICIJ al final (carga 700 MB sin competir con Chromium)
+    fast_sin_icij = [l for l in fast_listas if l != "icij"]
+    fast_icij     = [l for l in fast_listas if l == "icij"]
+    orden_serial  = fast_sin_icij + heavy_listas + fast_icij
+
+    for lid in orden_serial:
+        try:
+            resultado = _ejecutar_una_lista(lid, datos, job, orig_stdout)
+        except Exception:
+            print(f"[{lid}] error no controlado:\n{traceback.format_exc()}", flush=True)
+            resultado = _finalizar_resultado(lid, {"error": "Error interno al consultar la fuente",
+                                                   "encontrados": 0, "registros": []})
+        _registrar_resultado(lid, resultado)
+
+    # Resultado final en orden original
+    all_results = [results_map[l] for l in listas if l in results_map]
+
+    # Generar resumen con Gemini
+    try:
+        resumen = _generar_resumen_gemini(datos.get("nombre", ""), all_results)
+    except Exception as e:
+        resumen = f"Error al generar resumen: {e}"
+
+    job["resumen"] = resumen
+    job["status"] = "done"
+    job["finished_at"] = datetime.now().isoformat()
+    save_job(job_id, job)
+
+
+def _generar_resumen_gemini(nombre: str, resultados: list) -> str:
+    """Resumen consolidado. Nunca dice "Sin alertas" si alguna fuente no se consultó."""
+    for r in resultados:
+        if "estado" not in r:
+            r.update(_finalizar_resultado(r.get("lista_id", ""), r))
+    conf = [r for r in resultados if r["estado"] == "coincidencia"]
+    homo = [r for r in resultados if r["estado"] == "coincidencia_nombre"]
+    limpios = [r for r in resultados if r["estado"] == "limpio"]
+    fallidas = [r for r in resultados if r["estado"] == "no_consultada"]
+    aviso = _aviso_incompleto(resultados)
+
+    if not conf and not homo:
+        if aviso:
+            return aviso + (f"«{nombre}» no presenta coincidencias en las {len(limpios)} fuente(s) "
+                            f"que sí se consultaron.")
+        return (f"✅ **Sin alertas** — «{nombre}» no aparece en ninguna de las "
+                f"{len(limpios)} fuentes consultadas.")
+
+    lineas = []
+    for r in (conf + homo)[:12]:
+        tipo = "coincidencia" if r["estado"] == "coincidencia" else "coincidencia solo por nombre (posible homónimo)"
+        detalle = str(r.get("detalle") or "")[:200]
+        if not detalle:
+            regs = r.get("registros") or []
+            if regs and isinstance(regs[0], dict):
+                detalle = str(regs[0].get("analisis") or regs[0])[:200]
+        lineas.append(f"- {r.get('lista_nombre', r.get('lista_id', ''))}: {r.get('encontrados', 0)} {tipo}. {detalle}")
+
+    prompt = f"""Eres el motor de análisis de riesgo de cumplimiento (SARLAFT) de una empresa colombiana.
+Analiza los resultados de la consulta de «{nombre}»:
+
+{chr(10).join(lineas)}
+
+Fuentes sin coincidencias: {len(limpios)}
+Fuentes que NO se pudieron consultar: {len(fallidas)}
+
+REGLAS: una coincidencia en listas de sanciones (OFAC, ONU, UE) o en fuentes consultadas por
+documento es prioritaria. "Solo por nombre" puede ser otra persona: es informativo hasta verificarlo.
+Si hay fuentes no consultadas, el resultado no es concluyente para ellas.
+
+Entrega en español:
+1. **RESUMEN EJECUTIVO** (2-3 líneas máximo)
+2. **HALLAZGOS** (por fuente)
+3. **NIVEL DE RIESGO**: BAJO / MEDIO / ALTO / MUY ALTO / NO CONCLUYENTE — con justificación breve
+4. **RECOMENDACIÓN** para el oficial de cumplimiento (máx 2 líneas)
+
+Sé conciso y directo."""
+
+    try:
+        return aviso + _gemini.generate_content(prompt).text
+    except Exception as e:
+        print(f"[resumen] LLM no disponible: {e}", flush=True)
+        return aviso + "Coincidencias encontradas:\n" + "\n".join(lineas)
+
+
+def _job_runner(target, job_id, *args):
+    """
+    Envoltura que ejecuta el target de un job garantizando un estado terminal.
+    Si el target lanza una excepción no capturada, el job NO queda huérfano en
+    'running' (lo que dejaría al frontend polleando para siempre): se marca 'error'.
+    """
+    try:
+        target(job_id, *args)
+    except Exception:
+        import traceback as _tb
+        try:
+            job = _jobs.get(job_id)
+            if job and job.get("status") not in ("done", "error"):
+                print(f"[job {job_id}] error:\n{_tb.format_exc()}", flush=True)
+                job["status"] = "error"
+                job["error"] = "La consulta se interrumpió por un error técnico."
+                job["resumen"] = job.get("resumen") or "La consulta falló por un error técnico. Intenta de nuevo."
+                job["finished_at"] = datetime.now().isoformat()
+                save_job(job_id, job)
+        except Exception:
+            pass
+
+
+def lanzar_busquedas(listas: list, datos: dict, consulta_id: int = None) -> str:
+    """Crea un job y lo lanza en background. Retorna el job_id."""
+    job_id = nuevo_job(datos=datos)
+    t = threading.Thread(
+        target=_job_runner,
+        args=(ejecutar_busquedas, job_id, listas, datos, consulta_id),
+        daemon=True
+    )
+    t.start()
+    return job_id
+
+
+def lanzar_busquedas_juridica(listas: list, datos: dict, representantes: list,
+                               consulta_id: int = None) -> str:
+    """
+    Crea un job padre para persona jurídica que analiza cada representante legal.
+    Cada representante se analiza con las mismas listas.
+    El job padre agrega resultados de todos los representantes + datos empresa.
+    """
+    datos["tipo_persona"] = "juridica"
+    datos["representantes_legales"] = representantes
+    job_id = nuevo_job(datos=datos)
+    t = threading.Thread(
+        target=_job_runner,
+        args=(_ejecutar_juridica, job_id, listas, datos, representantes, consulta_id),
+        daemon=True
+    )
+    t.start()
+    return job_id
+
+
+# Listas que aplican a la EMPRESA (razón social o NIT); las demás son de personas
+_LISTAS_EMPRESA = {"ofac", "onu", "bm", "bid", "fsf", "dian", "icij", "procuraduria", "bdme"}
+
+
+def _consultar_sujeto(job, job_id, prefijo, titulo, datos_sujeto, listas, orig_stdout):
+    """Ejecuta las listas para un sujeto (empresa o representante) con su bloque de progreso."""
+    job["progreso"].append({"lista": f"_{prefijo}", "nombre": titulo, "status": "buscando",
+                            "log": "Iniciando análisis...", "es_separador": True})
+    save_job(job_id, job)
+    orden = ([l for l in listas if not LISTAS.get(l, {}).get("captcha") and l != "icij"]
+             + [l for l in listas if LISTAS.get(l, {}).get("captcha")]
+             + [l for l in listas if l == "icij"])
+    resultados = []
+    for lista_id in orden:
+        prog_id = f"{prefijo}_{lista_id}"
+        job["progreso"].append({"lista": prog_id, "nombre": f"  ↳ {LISTAS.get(lista_id, {}).get('nombre', lista_id)}",
+                                "status": "buscando", "log": ""})
+        sys.stdout = _JobLogger(orig_stdout, job, prog_id)
+        try:
+            resultado = _ejecutar_una_lista(lista_id, datos_sujeto, job, orig_stdout, progress_key=prog_id)
+        except Exception:
+            print(f"[{lista_id}] error no controlado:\n{traceback.format_exc()}", flush=True)
+            resultado = _finalizar_resultado(lista_id, {"error": "Error interno al consultar la fuente",
+                                                        "encontrados": 0, "registros": []})
+        finally:
+            sys.stdout = orig_stdout
+        resultado["sujeto"] = datos_sujeto.get("nombre", "")
+        resultados.append(resultado)
+        for p in job["progreso"]:
+            if p["lista"] == prog_id:
+                _marcar_progreso(p, resultado)
+                break
+        job["completadas"] = job.get("completadas", 0) + 1
+        save_job(job_id, job)
+
+    estados = [r["estado"] for r in resultados]
+    alertas = sum(e in ("coincidencia", "coincidencia_nombre") for e in estados)
+    fallidas = estados.count("no_consultada")
+    for p in job["progreso"]:
+        if p["lista"] == f"_{prefijo}":
+            p["status"] = "alerta" if alertas else ("error" if fallidas else "limpio")
+            p["log"] = (f"{alertas} alerta(s)" if alertas else "Sin coincidencias") + \
+                       (f" · {fallidas} sin consultar" if fallidas else "")
+            break
+    return resultados
+
+
+def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
+                        representantes: list, consulta_id: int = None):
+    """Consulta la EMPRESA (razón social / NIT) y a cada representante legal."""
+    job = _jobs[job_id]
+    job["status"] = "running"
+    orig_stdout = sys.stdout
+
+    nombre_empresa = (datos_empresa.get("nombre") or "").strip()
+    nit = re.sub(r"\D", "", str(datos_empresa.get("nit") or datos_empresa.get("numero_documento") or ""))
+    nit = nit[:9] if len(nit) == 10 else nit  # sin dígito de verificación
+    listas_empresa = [l for l in listas if l in _LISTAS_EMPRESA]
+    reps = [r for r in representantes if (r.get("nombre") or "").strip()]
+    job["total_listas"] = len(listas_empresa) + len(listas) * len(reps)
+    job["completadas"] = 0
+    save_job(job_id, job)
+
+    empresa_resultados = []
+    if nombre_empresa and listas_empresa:
+        datos_emp = {"nombre": nombre_empresa, "tipo_documento": "NIT", "numero_documento": nit,
+                     "nit": nit, "origen": datos_empresa.get("origen", "nacional")}
+        empresa_resultados = _consultar_sujeto(job, job_id, "emp", f"🏢 {nombre_empresa} (empresa)",
+                                               datos_emp, listas_empresa, orig_stdout)
+
+    all_rep_results = []
+    for idx, rep in enumerate(reps):
+        nombre_rep = rep.get("nombre", "").strip()
+        cedula_rep = (rep.get("cedula") or "").strip()
+        cargo_rep = rep.get("cargo", "Representante Legal")
+        datos_rep = {
+            "nombre": nombre_rep,
+            "numero_documento": cedula_rep,
+            "tipo_documento": (rep.get("tipo_documento") or "CC").upper(),
+            "fecha_expedicion": (rep.get("fecha_expedicion") or "").strip(),
+            "nit": "",
+            "origen": datos_empresa.get("origen", "nacional"),
+        }
+        rep_resultados = _consultar_sujeto(job, job_id, f"rep{idx}", f"👤 {nombre_rep} ({cargo_rep})",
+                                           datos_rep, listas, orig_stdout)
+        all_rep_results.append({"nombre": nombre_rep, "cedula": cedula_rep, "cargo": cargo_rep,
+                                "resultados": rep_resultados})
+        save_job(job_id, job)
+
+    # Lista plana (panel/reporte) + estructura por sujeto en datos
+    resultados_planos = [dict(r, es_empresa=True) for r in empresa_resultados]
+    for rep_data in all_rep_results:
+        for r in rep_data["resultados"]:
+            resultados_planos.append(dict(r, representante=rep_data["nombre"],
+                                          representante_cedula=rep_data["cedula"],
+                                          representante_cargo=rep_data["cargo"]))
+
+    job["resultados"] = resultados_planos
+    job["datos"]["empresa_resultados"] = empresa_resultados
+    job["datos"]["representantes_resultados"] = all_rep_results
+
+    try:
+        resumen = _generar_resumen_juridica(datos_empresa, empresa_resultados, all_rep_results)
+    except Exception as e:
+        print(f"[resumen] error: {e}", flush=True)
+        resumen = _aviso_incompleto(resultados_planos) + "No se pudo generar el resumen automático."
+
+    job["resumen"] = resumen
+    job["status"] = "done"
+    job["finished_at"] = datetime.now().isoformat()
+    save_job(job_id, job)
+
+
+def _aviso_incompleto(resultados: list) -> str:
+    """Texto de advertencia si alguna fuente no se consultó (vacío si todo se consultó)."""
+    fallidas = [r for r in resultados if r.get("estado") == "no_consultada"]
+    omitidas = [r for r in resultados if r.get("estado") == "omitida"]
+    if not fallidas and not omitidas:
+        return ""
+    partes = []
+    if fallidas:
+        nombres = sorted({r.get("lista_nombre", r.get("lista_id", "")) for r in fallidas})
+        partes.append(f"{len(fallidas)} consulta(s) no se pudieron completar ({', '.join(nombres)})")
+    if omitidas:
+        nombres = sorted({r.get("lista_nombre", r.get("lista_id", "")) for r in omitidas})
+        partes.append(f"{len(omitidas)} se omitieron por falta de datos o por no aplicar ({', '.join(nombres)})")
+    return ("⚠️ **Consulta incompleta** — " + "; ".join(partes)
+            + ". El resultado NO es concluyente para esas fuentes: repítelas o verifícalas manualmente.\n\n")
+
+
+def _generar_resumen_juridica(datos_empresa: dict, empresa_resultados: list, rep_results: list) -> str:
+    """Resumen consolidado de la empresa y sus representantes."""
+    nombre_empresa = datos_empresa.get("nombre", "N/D")
+    nit = datos_empresa.get("nit", "N/D")
+    sujetos = ([{"titulo": f"🏢 Empresa {nombre_empresa} (NIT {nit})", "resultados": empresa_resultados}]
+               if empresa_resultados else [])
+    sujetos += [{"titulo": f"👤 {r['nombre']} ({r['cargo']}) — doc. {r['cedula'] or 'N/D'}",
+                 "resultados": r["resultados"]} for r in rep_results]
+    todos = [x for suj in sujetos for x in suj["resultados"]]
+    aviso = _aviso_incompleto(todos)
+
+    lineas = [f"Empresa: {nombre_empresa} (NIT: {nit})"]
+    total_confirmadas = total_homonimos = 0
+    for suj in sujetos:
+        rs = suj["resultados"]
+        conf = [r for r in rs if r.get("estado") == "coincidencia"]
+        homo = [r for r in rs if r.get("estado") == "coincidencia_nombre"]
+        fall = [r for r in rs if r.get("estado") == "no_consultada"]
+        limp = [r for r in rs if r.get("estado") == "limpio"]
+        total_confirmadas += len(conf)
+        total_homonimos += len(homo)
+        lineas.append(f"\n{suj['titulo']}")
+        for a in conf:
+            lineas.append(f"  ⚠ COINCIDENCIA: {a.get('lista_nombre','')}: {a['encontrados']}. "
+                          f"{str(a.get('detalle') or '')[:150]}")
+        for a in homo:
+            lineas.append(f"  ℹ {a.get('lista_nombre','')}: {a['encontrados']} coincidencia(s) solo por nombre (posibles homónimos)")
+        if not conf and not homo:
+            lineas.append(f"  Sin coincidencias en {len(limp)} fuente(s) consultada(s)")
+        if fall:
+            lineas.append(f"  ⚠ {len(fall)} fuente(s) no se pudieron consultar")
+
+    if total_confirmadas == 0 and total_homonimos == 0:
+        if aviso:
+            return aviso + "Sin coincidencias en las fuentes que sí se consultaron.\n\n" + "\n".join(lineas)
+        return (f"✅ **Sin alertas** — La empresa «{nombre_empresa}» y sus {len(rep_results)} "
+                f"representante(s) no presentan coincidencias en las fuentes consultadas.\n\n"
+                + "\n".join(lineas))
+
+    prompt = f"""Eres el motor de análisis de riesgo de cumplimiento (SARLAFT) de una empresa colombiana.
+Analiza los resultados de la empresa «{nombre_empresa}» (NIT: {nit}) y sus representantes legales:
+
+{chr(10).join(lineas)}
+
+REGLAS:
+- "COINCIDENCIA" en listas de sanciones (OFAC, ONU, UE) o en fuentes consultadas por documento es un hallazgo a revisar con prioridad.
+- "solo por nombre (posibles homónimos)" puede ser otra persona con el mismo nombre: es informativo hasta verificarlo.
+- Si hay fuentes que no se pudieron consultar, dilo: el resultado no es concluyente para ellas.
+
+Entrega en español:
+1. **RESUMEN EJECUTIVO** (2-3 líneas)
+2. **COINCIDENCIAS POR SUJETO**
+3. **POSIBLES HOMÓNIMOS** (informativo)
+4. **NIVEL DE RIESGO**: BAJO / MEDIO / ALTO / MUY ALTO / NO CONCLUYENTE
+5. **RECOMENDACIÓN** (máx 2 líneas)
+
+Sé conciso y directo."""
+    try:
+        return aviso + _gemini.generate_content(prompt).text
+    except Exception as e:
+        print(f"[resumen] LLM no disponible: {e}", flush=True)
+        return aviso + "\n".join(lineas)

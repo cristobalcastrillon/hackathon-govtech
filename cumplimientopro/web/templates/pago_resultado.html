@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resultado del Pago — CumplimientoPRO</title>
+<style>
+:root{--azul:#203b5c;--amarillo:#FEE600;--verde:#22c55e;--rojo:#dc2626;--gris:#6b7280}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f4f6f9;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.card{background:#fff;border-radius:16px;padding:40px;text-align:center;max-width:440px;width:90%;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+.icon{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:32px}
+.icon-ok{background:#dcfce7;color:var(--verde)}
+.icon-fail{background:#fee2e2;color:var(--rojo)}
+.icon-wait{background:#fef9c3;color:#eab308}
+h1{font-size:22px;color:var(--azul);margin-bottom:8px}
+p{font-size:14px;color:var(--gris);line-height:1.6;margin-bottom:20px}
+a{display:inline-block;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px}
+.btn-app{background:var(--azul);color:#fff}
+.btn-planes{background:var(--amarillo);color:var(--azul);margin-left:8px}
+#status{font-size:12px;color:var(--gris);margin-top:12px}
+</style>
+</head>
+<body>
+<div class="card" id="card" role="status" aria-live="polite">
+  <div class="icon icon-wait">&#9203;</div>
+  <h1>Verificando pago...</h1>
+  <p>Estamos confirmando tu transaccion con Wompi. Esto puede tardar unos segundos.</p>
+  <div id="status">Consultando estado...</div>
+</div>
+
+<script>
+function esc(v){if(v===null||v===undefined)return '';return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+
+async function verificar() {
+  const params = new URLSearchParams(window.location.search);
+  // ref = nuestra referencia CUMPI-... , id = ID de transaccion que Wompi agrega al redirect
+  const ref = params.get('ref');
+  const wompiId = params.get('id');
+  if (!ref && !wompiId) {
+    document.getElementById('card').innerHTML = `
+      <div class="icon icon-fail">&#10008;</div>
+      <h1>Sin referencia</h1>
+      <p>No se encontro una referencia de pago valida.</p>
+      <a href="/planes" class="btn-planes">Ver planes</a>
+    `;
+    return;
+  }
+
+  // Intentar hasta 8 veces (Wompi a veces tarda en procesar)
+  for (let i = 0; i < 8; i++) {
+    try {
+      const payload = {};
+      if (ref) payload.referencia = ref;
+      if (wompiId) payload.id_transaccion = wompiId;
+      const res = await fetch('/api/pago/verificar', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
+      });
+      if (res.status === 401) { window.location.href = '/login'; return; }
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json') ? await res.json().catch(() => ({})) : {};
+      if (!res.ok) {
+        document.getElementById('status').textContent = `Intento ${i+1}: ` +
+          (res.status === 429 ? 'Demasiadas solicitudes, reintentando…' : (data.error || `Error HTTP ${res.status}`));
+        await new Promise(r => setTimeout(r, res.status === 429 ? 6000 : 3000));
+        continue;
+      }
+      document.getElementById('status').textContent = `Intento ${i+1}: ${data.msg || 'consultando…'}`;
+
+      if (data.estado === 'aprobado') {
+        const esRecarga = String(ref || data.referencia || '').startsWith('RECARGA-');
+        document.getElementById('card').innerHTML = esRecarga
+          ? `<div class="icon icon-ok">&#10004;</div>
+             <h1>Recarga exitosa</h1>
+             <p>Tus consultas adicionales han sido acreditadas a tu suscripción. Ya puedes continuar analizando contrapartes.</p>
+             <a href="/" class="btn-app">Ir a la plataforma</a>
+             <a href="/planes" class="btn-planes">Ver mi plan</a>`
+          : `<div class="icon icon-ok">&#10004;</div>
+             <h1>Pago aprobado</h1>
+             <p>Tu suscripción ha sido activada exitosamente. Ya puedes comenzar a usar CumplimientoPRO con tu nuevo plan.</p>
+             <a href="/" class="btn-app">Ir a la plataforma</a>
+             <a href="/planes" class="btn-planes">Ver mi plan</a>`;
+        return;
+      }
+      if (data.estado === 'rechazado' || data.estado === 'error' || data.estado === 'anulado') {
+        document.getElementById('card').innerHTML = `
+          <div class="icon icon-fail">&#10008;</div>
+          <h1>Pago ${esc(data.estado)}</h1>
+          <p>${esc(data.msg || 'La transacción no fue aprobada. Puedes intentar nuevamente.')}</p>
+          <a href="/planes" class="btn-planes">Intentar de nuevo</a>
+        `;
+        return;
+      }
+    } catch(e) {
+      document.getElementById('status').textContent = 'Sin conexión con el servidor, reintentando…';
+    }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+
+  document.getElementById('card').innerHTML = `
+    <div class="icon icon-wait">&#9203;</div>
+    <h1>Pago en proceso</h1>
+    <p>Tu pago aun esta siendo procesado por Wompi. Te notificaremos cuando se confirme. Puedes volver a verificar en unos minutos.</p>
+    <a href="/" class="btn-app">Ir a la plataforma</a>
+  `;
+}
+
+verificar();
+</script>
+</body>
+</html>

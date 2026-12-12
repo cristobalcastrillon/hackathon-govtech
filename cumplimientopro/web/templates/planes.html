@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Planes — CumplimientoPRO</title>
+<style>
+:root{--azul:#203b5c;--amarillo:#FEE600;--verde:#22c55e;--gris:#6b7280;--gris-bg:#f4f6f9;--gris-brd:#e5e7eb}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--gris-bg);color:#1a1a1a}
+.topbar{background:var(--azul);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:16px}
+.topbar .logo{color:var(--amarillo);font-weight:800;font-size:20px}
+.topbar h1{flex:1;font-size:18px}
+.topbar a{color:rgba(255,255,255,.7);text-decoration:none;font-size:13px;padding:6px 14px;border-radius:6px}
+.topbar a:hover{background:rgba(255,255,255,.1);color:#fff}
+.container{max-width:1200px;margin:0 auto;padding:30px 20px}
+.subtitle{text-align:center;color:var(--gris);font-size:14px;margin-bottom:24px}
+.current-plan{text-align:center;padding:12px 20px;background:rgba(34,197,94,.08);border:1px solid #bbf7d0;border-radius:10px;margin-bottom:24px;font-size:13px;color:#166534}
+.plans-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.plan-card{background:#fff;border-radius:12px;padding:24px 20px;border:2px solid var(--gris-brd);text-align:center;display:flex;flex-direction:column;transition:.2s;position:relative}
+.plan-card:hover{border-color:var(--azul);box-shadow:0 4px 12px rgba(32,59,92,.12)}
+.plan-card.popular{border-color:var(--amarillo)}
+.plan-card.popular::before{content:'Mas popular';position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:var(--amarillo);color:var(--azul);padding:3px 14px;border-radius:20px;font-size:11px;font-weight:700}
+.plan-name{font-size:18px;font-weight:800;color:var(--azul);margin-bottom:6px}
+.plan-price{font-size:32px;font-weight:800;color:var(--azul);margin:8px 0 4px}
+.plan-price span{font-size:14px;font-weight:400;color:var(--gris)}
+.plan-period{font-size:12px;color:var(--gris);margin-bottom:16px}
+.plan-features{list-style:none;text-align:left;flex:1;margin-bottom:20px}
+.plan-features li{padding:6px 0;font-size:12px;color:#374151;border-bottom:1px solid #f3f4f6;display:flex;align-items:center;gap:6px}
+.plan-features li::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.plan-features li.yes::before{background:var(--verde)}
+.plan-features li.no::before{background:#d1d5db}
+.plan-features li.no{color:#9ca3af}
+.btn-buy{padding:12px 20px;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;width:100%;transition:.2s}
+.btn-buy.primary{background:var(--amarillo);color:var(--azul)}.btn-buy.primary:hover{background:#e5cf00}
+.btn-buy.secondary{background:var(--azul);color:#fff}.btn-buy.secondary:hover{opacity:.9}
+.btn-buy:disabled{opacity:.5;cursor:not-allowed}
+.consultas-bar{margin-top:8px;height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden}
+.consultas-fill{height:100%;background:var(--verde);border-radius:3px;transition:width .3s}
+@media(max-width:600px){
+  .topbar{padding:12px;gap:8px;flex-wrap:wrap}
+  .topbar .logo{font-size:16px}
+  .topbar h1{font-size:15px}
+  .container{padding:20px 12px}
+}
+</style>
+<script type="text/javascript" src="https://checkout.wompi.co/widget.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <span class="logo">CumplimientoPRO</span>
+  <h1>Planes y Precios</h1>
+  <a href="/">Volver a la app</a>
+</div>
+
+<div class="container">
+  <div class="subtitle">Selecciona el plan que mejor se adapte a tu operación de cumplimiento.</div>
+
+  <div id="current-plan"></div>
+  <div id="recarga-section"></div>
+  <div class="plans-grid" id="plans-grid"></div>
+</div>
+
+<script>
+const fmt = (n) => new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(n||0);
+function esc(v){if(v===null||v===undefined)return '';return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+
+async function apiP(url, opts){
+  let r;
+  try{ r=await fetch(url, opts); }catch(e){ const er=new Error('No hay conexión con el servidor.'); er.status=0; throw er; }
+  if(r.status===401){ window.location.href='/login'; const er=new Error('Sesión expirada'); er.status=401; throw er; }
+  const ct=r.headers.get('content-type')||'';
+  const d=ct.includes('application/json')?await r.json().catch(()=>null):null;
+  if(!r.ok){ const er=new Error(r.status===429?'Demasiadas solicitudes, espera un momento.':((d&&d.error)||`Error HTTP ${r.status}`)); er.status=r.status; throw er; }
+  if(!d){ const er=new Error('Respuesta inesperada del servidor.'); er.status=r.status; throw er; }
+  return d;
+}
+
+async function load() {
+  let planes, sub;
+  try {
+    [planes, sub] = await Promise.all([apiP('/api/planes'), apiP('/api/suscripcion')]);
+  } catch (e) {
+    if (e.status !== 401) document.getElementById('current-plan').textContent = 'No se pudieron cargar los planes: ' + e.message;
+    return;
+  }
+  planes = Array.isArray(planes) ? planes : [];
+
+  // Mostrar plan actual
+  const cp = document.getElementById('current-plan');
+  if (sub.tiene_plan) {
+    const pct = sub.total > 0 ? Math.round(sub.usadas/sub.total*100) : 0;
+    cp.innerHTML = `<div class="current-plan">
+      <strong>Tu plan actual: ${esc(sub.plan_nombre)}</strong> — ${esc(sub.usadas)}/${esc(sub.total)} consultas usadas (${esc(sub.disponibles)} disponibles)
+      <div style="margin-top:4px;font-size:11px;color:#4b5563">Vigente hasta: ${esc(sub.fecha_fin)}</div>
+      <div class="consultas-bar"><div class="consultas-fill" style="width:${pct}%;background:${pct>80?'#dc2626':pct>60?'#f59e0b':'#22c55e'}"></div></div>
+    </div>`;
+  } else {
+    cp.innerHTML = '<div class="current-plan" style="background:rgba(234,179,8,.08);border-color:#fef08a;color:#854d0e"><strong>No tienes un plan activo.</strong> Selecciona uno para comenzar.</div>';
+  }
+
+  // Sección de recarga (si tiene plan activo con consultas agotadas o pocas)
+  const recSec = document.getElementById('recarga-section');
+  if (sub.tiene_plan && sub.costo_consulta_adicional > 0) {
+    const costoU = sub.costo_consulta_adicional;
+    recSec.innerHTML = `
+    <div style="background:#fff;border:2px solid ${sub.disponibles<=0?'#dc2626':'#e5e7eb'};border-radius:12px;padding:20px 24px;margin-bottom:24px">
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div style="flex:1;min-width:200px">
+          <div style="font-weight:700;font-size:16px;color:var(--azul);margin-bottom:4px">
+            ${sub.disponibles<=0?'⚠️ ':''}Recarga de consultas
+          </div>
+          <div style="font-size:13px;color:var(--gris)">
+            Precio por consulta en tu plan <strong>${esc(sub.plan_nombre)}</strong>:
+            <strong style="color:var(--azul)">${esc(fmt(costoU))}</strong>
+            · Vigencia hasta ${esc(sub.fecha_fin)}
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <label for="recarga-qty" style="position:absolute;left:-9999px">Cantidad de consultas</label>
+          <select id="recarga-qty" onchange="updateRecargaTotal()" style="padding:8px 12px;border:2px solid var(--gris-brd);border-radius:8px;font-size:14px">
+            <option value="10">10 consultas</option>
+            <option value="25">25 consultas</option>
+            <option value="50">50 consultas</option>
+            <option value="100">100 consultas</option>
+            <option value="200">200 consultas</option>
+            <option value="500">500 consultas</option>
+          </select>
+          <span style="font-weight:700;font-size:16px;color:var(--azul);min-width:120px;text-align:right" id="recarga-total-planes">${fmt(costoU*10)}</span>
+          <button type="button" onclick="comprarRecarga()" id="btn-recarga-planes"
+            style="padding:10px 20px;background:${sub.disponibles<=0?'#dc2626':'var(--azul)'};color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap">
+            ${sub.disponibles<=0?'Recargar ahora':'Recargar'}
+          </button>
+        </div>
+      </div>
+    </div>`;
+    window._costoUnitario = costoU;
+  }
+
+  // Render planes
+  const popular = planes.length >= 3 ? planes[2].id : null; // Cumplimiento Pro
+  document.getElementById('plans-grid').innerHTML = planes.map(p => {
+    const isPopular = p.id === popular;
+    const isCurrent = sub.tiene_plan && sub.plan_nombre === p.nombre;
+    return `<div class="plan-card ${isPopular?'popular':''}">
+      <div class="plan-name">${esc(p.nombre)}</div>
+      <div class="plan-price">${esc(fmt(p.precio))} <span>COP</span></div>
+      <div class="plan-period">${esc(p.vigencia_meses)} meses</div>
+      <ul class="plan-features">
+        <li class="yes">${esc(p.consultas_incluidas || 'Bajo demanda')} consultas incluidas</li>
+        <li class="yes">Costo adicional: ${p.costo_consulta_adicional > 0 ? esc(fmt(p.costo_consulta_adicional))+'/consulta' : 'N/A'}</li>
+        <li class="${p.capturas?'yes':'no'}">Capturas de pantalla</li>
+        <li class="yes">Reporte de debida diligencia imprimible (PDF)</li>
+        <li class="${p.usuarios_ilimitados?'yes':'no'}">${p.usuarios_ilimitados ? 'Usuarios ilimitados' : esc(p.max_usuarios)+' usuario(s)'}</li>
+        <li class="yes">Soporte: ${p.soporte === 'personalizado' ? 'Personalizado (WhatsApp, correo)' : 'Estándar'}</li>
+      </ul>
+      <button type="button" class="btn-buy ${isPopular?'primary':'secondary'}" ${isCurrent?'disabled':''} onclick="comprar(${Number(p.id)})">
+        ${isCurrent ? 'Plan actual' : 'Suscribirse'}
+      </button>
+    </div>`;
+  }).join('');
+}
+
+async function comprar(planId) {
+  // Deshabilitar botones mientras carga
+  const btns = document.querySelectorAll('.btn-buy');
+  btns.forEach(b => { b.disabled = true; b.textContent = 'Procesando...'; });
+
+  try {
+    let data;
+    try {
+      data = await apiP('/api/checkout', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({plan_id: planId})
+      });
+    } catch (e) {
+      if (e.status === 401) return;
+      alert(e.message || 'Error al crear el checkout');
+      btns.forEach(b => { b.disabled=false; b.textContent='Suscribirse'; });
+      return;
+    }
+
+    // Modo 1: Link de pago (redireccion directa a Wompi)
+    if (data.mode === 'redirect' && data.payment_url) {
+      irAPago(data.payment_url);
+      return;
+    }
+
+    // Modo 2: Widget de Wompi (fallback si no se pudo crear link)
+    if (typeof WidgetCheckout !== 'undefined') {
+      try {
+        const widgetConfig = {
+          currency: data.currency,
+          amountInCents: data.amount_in_cents,
+          reference: data.reference,
+          publicKey: data.public_key,
+          'signature:integrity': data.signature_integrity,
+          redirectUrl: data.redirect_url,
+        };
+        if (data.customer_email) {
+          widgetConfig.customerData = { email: data.customer_email };
+        }
+        const checkout = new WidgetCheckout(widgetConfig);
+        checkout.open(function(result) {
+          console.log('Wompi result:', result);
+          if (result && result.transaction) {
+            window.location.href = '/pago/resultado?ref=' + encodeURIComponent(data.reference);
+          } else {
+            btns.forEach(b => { b.disabled=false; b.textContent='Suscribirse'; });
+          }
+        });
+        return;
+      } catch(widgetErr) {
+        console.error('Widget error:', widgetErr);
+      }
+    }
+
+    // Modo 3: Redireccion manual al checkout de Wompi
+    const redirectUrl = encodeURIComponent(data.redirect_url);
+    const wompiUrl = 'https://checkout.wompi.co/p/'
+      + '?public-key=' + data.public_key
+      + '&currency=' + data.currency
+      + '&amount-in-cents=' + data.amount_in_cents
+      + '&reference=' + data.reference
+      + '&signature%3Aintegrity=' + data.signature_integrity
+      + '&redirect-url=' + redirectUrl;
+    irAPago(wompiUrl);
+
+  } catch(e) {
+    alert('Error al conectar con la pasarela de pagos: ' + e.message);
+    btns.forEach(b => { b.disabled=false; b.textContent='Suscribirse'; });
+  }
+}
+
+function updateRecargaTotal() {
+  const qty = parseInt(document.getElementById('recarga-qty').value) || 10;
+  document.getElementById('recarga-total-planes').textContent = fmt(window._costoUnitario * qty);
+}
+
+async function comprarRecarga() {
+  const qty = parseInt(document.getElementById('recarga-qty').value) || 10;
+  const btn = document.getElementById('btn-recarga-planes');
+  btn.disabled = true;
+  btn.textContent = 'Procesando...';
+
+  try {
+    let data;
+    try {
+      data = await apiP('/api/recarga', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cantidad: qty })
+      });
+    } catch (e) {
+      if (e.status === 401) return;
+      alert(e.message || 'Error al crear la recarga');
+      btn.disabled = false;
+      btn.textContent = 'Recargar';
+      return;
+    }
+    if (data.mode === 'redirect' && data.payment_url) {
+      irAPago(data.payment_url);
+    } else {
+      const redirectUrl = encodeURIComponent(data.redirect_url);
+      const wompiUrl = 'https://checkout.wompi.co/p/?public-key=' + data.public_key
+        + '&currency=COP&amount-in-cents=' + data.amount_in_cents
+        + '&reference=' + data.reference
+        + '&signature%3Aintegrity=' + data.signature_integrity
+        + '&redirect-url=' + redirectUrl;
+      irAPago(wompiUrl);
+    }
+  } catch(e) {
+    alert('Error: ' + e.message);
+    btn.disabled = false;
+    btn.textContent = 'Recargar';
+  }
+}
+
+load();
+</script>
+<script>
+// Dentro del módulo del ERP (iframe) Wompi no se deja mostrar: el pago abre en otra pestaña.
+function irAPago(url){
+  if (window.top === window.self) { window.location.href = url; return; }
+  var w = window.open(url, '_blank');
+  if (w) { w.opener = null; return; }
+  try { window.top.location.href = url; } catch (e) { window.location.href = url; }
+}
+</script>
+</body>
+</html>

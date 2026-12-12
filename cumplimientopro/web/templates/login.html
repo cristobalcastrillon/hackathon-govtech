@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CumplimientoPRO — Iniciar sesión</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #f4f6f9;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 4px 32px rgba(32,59,92,.12);
+    padding: 48px 40px;
+    width: 100%;
+    max-width: 420px;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+  .logo-text { font-size: 20px; font-weight: 700; color: #203b5c; line-height: 1.2; }
+  .logo-sub  { font-size: 12px; color: #4b5563; font-weight: 400; }
+  h2 { font-size: 24px; font-weight: 700; color: #1a1a1a; margin-bottom: 8px; }
+  p.sub { font-size: 14px; color: #6b7280; margin-bottom: 28px; }
+  label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; }
+  input[type=email], input[type=password] {
+    width: 100%; padding: 11px 14px;
+    border: 1.5px solid #d1d5db;
+    border-radius: 8px; font-size: 15px; color: #1a1a1a;
+    outline: none; transition: border-color .2s;
+    background: #fff;
+  }
+  input:focus { border-color: #203b5c; }
+  .field { margin-bottom: 18px; }
+  .btn {
+    width: 100%; padding: 13px;
+    background: #203b5c; color: #fff;
+    border: none; border-radius: 8px;
+    font-size: 15px; font-weight: 600;
+    cursor: pointer; transition: background .2s;
+    margin-top: 8px;
+  }
+  .btn:hover { background: #1a3050; }
+  .btn-yellow {
+    background: #FEE600; color: #203b5c;
+    margin-top: 12px;
+  }
+  .btn-yellow:hover { background: #e5cf00; }
+  .error {
+    background: #fef2f2; color: #dc2626;
+    border: 1px solid #fecaca;
+    border-radius: 8px; padding: 10px 14px;
+    font-size: 13px; margin-bottom: 16px;
+  }
+  .register-link {
+    text-align: center; margin-top: 20px;
+    font-size: 13px; color: #6b7280;
+  }
+  .register-link a { color: #203b5c; font-weight: 600; text-decoration: none; }
+  .register-link a:hover { text-decoration: underline; }
+  #loading { display: none; text-align: center; color: #6b7280; font-size: 14px; padding: 8px 0; }
+  @media (max-width: 480px) { .card { padding: 32px 20px; } }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">
+    <div>
+      <div class="logo-text">CumplimientoPRO</div>
+      <div class="logo-sub">Plataforma de Due Diligence</div>
+    </div>
+  </div>
+
+  <h2>Bienvenido</h2>
+  <p class="sub">Ingresa con tus credenciales corporativas</p>
+
+  {% if error %}
+  <div class="error">{{ error }}</div>
+  {% endif %}
+
+  <div id="error-js" class="error" role="alert" style="display:none"></div>
+
+  <form id="form-login">
+    <div class="field">
+      <label for="email">Correo electrónico</label>
+      <input type="email" id="email" name="email" placeholder="usuario@empresa.com" required autocomplete="email">
+    </div>
+    <div class="field">
+      <label for="password">Contraseña</label>
+      <input type="password" id="password" name="password" placeholder="••••••••" required autocomplete="current-password">
+    </div>
+    <div id="loading" role="status">Verificando credenciales...</div>
+    <button type="submit" class="btn">Ingresar</button>
+  </form>
+
+  <div class="register-link">
+    ¿Empresa nueva? <a href="/register">Registrarse aquí</a>
+    <br><a href="/landing" style="color:#4b5563;font-size:12px;margin-top:8px;display:inline-block">← Volver al inicio</a>
+  </div>
+</div>
+
+<script>
+document.getElementById('form-login').addEventListener('submit', async e => {
+  e.preventDefault();
+  const errDiv = document.getElementById('error-js');
+  const loading = document.getElementById('loading');
+  const btn = e.target.querySelector('button[type=submit]');
+  if (btn.disabled) return;
+  const mostrarError = msg => { errDiv.textContent = msg; errDiv.style.display = 'block'; };
+  errDiv.style.display = 'none';
+  loading.style.display = 'block';
+  btn.disabled = true;
+
+  try {
+    let res;
+    try {
+      res = await fetch('/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          email: document.getElementById('email').value.trim(),
+          password: document.getElementById('password').value
+        })
+      });
+    } catch (err) {
+      mostrarError('No hay conexión con el servidor. Revisa tu red e intenta de nuevo.');
+      return;
+    }
+    if (res.status === 429) { mostrarError('Demasiadas solicitudes, espera un momento e intenta de nuevo.'); return; }
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+    if (data && data.ok) {
+      window.location.href = '/';
+      return;
+    }
+    mostrarError((data && data.error) || (res.status >= 500 ? 'Error del servidor. Intenta de nuevo en unos minutos.' : 'Error al iniciar sesión'));
+  } finally {
+    loading.style.display = 'none';
+    btn.disabled = false;
+  }
+});
+</script>
+<script>
+// Sesión vencida dentro del módulo Cumplimiento del ERP: los usuarios del ERP no tienen
+// contraseña aquí, entran de nuevo abriendo el módulo.
+if (window.top !== window.self) {
+  var aviso = document.createElement('p');
+  aviso.setAttribute('role', 'status');
+  aviso.style.cssText = 'margin:12px auto;max-width:420px;padding:10px 14px;border-radius:8px;background:#fff7ed;color:#9a3412;font:14px/1.4 sans-serif;text-align:center';
+  aviso.textContent = '¿Entraste desde el ERP? Tu sesión de Cumplimiento venció: vuelve a abrir el módulo «Cumplimiento» en el menú del ERP.';
+  document.body.insertBefore(aviso, document.body.firstChild);
+}
+</script>
+</body>
+</html>

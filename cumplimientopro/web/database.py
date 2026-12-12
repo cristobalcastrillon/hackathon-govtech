@@ -1,0 +1,1038 @@
+import sqlite3
+import json
+from datetime import datetime
+from pathlib import Path
+from werkzeug.security import generate_password_hash, check_password_hash
+
+DB_PATH = Path(__file__).parent / "cumpi-data" / "cumpi.db"
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    status TEXT DEFAULT 'pending',
+    progreso TEXT DEFAULT '[]',
+    resultados TEXT DEFAULT '[]',
+    resumen TEXT DEFAULT '',
+    datos TEXT DEFAULT '{}',
+    created_at TEXT,
+    finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS empresas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    nit TEXT UNIQUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    nombre TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT DEFAULT 'user',
+    activo INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS contrapartes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    nombre TEXT NOT NULL,
+    tipo_contraparte TEXT DEFAULT 'cliente',
+    tipo_persona TEXT DEFAULT 'natural',
+    origen TEXT DEFAULT 'nacional',
+    numero_documento TEXT,
+    tipo_documento TEXT DEFAULT 'CC',
+    fecha_expedicion TEXT,
+    nit TEXT,
+    datos_extra TEXT DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS consultas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    contraparte_id INTEGER REFERENCES contrapartes(id),
+    titulo TEXT,
+    listas_seleccionadas TEXT DEFAULT '[]',
+    estado TEXT DEFAULT 'activa',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS mensajes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    consulta_id INTEGER NOT NULL REFERENCES consultas(id),
+    rol TEXT NOT NULL,
+    contenido TEXT NOT NULL,
+    metadata TEXT DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS documentos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    consulta_id INTEGER REFERENCES consultas(id),
+    contraparte_id INTEGER REFERENCES contrapartes(id),
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    nombre_archivo TEXT NOT NULL,
+    tipo TEXT DEFAULT 'otro',
+    ruta TEXT NOT NULL,
+    datos_extraidos TEXT DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS planes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL UNIQUE,
+    precio INTEGER NOT NULL DEFAULT 0,
+    consultas_incluidas INTEGER NOT NULL DEFAULT 0,
+    costo_consulta_adicional INTEGER NOT NULL DEFAULT 0,
+    vigencia_meses INTEGER NOT NULL DEFAULT 12,
+    capturas INTEGER NOT NULL DEFAULT 1,
+    consultas_masivas INTEGER NOT NULL DEFAULT 0,
+    descarga_repositorio INTEGER NOT NULL DEFAULT 0,
+    usuarios_ilimitados INTEGER NOT NULL DEFAULT 0,
+    max_usuarios INTEGER NOT NULL DEFAULT 2,
+    soporte TEXT NOT NULL DEFAULT 'estandar',
+    activo INTEGER NOT NULL DEFAULT 1,
+    orden INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS suscripciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    plan_id INTEGER NOT NULL REFERENCES planes(id),
+    estado TEXT NOT NULL DEFAULT 'activa',
+    consultas_usadas INTEGER NOT NULL DEFAULT 0,
+    consultas_adicionales INTEGER NOT NULL DEFAULT 0,
+    fecha_inicio TEXT NOT NULL,
+    fecha_fin TEXT NOT NULL,
+    wompi_referencia TEXT,
+    notas TEXT DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS pagos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    suscripcion_id INTEGER REFERENCES suscripciones(id),
+    tipo TEXT NOT NULL DEFAULT 'suscripcion',
+    monto INTEGER NOT NULL DEFAULT 0,
+    estado TEXT NOT NULL DEFAULT 'pendiente',
+    wompi_transaction_id TEXT,
+    wompi_referencia TEXT UNIQUE,
+    wompi_status TEXT,
+    datos_wompi TEXT DEFAULT '{}',
+    concepto TEXT DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+def get_db():
+    conn = sqlite3.connect(
+        DB_PATH,
+        detect_types=sqlite3.PARSE_DECLTYPES,
+        check_same_thread=False,
+        timeout=30,           # esperar hasta 30s si hay lock
+    )
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    return conn
+
+
+def init_db():
+    conn = get_db()
+    # Activar WAL una sola vez al iniciar (mejor concurrencia multi-lector)
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.commit()
+    conn.executescript(SCHEMA)
+    # Migraciones: columnas nuevas (ALTER falla si ya existen)
+    for ddl in (
+        "ALTER TABLE jobs ADD COLUMN datos TEXT DEFAULT '{}'",
+        # Lo comprado se guarda al crear el pago (antes se parseaba de la referencia)
+        "ALTER TABLE pagos ADD COLUMN plan_id INTEGER",
+        "ALTER TABLE pagos ADD COLUMN cantidad INTEGER",
+        "ALTER TABLE pagos ADD COLUMN wompi_link_id TEXT",
+        # Se incrementa al cambiar contraseña, desactivar o cerrar sesión: invalida cookies viejas
+        "ALTER TABLE usuarios ADD COLUMN session_version INTEGER DEFAULT 0",
+        # Usuarios que entran desde el ERP (inicio de sesión único): "erp:<usuario>:<empresa>"
+        "ALTER TABLE usuarios ADD COLUMN erp_ref TEXT",
+    ):
+        try:
+            conn.execute(ddl)
+            conn.commit()
+        except Exception:
+            pass
+    # Una transacción de Wompi solo puede acreditar un pago
+    try:
+        conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_pagos_wompi_txn ON pagos(wompi_transaction_id)
+                        WHERE wompi_transaction_id IS NOT NULL AND wompi_transaction_id != ''""")
+    except sqlite3.IntegrityError as e:
+        print(f"[WARN] pagos con wompi_transaction_id duplicado, índice único no creado: {e}", flush=True)
+    # Cada link de pago de Wompi pertenece a un solo pago. Un índice nunca debe
+    # impedir que la app arranque: si hay datos duplicados, se avisa en el log.
+    try:
+        conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_pagos_wompi_link_u ON pagos(wompi_link_id)
+                        WHERE wompi_link_id IS NOT NULL AND wompi_link_id != ''""")
+        conn.execute("DROP INDEX IF EXISTS idx_pagos_wompi_link")
+    except sqlite3.IntegrityError as e:
+        print(f"[WARN] pagos con wompi_link_id duplicado, índice único no creado: {e}", flush=True)
+    conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_erp_ref ON usuarios(erp_ref)
+                    WHERE erp_ref IS NOT NULL""")
+    # Llaves de inicio de sesión desde el ERP ya usadas (cada una sirve una sola vez)
+    conn.execute("CREATE TABLE IF NOT EXISTS sso_nonces (nonce TEXT PRIMARY KEY, exp INTEGER NOT NULL)")
+    for ddl in (
+        "CREATE INDEX IF NOT EXISTS idx_jobs_status_fin ON jobs(status, finished_at)",
+        "CREATE INDEX IF NOT EXISTS idx_consultas_emp_upd ON consultas(empresa_id, updated_at)",
+        "CREATE INDEX IF NOT EXISTS idx_mensajes_consulta ON mensajes(consulta_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_contrapartes_emp ON contrapartes(empresa_id, nombre)",
+        "CREATE INDEX IF NOT EXISTS idx_documentos_emp_cp ON documentos(empresa_id, contraparte_id)",
+        "CREATE INDEX IF NOT EXISTS idx_susc_emp_estado ON suscripciones(empresa_id, estado, created_at)",
+    ):
+        conn.execute(ddl)
+    # Seed: planes por defecto si no hay ninguno
+    cnt = conn.execute("SELECT COUNT(*) as c FROM planes").fetchone()["c"]
+    if cnt == 0:
+        planes_default = [
+            ("Estandar", 12000, 0, 0, 12, 1, 0, 0, 0, 2, "estandar", 1),
+            ("Cumplimiento", 100000, 10, 8000, 12, 1, 0, 0, 0, 2, "estandar", 2),
+            ("Cumplimiento Pro", 350000, 100, 5000, 12, 1, 1, 1, 0, 2, "personalizado", 3),
+            ("Proteccion Integral", 425000, 200, 2100, 12, 1, 1, 1, 1, 999, "personalizado", 4),
+            ("Proteccion Integral Plus", 2050000, 1000, 2000, 18, 1, 1, 1, 1, 999, "personalizado", 5),
+        ]
+        for p in planes_default:
+            conn.execute(
+                """INSERT INTO planes (nombre, precio, consultas_incluidas,
+                   costo_consulta_adicional, vigencia_meses, capturas,
+                   consultas_masivas, descarga_repositorio, usuarios_ilimitados,
+                   max_usuarios, soporte, orden) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", p
+            )
+        conn.commit()
+    conn.commit()
+    conn.close()
+
+
+def _r(row):
+    return dict(row) if row else None
+
+
+# ── Jobs ──────────────────────────────────────────────────────────
+def save_job(job_id: str, job: dict):
+    """Persiste el estado del job en SQLite (upsert)."""
+    try:
+        with get_db() as conn:
+            conn.execute(
+                """INSERT INTO jobs (id, status, progreso, resultados, resumen, datos, created_at, finished_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET
+                     status=excluded.status, progreso=excluded.progreso,
+                     resultados=excluded.resultados, resumen=excluded.resumen,
+                     datos=excluded.datos, finished_at=excluded.finished_at""",
+                (job_id,
+                 job.get("status", "pending"),
+                 json.dumps(job.get("progreso", []), ensure_ascii=False),
+                 json.dumps(job.get("resultados", []), ensure_ascii=False),
+                 job.get("resumen", ""),
+                 json.dumps(job.get("datos", {}), ensure_ascii=False),
+                 job.get("created_at", ""),
+                 job.get("finished_at"))
+            )
+    except Exception:
+        pass  # Nunca crashear la app por fallo de persistencia
+
+
+def captura_es_de_empresa(nombre_archivo, empresa_id):
+    """True si la captura aparece en algún job de la empresa (en resultados o,
+    en jurídica, en los resultados de representantes guardados en datos)."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT datos FROM jobs WHERE instr(resultados, ?) > 0 OR instr(datos, ?) > 0",
+        (nombre_archivo, nombre_archivo)
+    ).fetchall()
+    conn.close()
+    for (datos,) in rows:
+        try:
+            if (json.loads(datos or "{}") or {}).get("empresa_id") == empresa_id:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def marcar_jobs_huerfanos_como_error():
+    """
+    Al arrancar el worker, marca como 'error' los jobs que quedaron en 'running'
+    o 'pending'. Tras un reinicio/crash esos jobs perdieron su thread y nunca
+    terminarían, dejando al frontend polleando indefinidamente ("se queda pensando").
+    Devuelve el número de jobs recuperados.
+    """
+    try:
+        from datetime import datetime
+        with get_db() as conn:
+            # El resumen explica al usuario por qué la consulta quedó incompleta
+            cur = conn.execute(
+                "UPDATE jobs SET status='error', finished_at=?, "
+                "resumen=CASE WHEN IFNULL(resumen,'')='' THEN ? ELSE resumen END "
+                "WHERE status IN ('running','pending')",
+                (datetime.now().isoformat(),
+                 "⚠️ **Consulta interrumpida** — el servidor se reinició mientras se consultaba. "
+                 "Las fuentes que no alcanzaron a terminar aparecen como no consultadas: repite la consulta.")
+            )
+            return cur.rowcount
+    except Exception:
+        return 0
+
+
+def load_job(job_id: str):
+    """Carga un job desde SQLite."""
+    try:
+        conn = get_db()
+        row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        conn.close()
+        if not row:
+            return None
+        return {
+            "status":      row["status"],
+            "progreso":    json.loads(row["progreso"] or "[]"),
+            "resultados":  json.loads(row["resultados"] or "[]"),
+            "resumen":     row["resumen"] or "",
+            "datos":       json.loads(row["datos"] or "{}") if "datos" in row.keys() else {},
+            "created_at":  row["created_at"],
+            "finished_at": row["finished_at"],
+        }
+    except Exception:
+        return None
+
+
+def _extraer_screenshot_urls(resultados: list) -> list:
+    """
+    Extrae todas las screenshot_url de una lista de resultados de job.
+    Las capturas pueden estar en resultado["screenshot_url"] O en resultado["registros"][N]["screenshot_url"].
+    También busca en los resultados de representantes (persona jurídica).
+    """
+    urls = []
+    if not isinstance(resultados, list):
+        return urls
+    for r in resultados:
+        if not isinstance(r, dict):
+            continue
+        # Nivel top del resultado
+        surl = r.get("screenshot_url", "") or ""
+        if surl:
+            urls.append(surl)
+        # Dentro de registros (donde los bots guardan realmente la URL)
+        for reg in r.get("registros", []):
+            if isinstance(reg, dict):
+                surl2 = reg.get("screenshot_url", "") or ""
+                if surl2:
+                    urls.append(surl2)
+    return urls
+
+
+def purgar_jobs_antiguos(empresa_id: int, max_reportes: int = 5):
+    """
+    Mantiene solo los `max_reportes` jobs más recientes (status=done) para una empresa.
+    Borra los más antiguos de la BD y sus screenshots asociados del disco.
+    Las screenshots se buscan en la estructura correcta (dentro de registros[N]).
+    """
+    try:
+        conn = get_db()
+        rows = conn.execute(
+            "SELECT id, datos, resultados FROM jobs WHERE status='done' ORDER BY finished_at DESC",
+        ).fetchall()
+        conn.close()
+
+        # Filtrar los de esta empresa
+        empresa_jobs = []
+        for row in rows:
+            try:
+                datos = json.loads(row["datos"] or "{}")
+            except Exception:
+                datos = {}
+            if datos.get("empresa_id") == empresa_id:
+                empresa_jobs.append((row["id"], row["resultados"]))
+
+        # Los que sobran (más viejos que max_reportes)
+        a_borrar = empresa_jobs[max_reportes:]
+        if not a_borrar:
+            return
+
+        from pathlib import Path as _Path
+        base_screenshots = _Path(__file__).parent / "static" / "screenshots"
+
+        with get_db() as conn:
+            for job_id, resultados_json in a_borrar:
+                # Borrar screenshots del disco antes de borrar el job
+                try:
+                    resultados = json.loads(resultados_json or "[]")
+                    for surl in _extraer_screenshot_urls(resultados):
+                        try:
+                            fname = surl.split("/")[-1]
+                            fpath = base_screenshots / fname
+                            if fpath.exists():
+                                fpath.unlink()
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+                conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+    except Exception:
+        pass
+
+
+def get_reportes_recientes(limit: int = 10, empresa_id: int = None) -> list:
+    """Devuelve los últimos N jobs terminados (status=done) para el historial de reportes."""
+    try:
+        conn = get_db()
+        # Filtrar por empresa en SQL: traer N globales y filtrar después dejaba
+        # la lista vacía cuando otras empresas tenían jobs más recientes.
+        rows = conn.execute(
+            """SELECT id, status, datos, created_at, finished_at
+               FROM jobs WHERE status IN ('done', 'error')
+                 AND (? IS NULL OR json_extract(datos, '$.empresa_id') = ?)
+               ORDER BY COALESCE(finished_at, created_at) DESC LIMIT ?""",
+            (empresa_id, empresa_id, limit)
+        ).fetchall()
+        conn.close()
+        result = []
+        for row in rows:
+            datos = {}
+            try:
+                datos = json.loads(row["datos"] or "{}") if "datos" in row.keys() else {}
+            except Exception:
+                pass
+            # Filtrar por empresa si se especifica
+            if empresa_id is not None and datos.get("empresa_id") != empresa_id:
+                continue
+            result.append({
+                "job_id": row["id"],
+                "status": row["status"],
+                "nombre": datos.get("nombre", "Sin nombre"),
+                "tipo_documento": datos.get("tipo_documento", ""),
+                "numero_documento": datos.get("numero_documento", ""),
+                "origen": datos.get("origen", ""),
+                "created_at": row["created_at"],
+                "finished_at": row["finished_at"],
+            })
+            if len(result) >= limit:
+                break
+        return result
+    except Exception:
+        return []
+
+
+# ── Empresas ──────────────────────────────────────────────────────
+def crear_empresa(nombre, nit=None):
+    with get_db() as conn:
+        try:
+            c = conn.execute("INSERT INTO empresas (nombre, nit) VALUES (?, ?)", (nombre, nit))
+            return c.lastrowid
+        except sqlite3.IntegrityError:
+            return None
+
+
+def get_empresa(empresa_id):
+    conn = get_db()
+    r = conn.execute("SELECT * FROM empresas WHERE id = ?", (empresa_id,)).fetchone()
+    conn.close()
+    return _r(r)
+
+
+def get_empresa_by_nit(nit):
+    conn = get_db()
+    r = conn.execute("SELECT * FROM empresas WHERE nit = ?", (nit,)).fetchone()
+    conn.close()
+    return _r(r)
+
+
+# ── Usuarios ──────────────────────────────────────────────────────
+def crear_usuario(empresa_id, nombre, email, password, role='user'):
+    with get_db() as conn:
+        try:
+            c = conn.execute(
+                "INSERT INTO usuarios (empresa_id, nombre, email, password_hash, role) VALUES (?, ?, ?, ?, ?)",
+                (empresa_id, nombre, email, generate_password_hash(password), role)
+            )
+            return c.lastrowid
+        except sqlite3.IntegrityError:
+            return None
+
+
+def verificar_login(email, password):
+    conn = get_db()
+    u = conn.execute(
+        "SELECT * FROM usuarios WHERE email = ? AND activo = 1", (email,)
+    ).fetchone()
+    conn.close()
+    # Calcular el hash aunque el usuario no exista: si no, el tiempo de respuesta
+    # revela qué correos están registrados.
+    ok = check_password_hash(u['password_hash'] if u else _HASH_FALSO, password)
+    if u and ok:
+        return dict(u)
+    return None
+
+
+_HASH_FALSO = generate_password_hash("contraseña-inexistente-para-igualar-tiempos")
+
+
+def usar_nonce_sso(nonce, exp):
+    """Registra la llave de inicio de sesión; False si ya se había usado."""
+    import time as _time
+    with get_db() as conn:
+        conn.execute("DELETE FROM sso_nonces WHERE exp < ?", (int(_time.time()) - 300,))
+        try:
+            conn.execute("INSERT INTO sso_nonces (nonce, exp) VALUES (?, ?)", (nonce, int(exp)))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+
+def usuario_sso_erp(erp_ref, empresa_id, nombre):
+    """Usuario de CumplimientoPRO para un usuario del ERP (lo crea la primera vez).
+    Correo interno y contraseña aleatoria: solo puede entrar por el ERP."""
+    import secrets
+    conn = get_db()
+    u = conn.execute("SELECT * FROM usuarios WHERE erp_ref=?", (erp_ref,)).fetchone()
+    conn.close()
+    if u is None:
+        correo = f"{erp_ref.replace(':', '-')}@erp.cumplimientopro.local"
+        uid = crear_usuario(empresa_id, nombre, correo, secrets.token_urlsafe(32), role="user")
+        if uid is None:
+            return None
+        with get_db() as conn:
+            conn.execute("UPDATE usuarios SET erp_ref=? WHERE id=?", (erp_ref, uid))
+    elif u["nombre"] != nombre:
+        with get_db() as conn:
+            conn.execute("UPDATE usuarios SET nombre=? WHERE id=?", (nombre, u["id"]))
+    conn = get_db()
+    u = conn.execute("SELECT * FROM usuarios WHERE erp_ref=?", (erp_ref,)).fetchone()
+    conn.close()
+    return _r(u)
+
+
+def invalidar_sesiones(user_id):
+    with get_db() as conn:
+        conn.execute("UPDATE usuarios SET session_version = IFNULL(session_version, 0) + 1 WHERE id=?",
+                     (user_id,))
+
+
+def get_usuario(user_id):
+    conn = get_db()
+    u = conn.execute("SELECT * FROM usuarios WHERE id = ?", (user_id,)).fetchone()
+    conn.close()
+    return _r(u)
+
+
+# ── Contrapartes ──────────────────────────────────────────────────
+def crear_contraparte(empresa_id, nombre, tipo_contraparte='cliente', tipo_persona='natural',
+                      origen='nacional', numero_documento=None, tipo_documento='CC',
+                      fecha_expedicion=None, nit=None, datos_extra=None):
+    with get_db() as conn:
+        c = conn.execute(
+            """INSERT INTO contrapartes
+               (empresa_id, nombre, tipo_contraparte, tipo_persona, origen,
+                numero_documento, tipo_documento, fecha_expedicion, nit, datos_extra)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (empresa_id, nombre, tipo_contraparte, tipo_persona, origen,
+             numero_documento, tipo_documento, fecha_expedicion, nit,
+             json.dumps(datos_extra or {}))
+        )
+        return c.lastrowid
+
+
+def get_contrapartes(empresa_id, tipo=None):
+    conn = get_db()
+    if tipo:
+        rows = conn.execute(
+            "SELECT * FROM contrapartes WHERE empresa_id=? AND tipo_contraparte=? ORDER BY nombre",
+            (empresa_id, tipo)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM contrapartes WHERE empresa_id=? ORDER BY nombre", (empresa_id,)
+        ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_contraparte(contraparte_id, empresa_id):
+    conn = get_db()
+    r = conn.execute(
+        "SELECT * FROM contrapartes WHERE id=? AND empresa_id=?", (contraparte_id, empresa_id)
+    ).fetchone()
+    conn.close()
+    return _r(r)
+
+
+def update_contraparte(contraparte_id, empresa_id, **fields):
+    allowed = {'nombre', 'tipo_contraparte', 'tipo_persona', 'origen', 'numero_documento',
+               'tipo_documento', 'fecha_expedicion', 'nit', 'datos_extra'}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return
+    sets = ", ".join(f"{k}=?" for k in updates)
+    with get_db() as conn:
+        conn.execute(
+            f"UPDATE contrapartes SET {sets} WHERE id=? AND empresa_id=?",
+            list(updates.values()) + [contraparte_id, empresa_id]
+        )
+
+
+def delete_contraparte(contraparte_id, empresa_id):
+    """Elimina una contraparte y todos sus registros dependientes.
+    Usa defer_foreign_keys para que el orden de borrado no importe — todas
+    las verificaciones de FK se evalúan al COMMIT, no por sentencia."""
+    with get_db() as conn:
+        # Diferir verificación de FKs hasta el commit
+        conn.execute("PRAGMA defer_foreign_keys = ON")
+
+        # 1) Borrar mensajes de las consultas asociadas
+        consulta_ids = [r["id"] for r in conn.execute(
+            "SELECT id FROM consultas WHERE contraparte_id=? AND empresa_id=?",
+            (contraparte_id, empresa_id)
+        ).fetchall()]
+        for cid in consulta_ids:
+            conn.execute("DELETE FROM mensajes WHERE consulta_id=?", (cid,))
+
+        # 2) Borrar consultas
+        conn.execute(
+            "DELETE FROM consultas WHERE contraparte_id=? AND empresa_id=?",
+            (contraparte_id, empresa_id)
+        )
+
+        # 3) Borrar documentos
+        conn.execute(
+            "DELETE FROM documentos WHERE contraparte_id=? AND empresa_id=?",
+            (contraparte_id, empresa_id)
+        )
+
+        # 4) Finalmente borrar la contraparte
+        conn.execute(
+            "DELETE FROM contrapartes WHERE id=? AND empresa_id=?", (contraparte_id, empresa_id)
+        )
+
+
+# ── Consultas ──────────────────────────────────────────────────────
+def crear_consulta(usuario_id, empresa_id, contraparte_id=None, titulo=None, listas=None):
+    with get_db() as conn:
+        c = conn.execute(
+            """INSERT INTO consultas (usuario_id, empresa_id, contraparte_id, titulo, listas_seleccionadas)
+               VALUES (?, ?, ?, ?, ?)""",
+            (usuario_id, empresa_id, contraparte_id, titulo, json.dumps(listas or []))
+        )
+        return c.lastrowid
+
+
+def get_consultas(empresa_id, limite=60):
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT c.*, cp.nombre AS contraparte_nombre, cp.tipo_contraparte, cp.origen
+           FROM consultas c
+           LEFT JOIN contrapartes cp ON c.contraparte_id = cp.id AND cp.empresa_id = c.empresa_id
+           WHERE c.empresa_id=?
+           ORDER BY c.updated_at DESC LIMIT ?""",
+        (empresa_id, limite)
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_consulta(consulta_id, empresa_id):
+    conn = get_db()
+    r = conn.execute(
+        "SELECT * FROM consultas WHERE id=? AND empresa_id=?", (consulta_id, empresa_id)
+    ).fetchone()
+    conn.close()
+    return _r(r)
+
+
+def _touch_consulta(consulta_id):
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE consultas SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (consulta_id,)
+        )
+
+
+def delete_consulta(consulta_id, empresa_id):
+    with get_db() as conn:
+        conn.execute("DELETE FROM mensajes WHERE consulta_id=?", (consulta_id,))
+        conn.execute(
+            "DELETE FROM consultas WHERE id=? AND empresa_id=?", (consulta_id, empresa_id)
+        )
+
+
+# ── Mensajes ──────────────────────────────────────────────────────
+def agregar_mensaje(consulta_id, rol, contenido, metadata=None):
+    with get_db() as conn:
+        c = conn.execute(
+            "INSERT INTO mensajes (consulta_id, rol, contenido, metadata) VALUES (?, ?, ?, ?)",
+            (consulta_id, rol, contenido, json.dumps(metadata or {}))
+        )
+        msg_id = c.lastrowid
+    _touch_consulta(consulta_id)
+    return msg_id
+
+
+def get_mensajes(consulta_id):
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT * FROM mensajes WHERE consulta_id=? ORDER BY created_at", (consulta_id,)
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+# ── Documentos ────────────────────────────────────────────────────
+def guardar_documento(empresa_id, nombre_archivo, tipo, ruta,
+                      consulta_id=None, contraparte_id=None, datos_extraidos=None):
+    with get_db() as conn:
+        c = conn.execute(
+            """INSERT INTO documentos
+               (empresa_id, nombre_archivo, tipo, ruta, consulta_id, contraparte_id, datos_extraidos)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (empresa_id, nombre_archivo, tipo, ruta,
+             consulta_id, contraparte_id, json.dumps(datos_extraidos or {}))
+        )
+        return c.lastrowid
+
+
+# ── Planes ────────────────────────────────────────────────────────
+def get_planes(solo_activos=True):
+    conn = get_db()
+    if solo_activos:
+        rows = conn.execute("SELECT * FROM planes WHERE activo=1 ORDER BY orden").fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM planes ORDER BY orden").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_plan(plan_id):
+    conn = get_db()
+    r = conn.execute("SELECT * FROM planes WHERE id=?", (plan_id,)).fetchone()
+    conn.close()
+    return _r(r)
+
+
+def crear_plan(nombre, precio, consultas_incluidas, costo_adicional, vigencia_meses,
+               capturas=1, masivas=0, descarga=0, usuarios_ilimitados=0, max_usuarios=2,
+               soporte="estandar", orden=99):
+    with get_db() as conn:
+        c = conn.execute(
+            """INSERT INTO planes (nombre, precio, consultas_incluidas,
+               costo_consulta_adicional, vigencia_meses, capturas,
+               consultas_masivas, descarga_repositorio, usuarios_ilimitados,
+               max_usuarios, soporte, orden) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (nombre, precio, consultas_incluidas, costo_adicional, vigencia_meses,
+             capturas, masivas, descarga, usuarios_ilimitados, max_usuarios, soporte, orden)
+        )
+        return c.lastrowid
+
+
+def update_plan(plan_id, **fields):
+    allowed = {'nombre', 'precio', 'consultas_incluidas', 'costo_consulta_adicional',
+               'vigencia_meses', 'capturas', 'consultas_masivas', 'descarga_repositorio',
+               'usuarios_ilimitados', 'max_usuarios', 'soporte', 'activo', 'orden'}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return
+    sets = ", ".join(f"{k}=?" for k in updates)
+    with get_db() as conn:
+        conn.execute(f"UPDATE planes SET {sets} WHERE id=?",
+                     list(updates.values()) + [plan_id])
+
+
+# ── Suscripciones ─────────────────────────────────────────────────
+def get_suscripcion_activa(empresa_id):
+    conn = get_db()
+    r = conn.execute(
+        """SELECT s.*, p.nombre AS plan_nombre, p.consultas_incluidas, p.precio,
+                  p.costo_consulta_adicional
+           FROM suscripciones s JOIN planes p ON s.plan_id = p.id
+           WHERE s.empresa_id=? AND s.estado='activa'
+             AND (s.fecha_fin IS NULL OR s.fecha_fin >= date('now', 'localtime'))
+           ORDER BY s.created_at DESC LIMIT 1""",
+        (empresa_id,)
+    ).fetchone()
+    conn.close()
+    return _r(r)
+
+
+def get_suscripciones(empresa_id=None):
+    conn = get_db()
+    if empresa_id:
+        rows = conn.execute(
+            """SELECT s.*, p.nombre AS plan_nombre, p.precio AS plan_precio,
+                      e.nombre AS empresa_nombre, e.nit AS empresa_nit
+               FROM suscripciones s
+               JOIN planes p ON s.plan_id = p.id
+               JOIN empresas e ON s.empresa_id = e.id
+               WHERE s.empresa_id=? ORDER BY s.created_at DESC""",
+            (empresa_id,)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """SELECT s.*, p.nombre AS plan_nombre, p.precio AS plan_precio,
+                      e.nombre AS empresa_nombre, e.nit AS empresa_nit
+               FROM suscripciones s
+               JOIN planes p ON s.plan_id = p.id
+               JOIN empresas e ON s.empresa_id = e.id
+               ORDER BY s.created_at DESC"""
+        ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def crear_suscripcion(empresa_id, plan_id, fecha_inicio, fecha_fin,
+                      wompi_referencia=None, notas=""):
+    # Desactivar suscripciones anteriores
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE suscripciones SET estado='reemplazada' WHERE empresa_id=? AND estado='activa'",
+            (empresa_id,)
+        )
+        c = conn.execute(
+            """INSERT INTO suscripciones (empresa_id, plan_id, estado, fecha_inicio, fecha_fin,
+               wompi_referencia, notas) VALUES (?,?,?,?,?,?,?)""",
+            (empresa_id, plan_id, "activa", fecha_inicio, fecha_fin, wompi_referencia, notas)
+        )
+        return c.lastrowid
+
+
+def update_suscripcion(sub_id, **fields):
+    allowed = {'estado', 'consultas_usadas', 'consultas_adicionales', 'wompi_referencia', 'notas'}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return
+    sets = ", ".join(f"{k}=?" for k in updates)
+    with get_db() as conn:
+        conn.execute(f"UPDATE suscripciones SET {sets} WHERE id=?",
+                     list(updates.values()) + [sub_id])
+
+
+def incrementar_consultas(empresa_id, cantidad=1):
+    """Incrementa el contador de consultas usadas de forma atómica.
+    Retorna True solo si el UPDATE descontó cupo (evita race conditions
+    cuando dos requests concurrentes intentan consumir el mismo cupo).
+    Nota: consultas_incluidas vive en `planes`, por eso necesita el subquery."""
+    sub = get_suscripcion_activa(empresa_id)
+    if not sub:
+        return False
+    with get_db() as conn:
+        cursor = conn.execute(
+            """UPDATE suscripciones
+               SET consultas_usadas = consultas_usadas + ?
+               WHERE id = ?
+                 AND consultas_usadas + ?
+                     <= (SELECT consultas_incluidas FROM planes WHERE planes.id = suscripciones.plan_id)
+                        + IFNULL(consultas_adicionales, 0)""",
+            (cantidad, sub["id"], cantidad)
+        )
+        return cursor.rowcount > 0
+
+
+def get_consultas_disponibles(empresa_id):
+    sub = get_suscripcion_activa(empresa_id)
+    if not sub:
+        return {"tiene_plan": False, "usadas": 0, "total": 0, "disponibles": 0}
+    total = sub["consultas_incluidas"] + sub.get("consultas_adicionales", 0)
+    usadas = sub["consultas_usadas"]
+    return {
+        "tiene_plan": True,
+        "plan_nombre": sub.get("plan_nombre", ""),
+        "plan_id": sub.get("plan_id"),
+        "usadas": usadas,
+        "total": total,
+        "disponibles": max(0, total - usadas),
+        "consultas_adicionales": sub.get("consultas_adicionales", 0),
+        "costo_consulta_adicional": sub.get("costo_consulta_adicional", 0),
+        "suscripcion_id": sub["id"],
+        "fecha_fin": sub["fecha_fin"],
+    }
+
+
+def agregar_consultas_adicionales(suscripcion_id, cantidad):
+    """Agrega consultas adicionales (recarga) a una suscripción activa."""
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE suscripciones SET consultas_adicionales = consultas_adicionales + ? WHERE id=? AND estado='activa'",
+            (cantidad, suscripcion_id)
+        )
+
+
+# ── Pagos ─────────────────────────────────────────────────────────
+def crear_pago(empresa_id, monto, tipo="suscripcion", concepto="",
+               wompi_referencia=None, suscripcion_id=None, plan_id=None, cantidad=None):
+    with get_db() as conn:
+        c = conn.execute(
+            """INSERT INTO pagos (empresa_id, suscripcion_id, tipo, monto, estado,
+               wompi_referencia, concepto, plan_id, cantidad) VALUES (?,?,?,?,?,?,?,?,?)""",
+            (empresa_id, suscripcion_id, tipo, monto, "pendiente", wompi_referencia, concepto,
+             plan_id, cantidad)
+        )
+        return c.lastrowid
+
+
+def set_pago_link(wompi_referencia, wompi_link_id):
+    with get_db() as conn:
+        conn.execute("UPDATE pagos SET wompi_link_id=? WHERE wompi_referencia=?",
+                     (wompi_link_id, wompi_referencia))
+
+
+_ESTADOS_WOMPI = {"APPROVED": "aprobado", "DECLINED": "rechazado",
+                  "VOIDED": "anulado", "ERROR": "error", "PENDING": "pendiente"}
+
+
+def registrar_transaccion_wompi(pago_id, wompi_transaction_id, wompi_status, datos_wompi=None):
+    """Guarda el estado de una transacción de Wompi ya validada contra el pago.
+
+    Si viene APPROVED y el pago aún no estaba aprobado, lo aprueba y acredita lo
+    comprado en la MISMA transacción SQLite, así un pago acredita una sola vez
+    aunque lleguen a la vez el webhook y la verificación del navegador.
+    Devuelve (estado, acreditado).
+    """
+    from dateutil.relativedelta import relativedelta
+
+    estado = _ESTADOS_WOMPI.get(wompi_status, "pendiente")
+    conn = get_db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        pago = conn.execute("SELECT * FROM pagos WHERE id=?", (pago_id,)).fetchone()
+        if pago is None:
+            conn.rollback()
+            return None, False
+        if pago["estado"] == "aprobado":
+            conn.rollback()
+            return "aprobado", False  # ya procesado antes: no acreditar de nuevo
+        conn.execute(
+            """UPDATE pagos SET wompi_transaction_id=?, wompi_status=?, estado=?,
+               datos_wompi=?, updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+            (wompi_transaction_id, wompi_status, estado, json.dumps(datos_wompi or {}), pago_id)
+        )
+        acreditado = False
+        if estado == "aprobado":
+            activa = conn.execute(
+                """SELECT s.*, p.consultas_incluidas FROM suscripciones s
+                   JOIN planes p ON s.plan_id = p.id
+                   WHERE s.empresa_id=? AND s.estado='activa'
+                     AND (s.fecha_fin IS NULL OR s.fecha_fin >= date('now', 'localtime'))
+                   ORDER BY s.created_at DESC LIMIT 1""",
+                (pago["empresa_id"],)
+            ).fetchone()
+            if pago["tipo"] == "recarga":
+                # A la suscripción activa de la empresa (la del pago pudo ser reemplazada)
+                if activa and pago["cantidad"]:
+                    conn.execute(
+                        "UPDATE suscripciones SET consultas_adicionales = consultas_adicionales + ? WHERE id=?",
+                        (pago["cantidad"], activa["id"])
+                    )
+                    acreditado = True
+            else:
+                plan = conn.execute("SELECT * FROM planes WHERE id=?", (pago["plan_id"],)).fetchone()
+                if plan:
+                    # Lo que quedaba sin usar del plan anterior se pasa al nuevo
+                    saldo = 0
+                    if activa:
+                        saldo = max(0, activa["consultas_incluidas"]
+                                    + (activa["consultas_adicionales"] or 0)
+                                    - (activa["consultas_usadas"] or 0))
+                        conn.execute("UPDATE suscripciones SET estado='reemplazada' WHERE id=?",
+                                     (activa["id"],))
+                    hoy = datetime.now()
+                    fin = hoy + relativedelta(months=plan["vigencia_meses"])
+                    c = conn.execute(
+                        """INSERT INTO suscripciones (empresa_id, plan_id, estado, fecha_inicio,
+                           fecha_fin, consultas_adicionales, wompi_referencia, notas)
+                           VALUES (?,?,?,?,?,?,?,?)""",
+                        (pago["empresa_id"], plan["id"], "activa", hoy.strftime("%Y-%m-%d"),
+                         fin.strftime("%Y-%m-%d"), saldo, pago["wompi_referencia"],
+                         f"Pago Wompi #{wompi_transaction_id}"
+                         + (f" (+{saldo} consultas del plan anterior)" if saldo else ""))
+                    )
+                    conn.execute("UPDATE pagos SET suscripcion_id=? WHERE id=?", (c.lastrowid, pago_id))
+                    acreditado = True
+        conn.commit()
+        return estado, acreditado
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_pago_by_referencia(referencia):
+    conn = get_db()
+    r = conn.execute("SELECT * FROM pagos WHERE wompi_referencia=?", (referencia,)).fetchone()
+    conn.close()
+    return _r(r)
+
+
+def get_pago_para_transaccion(referencia, payment_link_id):
+    """Pago al que corresponde una transacción: por nuestra referencia (widget)
+    o por el link de pago que creamos (los links generan su propia referencia)."""
+    conn = get_db()
+    r = conn.execute(
+        """SELECT * FROM pagos WHERE wompi_referencia=?
+           OR (wompi_link_id IS NOT NULL AND wompi_link_id != '' AND wompi_link_id=?)""",
+        (referencia or "", payment_link_id or "")
+    ).fetchone()
+    conn.close()
+    return _r(r)
+
+
+def get_pagos(empresa_id=None, limit=50):
+    conn = get_db()
+    if empresa_id:
+        rows = conn.execute(
+            """SELECT p.*, e.nombre AS empresa_nombre
+               FROM pagos p JOIN empresas e ON p.empresa_id = e.id
+               WHERE p.empresa_id=? ORDER BY p.created_at DESC LIMIT ?""",
+            (empresa_id, limit)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """SELECT p.*, e.nombre AS empresa_nombre
+               FROM pagos p JOIN empresas e ON p.empresa_id = e.id
+               ORDER BY p.created_at DESC LIMIT ?""",
+            (limit,)
+        ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+# ── Admin helpers ─────────────────────────────────────────────────
+def get_all_empresas_con_suscripcion():
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT e.*, s.id AS sub_id, s.estado AS sub_estado,
+                  p.nombre AS plan_nombre, s.consultas_usadas,
+                  p.consultas_incluidas, s.consultas_adicionales,
+                  s.fecha_inicio, s.fecha_fin
+           FROM empresas e
+           LEFT JOIN suscripciones s ON e.id = s.empresa_id AND s.estado = 'activa'
+           LEFT JOIN planes p ON s.plan_id = p.id
+           ORDER BY e.nombre"""
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_usuarios_empresa(empresa_id):
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, nombre, email, role, activo, created_at FROM usuarios WHERE empresa_id=? ORDER BY nombre",
+        (empresa_id,)
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_all_usuarios():
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT u.id, u.nombre, u.email, u.role, u.activo, u.created_at,
+                  e.nombre AS empresa_nombre, e.nit AS empresa_nit, e.id AS empresa_id
+           FROM usuarios u JOIN empresas e ON u.empresa_id = e.id
+           ORDER BY e.nombre, u.nombre"""
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]

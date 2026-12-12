@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="es" class="reporte-html">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reporte Due Diligence — {{ nombre }} — CumplimientoPRO</title>
+<link rel="stylesheet" href="/static/style.css?v=20261009a">
+<link rel="stylesheet" href="/static/reporte.css?v=20261009a">
+{%- set _rid = (reporte_id|default('')|string)|replace('"', '')|replace('\\', '') %}
+<style>
+  @page {
+    @bottom-left { content: "CumplimientoPRO{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: #6b7280; }
+  }
+</style>
+</head>
+<body class="reporte-body">
+{#- ══════════════════════════════════════════════════════════════════
+    Estados (contrato): limpio | coincidencia | coincidencia_nombre |
+    no_consultada | omitida.  Fallback a los campos viejos si no viene
+    `estado`.  VERDE solo para "limpio".
+    ══════════════════════════════════════════════════════════════════ #}
+{%- macro estado_de(r) -%}
+  {%- if r.estado -%}{{ r.estado }}
+  {%- elif r.error -%}no_consultada
+  {%- elif r.omitida -%}omitida
+  {%- elif (r.encontrados or 0) > 0 -%}{% if r.busca_por_nombre %}coincidencia_nombre{% else %}coincidencia{% endif %}
+  {%- else -%}limpio
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro etiqueta(e, r) -%}
+  {%- if r.estado_texto -%}{{ r.estado_texto }}
+  {%- elif e == 'coincidencia' -%}{% if (r.encontrados or 0) > 0 %}{{ r.encontrados }} coincidencia(s){% else %}Coincidencia{% endif %}
+  {%- elif e == 'coincidencia_nombre' -%}Posible homónimo — revisar
+  {%- elif e == 'no_consultada' -%}No se pudo consultar
+  {%- elif e == 'omitida' -%}Omitida — no consultada
+  {%- else -%}Sin coincidencias
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro badge(r) -%}
+  {%- set e = estado_de(r)|trim -%}
+  <span class="rpt-badge rpt-badge-{{ e }}">{{ etiqueta(e, r)|trim }}</span>
+{%- endmacro -%}
+
+{%- macro valor(v) -%}
+  {%- if v is string and (v.startswith('http://') or v.startswith('https://')) -%}
+    <a href="{{ v }}" target="_blank" rel="noopener" class="rpt-link">{{ v }}</a>
+  {%- else -%}{{ v }}{%- endif -%}
+{%- endmacro -%}
+
+{%- macro evidencia(r) -%}
+  {%- set ns = namespace(ev=(r.detalle or '')) -%}
+  {%- if not ns.ev and r.registros_detalle -%}
+    {%- for reg in r.registros_detalle -%}
+      {%- if not ns.ev and reg.analisis -%}{%- set ns.ev = reg.analisis -%}{%- endif -%}
+    {%- endfor -%}
+  {%- endif -%}
+  {%- if ns.ev -%}
+  <div class="rpt-evidencia"><span class="rpt-evidencia-label">Respuesta de la fuente / análisis:</span> {{ ns.ev }}</div>
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro hallazgos_detalle(r) -%}
+  {%- for reg in r.registros_detalle -%}
+  <div class="rpt-finding-card">
+    {%- if reg.analisis %}<div class="rpt-finding-analysis">{{ reg.analisis }}</div>{% endif -%}
+    {%- if reg.campos %}
+    <div class="rpt-table-scroll">
+      <table class="rpt-detail-table">
+        {%- for key, val in reg.campos.items() %}
+        <tr><th>{{ key|replace('_', ' ')|capitalize }}</th><td>{{ valor(val) }}</td></tr>
+        {%- endfor %}
+      </table>
+    </div>
+    {%- endif %}
+  </div>
+  {%- endfor -%}
+{%- endmacro -%}
+
+{%- macro texto_no_consultada(r) -%}
+  <p class="rpt-nc-text"><strong>No se pudo consultar.</strong>
+    {{ r.error_msg or 'La fuente no respondió o su respuesta no pudo interpretarse.' }}
+    El resultado de esta fuente es desconocido: <strong>no equivale a «sin antecedentes»</strong>.</p>
+{%- endmacro -%}
+
+{%- macro bloque_fuente(r, mostrar_captura) -%}
+  {%- set e = estado_de(r)|trim -%}
+  <div class="rpt-subsection rpt-fuente rpt-est-{{ e }}">
+    <h3 class="rpt-subsection-title">
+      <span>{{ r.lista_nombre }}</span>
+      {{ badge(r) }}
+    </h3>
+    {% if r.sujeto %}<div class="rpt-sujeto">Sujeto consultado: <strong>{{ r.sujeto }}</strong></div>{% endif %}
+    {% if r.portal %}<div class="rpt-list-portal">Fuente: {{ r.portal }}</div>{% endif %}
+    {% if e == 'coincidencia_nombre' %}
+    <div class="rpt-disclaimer rpt-disclaimer-info">
+      <strong>Posible homónimo:</strong> esta fuente se consulta por nombres y apellidos; el resultado puede corresponder
+      a otra persona con el mismo nombre. Verifique la identidad (documento, fecha de nacimiento) antes de considerarlo un hallazgo confirmado.
+    </div>
+    {% endif %}
+    {% if e == 'no_consultada' %}
+      {{ texto_no_consultada(r) }}
+      {{ evidencia(r) }}
+    {% elif e == 'omitida' %}
+      <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos por la fuente o no se solicitó' }}.</p>
+    {% elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}
+      {{ hallazgos_detalle(r) }}
+    {% else %}
+      {% if e == 'limpio' %}<p class="rpt-status-clean">No registra en la fuente</p>{% endif %}
+      {{ evidencia(r) }}
+    {% endif %}
+    {% if mostrar_captura and r.screenshot_url %}
+    <figure class="rpt-screenshot-wrap">
+      <img src="{{ r.screenshot_url }}" alt="Captura del portal: {{ r.lista_nombre }}" class="rpt-screenshot" onclick="this.classList.toggle('rpt-screenshot-expanded')" />
+      <figcaption class="rpt-screenshot-label">Captura del portal oficial{% if r.sujeto %} · {{ r.sujeto }}{% endif %}</figcaption>
+    </figure>
+    {% endif %}
+  </div>
+{%- endmacro -%}
+
+{%- macro tarjeta_sujeto(titulo, meta, s, nombre_sujeto, icono) -%}
+    {%- set _nr = (s.nivel_riesgo|default('bajo')|string|lower)|replace(' ', '_') %}
+    <div class="rpt-rep-card rpt-rep-{{ _nr }}">
+      <h3 class="rpt-rep-title">
+        <span class="rpt-rep-avatar" aria-hidden="true">{% if icono %}{{ icono }}{% else %}{{ nombre_sujeto[0] if nombre_sujeto else '?' }}{% endif %}</span>
+        <span>{{ titulo }}</span>
+        <span class="rpt-badge rpt-badge-{{ _nr }}" style="margin-left:auto">{% if _nr == 'incompleto' %}Incompleto{% else %}Riesgo {{ _nr|replace('_', ' ')|upper }}{% endif %}</span>
+      </h3>
+      <div class="rpt-rep-meta">{{ meta }}</div>
+
+      {% for r in s.resultados|default([]) %}
+      {%- set e = estado_de(r)|trim %}
+      <div class="rpt-subsection rpt-rep-row rpt-est-{{ e }}">
+        <div class="rpt-rep-row-head">
+          <strong>{{ r.lista_nombre }}</strong>
+          <span class="rpt-rep-sujeto">· {{ r.sujeto or nombre_sujeto }}</span>
+          {{ badge(r) }}
+        </div>
+        {% if e == 'no_consultada' %}
+          {{ texto_no_consultada(r) }}
+          {% if r.detalle %}{{ evidencia(r) }}{% endif %}
+        {% elif e == 'omitida' %}
+          <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos (documento o fecha de expedición)' }}.</p>
+        {% else %}
+          {% if e == 'coincidencia_nombre' %}<p class="rpt-homonimo-text">B&uacute;squeda por nombre: puede ser un hom&oacute;nimo. Verifique la identidad antes de tomarlo como hallazgo.</p>{% endif %}
+          {% if e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}{{ hallazgos_detalle(r) }}{% else %}{{ evidencia(r) }}{% endif %}
+        {% endif %}
+        {% if r.screenshot_url %}
+        <figure class="rpt-screenshot-wrap">
+          <img src="{{ r.screenshot_url }}" alt="Captura {{ r.lista_nombre }} — {{ r.sujeto or nombre_sujeto }}" class="rpt-screenshot" onclick="this.classList.toggle('rpt-screenshot-expanded')" />
+          <figcaption class="rpt-screenshot-label">Captura del portal oficial · {{ r.sujeto or nombre_sujeto }}</figcaption>
+        </figure>
+        {% endif %}
+      </div>
+      {% endfor %}
+
+      {% if s.hallazgos %}
+      <div class="rpt-rep-hallazgos">
+        {% for h in s.hallazgos %}
+        <div class="rpt-rep-hallazgo rpt-rep-hallazgo-{{ h.nivel }}">&bull; {{ h.descripcion }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+{%- endmacro -%}
+
+{#- ── Fuentes no consultadas / omitidas (contrato + fallback a fuentes_error) ── #}
+{%- set _nc = [] -%}
+{%- set _om = [] -%}
+{%- for grupo in [resultados_internacional|default([]), resultados_offshore|default([]), resultados_colombia|default([]), resultados_pep|default([]), resultados_eeuu|default([])] -%}
+  {%- for r in grupo -%}
+    {%- set _e = estado_de(r)|trim -%}
+    {%- if _e == 'no_consultada' -%}{%- if _nc.append(r) -%}{%- endif -%}
+    {%- elif _e == 'omitida' -%}{%- if _om.append(r) -%}{%- endif -%}{%- endif -%}
+  {%- endfor -%}
+{%- endfor -%}
+{%- if not _nc -%}
+  {%- for r in fuentes_error|default([]) -%}{%- if _nc.append(r) -%}{%- endif -%}{%- endfor -%}
+{%- endif -%}
+{%- set _nc_nombres = fuentes_no_consultadas|default([]) -%}
+{%- set _incompleto = reporte_incompleto|default(false) or (_nc|length > 0) or (_om|length > 0) or ((nivel_riesgo|default('')|string|lower) == 'incompleto') -%}
+{%- set _n_nc = _nc|length -%}
+{%- set _n_om = _om|length -%}
+{%- set _ocultar_capturas_cat = es_juridica and (representantes_reporte or empresa_reporte|default(none)) -%}
+{%- set _f_consulta = fecha_consulta|default(fecha_reporte) -%}
+{%- set _f_impresion = fecha_impresion|default('') -%}
+
+<a class="rpt-skip no-print" href="#rpt-contenido">Saltar al contenido</a>
+<div class="reporte-container" id="reporte">
+
+  <!-- ── Header ───────────────────────────────────────────────────── -->
+  <header class="rpt-header">
+    <div class="rpt-header-left">
+      <div class="rpt-logo">
+        <div>
+          <div class="rpt-logo-name">CumplimientoPRO</div>
+          <div class="rpt-logo-sub">Reporte de debida diligencia</div>
+        </div>
+      </div>
+    </div>
+    <div class="rpt-header-right">
+      <div class="rpt-header-field"><span>Consultado:</span> {{ nombre }}</div>
+      <div class="rpt-header-field"><span>Documento:</span> {{ tipo_documento }} {{ numero_documento or 'N/D' }}</div>
+      <div class="rpt-header-field"><span>Fecha de consulta:</span> {{ _f_consulta }}</div>
+      {% if _f_impresion %}<div class="rpt-header-field"><span>Impreso el:</span> {{ _f_impresion }}</div>{% endif %}
+      {% if _rid %}<div class="rpt-header-field"><span>ID del reporte:</span> {{ _rid }}</div>{% endif %}
+    </div>
+  </header>
+
+  <main id="rpt-contenido">
+  {% if _incompleto %}
+  <!-- ── Aviso de reporte incompleto ──────────────────────────────── -->
+  <section class="rpt-incompleto-banner" role="alert">
+    <div class="rpt-incompleto-titulo">REPORTE INCOMPLETO</div>
+    {% if _n_nc > 0 %}
+    <div>
+      <strong>{{ _n_nc }} fuente(s) no pudieron consultarse</strong> (captcha no resuelto, tiempo de espera agotado, portal caído o respuesta no reconocida).
+      Su resultado es <strong>desconocido</strong> y no debe interpretarse como «sin antecedentes». Se recomienda repetir la consulta.
+    </div>
+    <div class="rpt-incompleto-lista">
+      {% for f in _nc %}{{ f.lista_nombre }}{% if f.sujeto %} ({{ f.sujeto }}){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+    </div>
+    {% endif %}
+    {% if _n_om > 0 %}
+    <div{% if _n_nc > 0 %} style="margin-top:8px"{% endif %}>
+      <strong>{{ _n_om }} fuente(s) se omitieron</strong> (no aplicaban o faltaban datos requeridos, como documento o fecha de expedición):
+      <span class="rpt-incompleto-omitidas">{% for f in _om %}{{ f.lista_nombre }}{% if f.sujeto %} ({{ f.sujeto }}){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+    </div>
+    {% endif %}
+    {% if _n_nc == 0 and _n_om == 0 %}
+    <div>
+      La consulta no terminó completamente{% if _nc_nombres %}; no se consultaron: <strong>{{ _nc_nombres|join(' · ') }}</strong>{% endif %}.
+      Los resultados pueden estar incompletos. Se recomienda repetir la consulta.
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <!-- ── Datos del consultado ──────────────────────────────────────── -->
+  <section class="rpt-section">
+    <h1 class="rpt-person-name">{{ nombre }}</h1>
+    <div class="rpt-table-scroll">
+    <table class="rpt-info-table">
+      <tr>
+        <th scope="col">Documento</th><th scope="col">Fecha expedici&oacute;n</th><th scope="col">NIT</th><th scope="col">Origen</th><th scope="col">Tipo persona</th><th scope="col">Fecha de consulta</th>
+      </tr>
+      <tr>
+        <td>{{ tipo_documento }} {{ numero_documento or 'N/D' }}</td>
+        <td>{{ fecha_expedicion or 'N/D' }}</td>
+        <td>{{ nit or 'N/D' }}</td>
+        <td>{{ origen }}</td>
+        <td>{{ tipo_persona }}</td>
+        <td>{{ _f_consulta }}</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <!-- ── Resumen de hallazgos ──────────────────────────────────────── -->
+  <section class="rpt-section">
+    <h2 class="rpt-section-title">Resumen de Hallazgos</h2>
+    <div class="rpt-table-scroll">
+    <table class="rpt-hallazgos-table">
+      <tr>
+        <th scope="col" style="width:120px">Nivel</th>
+        <th scope="col">Descripci&oacute;n</th>
+      </tr>
+      {% for h in hallazgos %}
+      <tr>
+        <td><span class="rpt-badge rpt-badge-{{ h.nivel }}">{{ h.nivel_label }}</span></td>
+        <td>{{ h.descripcion }}</td>
+      </tr>
+      {% endfor %}
+      {% if not hallazgos %}
+      <tr>
+        {% if _incompleto %}
+        <td><span class="rpt-badge rpt-badge-no_consultada">Incompleto</span></td>
+        <td>Sin coincidencias en las fuentes que s&iacute; se consultaron, pero {% if (_n_nc + _n_om) > 0 %}{{ _n_nc + _n_om }} fuente(s){% else %}algunas fuentes{% endif %} no se consultaron (ver &laquo;Fuentes no consultadas&raquo;).</td>
+        {% else %}
+        <td><span class="rpt-badge rpt-badge-limpio">Limpio</span></td>
+        <td>No se encontraron coincidencias en ninguna de las listas consultadas.</td>
+        {% endif %}
+      </tr>
+      {% endif %}
+    </table>
+    </div>
+  </section>
+
+  <!-- ── Nivel de riesgo global ────────────────────────────────────── -->
+  {%- set _nivel = (nivel_riesgo|default('bajo')|string|lower)|replace(' ', '_') %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title">Nivel de Riesgo</h2>
+    <div class="rpt-risk-bar{% if _nivel == 'incompleto' %} rpt-risk-bar-incompleto{% endif %}">
+      <div class="rpt-risk-level rpt-risk-{{ _nivel }}">
+        <span class="rpt-risk-label">{{ nivel_riesgo_label|default(nivel_riesgo) }}</span>
+      </div>
+    </div>
+    {% if _nivel == 'incompleto' %}
+    <p class="rpt-risk-nota">No es posible calificar el riesgo: hay fuentes que no pudieron consultarse. Repita la consulta para obtener una calificaci&oacute;n.</p>
+    {% elif _incompleto %}
+    <p class="rpt-risk-nota">Calificaci&oacute;n calculada solo con las fuentes que s&iacute; se consultaron; {% if (_n_nc + _n_om) > 0 %}{{ _n_nc + _n_om }} fuente(s) quedaron{% else %}algunas fuentes quedaron{% endif %} sin consultar.</p>
+    {% endif %}
+    {% if resumen_ejecutivo %}
+    <div class="rpt-executive-summary">{{ resumen_ejecutivo|trim }}</div>
+    {% endif %}
+  </section>
+
+  <!-- ── Reporte Jurídica: empresa y representantes ─────────────────── -->
+  {%- set _empresa = empresa_reporte|default(none) %}
+  {% if es_juridica and (_empresa or representantes_reporte) %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title" style="border-bottom-color:#7c3aed">An&aacute;lisis por sujeto consultado</h2>
+    <div class="rpt-disclaimer">
+      Se consultaron de forma individual la empresa y/o sus representantes legales en las listas seleccionadas.
+      Cada fila indica el sujeto consultado.
+    </div>
+
+    {% if _empresa %}
+    {{ tarjeta_sujeto('Empresa consultada: ' ~ (_empresa.nombre or nombre) ~ ' — NIT ' ~ (_empresa.nit or nit or 'N/D'), 'Persona jurídica', _empresa, _empresa.nombre or nombre, '🏢') }}
+    {% endif %}
+
+    {% for rep in representantes_reporte|default([]) %}
+    {#- "CC No 12.345.678" -> "12345678" (documentos numéricos) #}
+    {%- set _tdoc = rep.tipo_documento|default('CC') or 'CC' %}
+    {%- set _ced = (rep.cedula or '')|string %}
+    {%- if _ced and not _ced.isdigit() and _tdoc in ['CC', 'TI', 'NIT'] %}{% set _ced = _ced|select('in', '0123456789')|join %}{% endif %}
+    {{ tarjeta_sujeto(rep.nombre, (rep.cargo or 'Representante legal') ~ ' · ' ~ _tdoc ~ ' ' ~ (_ced or 'N/D'), rep, rep.nombre, '') }}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <!-- ── An&aacute;lisis Financiero ────────────────────────────────────────── -->
+  {% if analisis_financiero and not analisis_financiero.error %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title" style="border-left-color:#15803d">An&aacute;lisis Financiero y Riesgo Crediticio</h2>
+    <div class="rpt-disclaimer">
+      An&aacute;lisis basado en los estados financieros proporcionados{% if analisis_financiero.empresa %} de <strong>{{ analisis_financiero.empresa }}</strong>{% endif %}.
+      {% if analisis_financiero.dictamen_auditor and analisis_financiero.dictamen_auditor != 'no_disponible' %}
+      Dictamen del auditor: <strong>{{ analisis_financiero.dictamen_auditor | replace('_',' ') | title }}</strong>.
+      {% endif %}
+      {% if analisis_financiero.nota_cifras %}
+      <div style="margin-top:6px;padding:6px 10px;background:rgba(234,179,8,.08);border-radius:4px;font-size:11px;color:#92400e">
+        <strong>&#9888; Nota sobre cifras:</strong> {{ analisis_financiero.nota_cifras }}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Score y Recomendaci&oacute;n -->
+    <div style="display:flex;gap:16px;margin-bottom:16px;flex-wrap:wrap">
+      <!-- Score crediticio -->
+      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid #e5e7eb;text-align:center;background:{% if (analisis_financiero.score_crediticio | f) >= 70 %}rgba(34,197,94,.05){% elif (analisis_financiero.score_crediticio | f) >= 40 %}rgba(234,179,8,.05){% else %}rgba(220,38,38,.05){% endif %}">
+        <div style="font-size:11px;color:#6b7280;text-transform:uppercase;margin-bottom:4px">Score Crediticio</div>
+        <div style="font-size:36px;font-weight:800;color:{% if (analisis_financiero.score_crediticio | f) >= 70 %}#15803d{% elif (analisis_financiero.score_crediticio | f) >= 40 %}#a16207{% else %}#dc2626{% endif %}">
+          {{ analisis_financiero.score_crediticio }}<span style="font-size:16px;color:#9ca3af">/100</span>
+        </div>
+        <div style="font-size:12px;margin-top:4px;font-weight:600;color:{% if analisis_financiero.nivel_riesgo_crediticio == 'bajo' %}#15803d{% elif analisis_financiero.nivel_riesgo_crediticio == 'medio' %}#a16207{% elif analisis_financiero.nivel_riesgo_crediticio == 'alto' %}#dc2626{% else %}#7f1d1d{% endif %}">
+          Riesgo {{ analisis_financiero.nivel_riesgo_crediticio | replace('_',' ') | upper }}
+        </div>
+      </div>
+
+      <!-- Monto sugerido -->
+      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid #e5e7eb;text-align:center;background:rgba(32,59,92,.03)">
+        <div style="font-size:11px;color:#6b7280;text-transform:uppercase;margin-bottom:4px">Monto M&aacute;ximo de Cr&eacute;dito Sugerido</div>
+        {% if analisis_financiero.recomendacion == 'no_otorgar_credito' %}
+        <div style="font-size:24px;font-weight:800;color:#dc2626">NO OTORGAR</div>
+        {% else %}
+        <div style="font-size:24px;font-weight:800;color:#203b5c">
+          ${{ analisis_financiero.monto_maximo_credito_sugerido | money }}
+        </div>
+        {% endif %}
+        <div style="font-size:12px;margin-top:4px;font-weight:600;color:{% if analisis_financiero.recomendacion == 'otorgar_credito' %}#15803d{% elif analisis_financiero.recomendacion == 'otorgar_con_condiciones' %}#a16207{% else %}#dc2626{% endif %}">
+          {{ analisis_financiero.recomendacion | replace('_',' ') | title }}
+        </div>
+      </div>
+
+      <!-- Nivel de riesgo -->
+      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid #e5e7eb;text-align:center;background:rgba(32,59,92,.03)">
+        <div style="font-size:11px;color:#6b7280;text-transform:uppercase;margin-bottom:4px">Endeudamiento</div>
+        {% if analisis_financiero.indicadores %}
+        <div style="font-size:28px;font-weight:800;color:{% if (analisis_financiero.indicadores.nivel_endeudamiento | f) > 70 %}#dc2626{% elif (analisis_financiero.indicadores.nivel_endeudamiento | f) > 50 %}#a16207{% else %}#15803d{% endif %}">
+          {{ "%.1f" | format(analisis_financiero.indicadores.nivel_endeudamiento | f) }}%
+        </div>
+        <div style="font-size:12px;margin-top:4px;color:#6b7280">Raz&oacute;n corriente: {{ "%.2f" | format(analisis_financiero.indicadores.razon_corriente | f) }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Justificaci&oacute;n del monto -->
+    {% if analisis_financiero.justificacion_monto %}
+    <div style="padding:12px 16px;background:rgba(32,59,92,.03);border-radius:8px;margin-bottom:16px;border-left:3px solid #203b5c">
+      <div style="font-size:11px;color:#6b7280;text-transform:uppercase;margin-bottom:4px;font-weight:600">Justificaci&oacute;n del monto</div>
+      <div style="font-size:13px;color:#374151;line-height:1.6">{{ analisis_financiero.justificacion_monto }}</div>
+    </div>
+    {% endif %}
+
+    {% if analisis_financiero.recomendacion_detalle %}
+    <div style="padding:12px 16px;background:{% if analisis_financiero.recomendacion == 'no_otorgar_credito' %}rgba(220,38,38,.04){% elif analisis_financiero.recomendacion == 'otorgar_con_condiciones' %}rgba(234,179,8,.04){% else %}rgba(34,197,94,.04){% endif %};border-radius:8px;margin-bottom:16px;border-left:3px solid {% if analisis_financiero.recomendacion == 'no_otorgar_credito' %}#dc2626{% elif analisis_financiero.recomendacion == 'otorgar_con_condiciones' %}#a16207{% else %}#15803d{% endif %}">
+      <div style="font-size:11px;color:#6b7280;text-transform:uppercase;margin-bottom:4px;font-weight:600">Recomendaci&oacute;n</div>
+      <div style="font-size:13px;color:#374151;line-height:1.6">{{ analisis_financiero.recomendacion_detalle }}</div>
+    </div>
+    {% endif %}
+
+    <!-- Indicadores financieros -->
+    {% if analisis_financiero.indicadores %}
+    <div style="margin-bottom:16px">
+      <h3 style="font-size:14px;color:#203b5c;margin:12px 0 8px;font-weight:700">Indicadores Financieros</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));gap:8px">
+        {% set ind = analisis_financiero.indicadores %}
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">Raz&oacute;n Corriente</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.razon_corriente | f) >= 1.5 %}#15803d{% elif (ind.razon_corriente | f) >= 1.0 %}#a16207{% else %}#dc2626{% endif %}">{{ "%.2f" | format(ind.razon_corriente | f) }}</div>
+        </div>
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">Prueba &Aacute;cida</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.prueba_acida | f) >= 1.0 %}#15803d{% elif (ind.prueba_acida | f) >= 0.7 %}#a16207{% else %}#dc2626{% endif %}">{{ "%.2f" | format(ind.prueba_acida | f) }}</div>
+        </div>
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">Endeudamiento</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.nivel_endeudamiento | f) <= 50 %}#15803d{% elif (ind.nivel_endeudamiento | f) <= 70 %}#a16207{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.nivel_endeudamiento | f) }}%</div>
+        </div>
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">Margen Bruto</div>
+          <div style="font-size:16px;font-weight:700;color:#203b5c">{{ "%.1f" | format(ind.margen_bruto | f) }}%</div>
+        </div>
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">Margen Operacional</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.margen_operacional | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.margen_operacional | f) }}%</div>
+        </div>
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">Margen Neto</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.margen_neto | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.margen_neto | f) }}%</div>
+        </div>
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">ROE</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.roe | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.roe | f) }}%</div>
+        </div>
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">ROA</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.roa | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.roa | f) }}%</div>
+        </div>
+        {% if ind.capital_trabajo_neto %}
+        <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
+          <div style="font-size:10px;color:#6b7280;text-transform:uppercase">Capital de Trabajo</div>
+          <div style="font-size:16px;font-weight:700;color:{% if (ind.capital_trabajo_neto | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">${{ ind.capital_trabajo_neto | money }}</div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Datos de periodos -->
+    {% if analisis_financiero.periodos and analisis_financiero.periodos | length > 0 %}
+    <div style="margin-bottom:16px">
+      <h3 style="font-size:14px;color:#203b5c;margin:12px 0 8px;font-weight:700">Resumen por Periodo</h3>
+      <div class="rpt-table-scroll">
+        <table class="rpt-results-table" style="font-size:12px">
+          <tr>
+            <th>Rubro</th>
+            {% for p in analisis_financiero.periodos %}
+            <th style="text-align:right">{{ p.periodo }}</th>
+            {% endfor %}
+          </tr>
+          <tr><td><strong>Activos Totales</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.activos_totales | money }}</td>{% endfor %}</tr>
+          <tr><td>&nbsp;&nbsp;Corrientes</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.activos_corrientes | money }}</td>{% endfor %}</tr>
+          <tr><td><strong>Pasivos Totales</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.pasivos_totales | money }}</td>{% endfor %}</tr>
+          <tr><td>&nbsp;&nbsp;Corrientes</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.pasivos_corrientes | money }}</td>{% endfor %}</tr>
+          <tr><td><strong>Patrimonio</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.patrimonio | money }}</td>{% endfor %}</tr>
+          <tr style="border-top:2px solid #e5e7eb"><td><strong>Ingresos</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.ingresos | money }}</td>{% endfor %}</tr>
+          <tr><td>Utilidad Bruta</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.utilidad_bruta | money }}</td>{% endfor %}</tr>
+          <tr><td>Utilidad Operacional</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right;color:{% if p.utilidad_operacional and p.utilidad_operacional < 0 %}#dc2626{% else %}#374151{% endif %}">${{ p.utilidad_operacional | money }}</td>{% endfor %}</tr>
+          <tr style="font-weight:700"><td>Utilidad Neta</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right;color:{% if p.utilidad_neta and p.utilidad_neta < 0 %}#dc2626{% else %}#15803d{% endif %}">${{ p.utilidad_neta | money }}</td>{% endfor %}</tr>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Variaciones sospechosas -->
+    {% if analisis_financiero.variaciones_sospechosas %}
+    <div style="margin-bottom:16px">
+      <h3 style="font-size:14px;color:#203b5c;margin:12px 0 8px;font-weight:700">
+        <span style="color:#dc2626">&#9888;</span> Variaciones Sospechosas Detectadas
+      </h3>
+      {% for v in analisis_financiero.variaciones_sospechosas %}
+      <div style="padding:10px 14px;margin-bottom:6px;border-radius:6px;border:1px solid {% if v.severidad == 'alta' %}#fecaca{% elif v.severidad == 'media' %}#fef08a{% else %}#e5e7eb{% endif %};border-left:3px solid {% if v.severidad == 'alta' %}#dc2626{% elif v.severidad == 'media' %}#a16207{% else %}#9ca3af{% endif %};background:{% if v.severidad == 'alta' %}rgba(220,38,38,.03){% elif v.severidad == 'media' %}rgba(234,179,8,.03){% else %}#fafafa{% endif %}">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
+          <strong style="font-size:12px;color:#203b5c">{{ v.indicador }}</strong>
+          <span style="font-size:10px;padding:2px 8px;border-radius:4px;font-weight:600;{% if v.severidad == 'alta' %}background:#fecaca;color:#991b1b{% elif v.severidad == 'media' %}background:#fef08a;color:#854d0e{% else %}background:#f3f4f6;color:#6b7280{% endif %}">{{ v.severidad | upper }}</span>
+        </div>
+        <div style="font-size:12px;color:#6b7280;line-height:1.4">{{ v.descripcion }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Fortalezas y debilidades -->
+    <div class="rpt-grid-2">
+      {% if analisis_financiero.fortalezas %}
+      <div style="padding:12px;border-radius:8px;border:1px solid #bbf7d0;background:rgba(34,197,94,.03)">
+        <div style="font-size:12px;font-weight:700;color:#15803d;margin-bottom:6px">&#10004; Fortalezas</div>
+        {% for f in analisis_financiero.fortalezas %}
+        <div style="font-size:12px;color:#374151;padding:2px 0">&bull; {{ f }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if analisis_financiero.debilidades %}
+      <div style="padding:12px;border-radius:8px;border:1px solid #fecaca;background:rgba(220,38,38,.03)">
+        <div style="font-size:12px;font-weight:700;color:#dc2626;margin-bottom:6px">&#10008; Debilidades</div>
+        {% for d in analisis_financiero.debilidades %}
+        <div style="font-size:12px;color:#374151;padding:2px 0">&bull; {{ d }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Notas relevantes -->
+    {% if analisis_financiero.notas_relevantes %}
+    <div style="padding:10px 14px;background:#fafafa;border-radius:6px;border:1px solid #e5e7eb">
+      <div style="font-size:10px;color:#6b7280;text-transform:uppercase;margin-bottom:4px;font-weight:600">Notas Relevantes</div>
+      <div style="font-size:12px;color:#374151;line-height:1.5">{{ analisis_financiero.notas_relevantes }}</div>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <!-- ── Listas Internacionales ────────────────────────────────────── -->
+  {% if resultados_internacional %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title rpt-cat-internacional">Listas Internacionales</h2>
+    <div class="rpt-disclaimer">
+      Consulta por nombre contra las listas de sanciones y restricciones internacionales (copias descargadas de las fuentes oficiales).
+      Las b&uacute;squedas por nombre pueden arrojar hom&oacute;nimos: verifique los datos del registro.
+    </div>
+    <div class="rpt-table-scroll">
+    <table class="rpt-results-table">
+      <tr><th scope="col">Lista</th><th scope="col">Resultado</th><th scope="col">Detalle</th></tr>
+      {% for r in resultados_internacional %}
+      {%- set e = estado_de(r)|trim %}
+      <tr class="rpt-row rpt-row-{{ e }}">
+        <td class="rpt-list-name">
+          <strong>{{ r.lista_nombre }}</strong>
+          {% if r.sujeto %}<div class="rpt-sujeto">Consultado: {{ r.sujeto }}</div>{% endif %}
+          {% if r.busca_por_nombre %}<div class="rpt-list-portal">B&uacute;squeda por nombre</div>{% endif %}
+          {% if r.portal %}<div class="rpt-list-portal">{{ r.portal }}</div>{% endif %}
+        </td>
+        <td>{{ badge(r) }}</td>
+        <td class="rpt-detail-cell">
+          {% if e == 'no_consultada' %}
+            <span class="rpt-nc-inline">{{ r.error_msg or 'La fuente no pudo consultarse.' }} Resultado desconocido.</span>
+          {% elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}
+            {{ hallazgos_detalle(r) }}
+          {% else %}
+            {{ evidencia(r) }}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- ── Listas Offshore ───────────────────────────────────────────── -->
+  {% if resultados_offshore %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title rpt-cat-offshore">Offshore Leaks Database (ICIJ)</h2>
+    <div class="rpt-disclaimer rpt-disclaimer-info">
+      El resultado de esta consulta es producto de la b&uacute;squeda por nombres y apellidos.
+      Dada la existencia de hom&oacute;nimos, la informaci&oacute;n puede corresponder a otra persona con los mismos nombres.
+    </div>
+    {% for r in resultados_offshore %}
+    {{ bloque_fuente(r, not _ocultar_capturas_cat) }}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <!-- ── Listas Colombia ───────────────────────────────────────────── -->
+  {% if resultados_colombia %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title rpt-cat-colombia">Antecedentes Colombia</h2>
+    <div class="rpt-disclaimer">
+      Consulta en portales oficiales colombianos al momento del an&aacute;lisis. Las fuentes con CAPTCHA se consultan autom&aacute;ticamente;
+      si el portal no respondi&oacute; o no se resolvi&oacute; el CAPTCHA, la fuente aparece como &laquo;No se pudo consultar&raquo;.
+      {% if _ocultar_capturas_cat %}Las capturas de pantalla se muestran en el an&aacute;lisis por sujeto consultado.{% endif %}
+    </div>
+    {% for r in resultados_colombia %}
+    {{ bloque_fuente(r, not _ocultar_capturas_cat) }}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <!-- ── PEP ──────────────────────────────────────────────────────── -->
+  {% if resultados_pep %}
+  {%- set PEP_LABELS = {'nombre_pep': 'Nombre', 'numero_documento': 'Documento', 'denominacion_cargo': 'Cargo',
+                        'nombre_entidad': 'Entidad', 'fecha_vinculacion': 'Fecha de vinculación',
+                        'enlace_hoja_vida_sigep': 'Hoja de vida (SIGEP)'} %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title rpt-cat-pep">Personas Expuestas Pol&iacute;ticamente (PEP)</h2>
+    <div class="rpt-disclaimer rpt-disclaimer-info">
+      B&uacute;squeda por documento y nombre en la base SIGEP de Colombia.
+    </div>
+    {% for r in resultados_pep %}
+    {%- set e = estado_de(r)|trim %}
+    <div class="rpt-subsection rpt-fuente rpt-est-{{ e }}">
+      <h3 class="rpt-subsection-title"><span>{{ r.lista_nombre }}</span> {{ badge(r) }}</h3>
+      {% if r.sujeto %}<div class="rpt-sujeto">Sujeto consultado: <strong>{{ r.sujeto }}</strong></div>{% endif %}
+      {% if e == 'no_consultada' %}
+        {{ texto_no_consultada(r) }}
+      {% elif e == 'omitida' %}
+        <p class="rpt-omitida-text">Omitida — no consultada{% if r.detalle %}: {{ r.detalle }}{% endif %}.</p>
+      {% elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}
+        {%- set cols = [] %}
+        {%- for reg in r.registros_detalle %}{% for k in (reg.campos or {}).keys() %}{% if k not in cols %}{% if cols.append(k) %}{% endif %}{% endif %}{% endfor %}{% endfor %}
+        {%- set orden = [] %}
+        {%- for k in PEP_LABELS.keys() %}{% if k in cols %}{% if orden.append(k) %}{% endif %}{% endif %}{% endfor %}
+        {%- for k in cols %}{% if k not in orden %}{% if orden.append(k) %}{% endif %}{% endif %}{% endfor %}
+        {% if orden %}
+        <div class="rpt-table-scroll">
+        <table class="rpt-detail-table rpt-pep-table">
+          <tr>{% for k in orden %}<th scope="col">{{ PEP_LABELS.get(k, k|replace('_', ' ')|capitalize) }}</th>{% endfor %}</tr>
+          {% for reg in r.registros_detalle %}{% if reg.campos %}
+          <tr>
+            {% for k in orden %}
+            {%- set v = reg.campos.get(k, '') %}
+            <td>{% if v is string and (v.startswith('http://') or v.startswith('https://')) %}<a href="{{ v }}" target="_blank" rel="noopener" class="rpt-link">Ver hoja de vida</a>{% else %}{{ v }}{% endif %}</td>
+            {% endfor %}
+          </tr>
+          {% endif %}{% endfor %}
+        </table>
+        </div>
+        {% endif %}
+        {% for reg in r.registros_detalle %}{% if reg.analisis %}<div class="rpt-finding-card"><div class="rpt-finding-analysis">{{ reg.analisis }}</div></div>{% endif %}{% endfor %}
+      {% else %}
+        {% if e == 'limpio' %}<p class="rpt-status-clean">No registra como PEP en SIGEP</p>{% endif %}
+        {{ evidencia(r) }}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <!-- ── EE.UU. ───────────────────────────────────────────────────── -->
+  {% if resultados_eeuu %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title rpt-cat-eeuu">Consultas EE.UU.</h2>
+    {% for r in resultados_eeuu %}
+    {{ bloque_fuente(r, not _ocultar_capturas_cat) }}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <!-- ── Resumen IA ───────────────────────────────────────────────── -->
+  {% if resumen %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title">An&aacute;lisis de Riesgo (IA)</h2>
+    {% if _incompleto %}
+    <div class="rpt-disclaimer rpt-disclaimer-warn">
+      Este an&aacute;lisis se gener&oacute; con informaci&oacute;n incompleta: las fuentes no consultadas no est&aacute;n reflejadas en &eacute;l.
+    </div>
+    {% endif %}
+    <div class="rpt-ai-summary" id="rpt-ai-summary">{{ resumen }}</div>
+    <script>
+      /* El resumen llega escapado por el servidor; solo se convierte **texto** en negrita. */
+      (function () {
+        var el = document.getElementById('rpt-ai-summary');
+        if (el) el.innerHTML = el.innerHTML.replace(/\*\*([^*<>]+)\*\*/g, '<strong>$1</strong>');
+      })();
+    </script>
+  </section>
+  {% endif %}
+
+  <!-- ── Fuentes no consultadas ────────────────────────────────────── -->
+  {% if _nc or _om or _nc_nombres %}
+  <section class="rpt-section">
+    <h2 class="rpt-section-title rpt-cat-nc">Fuentes no consultadas</h2>
+    <div class="rpt-disclaimer rpt-disclaimer-warn">
+      Las fuentes de esta tabla <strong>no se consultaron</strong>: fallaron (captcha no resuelto, tiempo de espera agotado, portal ca&iacute;do,
+      respuesta no reconocida) o se omitieron por falta de datos. Su resultado es desconocido y no equivale a &laquo;sin antecedentes&raquo;.
+    </div>
+    {% if _nc or _om %}
+    <div class="rpt-table-scroll">
+    <table class="rpt-results-table">
+      <tr><th scope="col">Fuente</th><th scope="col">Sujeto</th><th scope="col">Estado</th><th scope="col">Motivo</th></tr>
+      {% for f in _nc %}
+      <tr class="rpt-row rpt-row-no_consultada">
+        <td><strong>{{ f.lista_nombre }}</strong></td>
+        <td>{{ f.sujeto or nombre }}</td>
+        <td><span class="rpt-badge rpt-badge-no_consultada">No se pudo consultar</span></td>
+        <td class="rpt-nc-inline">{{ f.error_msg or 'No informado' }}</td>
+      </tr>
+      {% endfor %}
+      {% for f in _om %}
+      <tr class="rpt-row rpt-row-omitida">
+        <td><strong>{{ f.lista_nombre }}</strong></td>
+        <td>{{ f.sujeto or nombre }}</td>
+        <td><span class="rpt-badge rpt-badge-omitida">Omitida — no consultada</span></td>
+        <td>{{ f.detalle or 'Faltan datos requeridos o no aplica' }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    </div>
+    {% else %}
+    <ul class="rpt-nc-lista">
+      {% for n in _nc_nombres %}<li>{{ n }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endif %}
+  </main>
+
+  <!-- ── Footer ───────────────────────────────────────────────────── -->
+  <footer class="rpt-footer">
+    <div class="rpt-footer-left">
+      <div class="rpt-footer-brand">
+        <span>CumplimientoPRO</span>
+      </div>
+      <div class="rpt-footer-disclaimer">
+        Este reporte fue generado autom&aacute;ticamente por CumplimientoPRO a partir de las fuentes indicadas. La informaci&oacute;n presentada es de car&aacute;cter informativo
+        y debe analizarse de acuerdo con el apetito de riesgo y los procedimientos SARLAFT/SAGRILAFT de la compa&ntilde;&iacute;a.
+      </div>
+    </div>
+    <div class="rpt-footer-right">
+      <div>Fecha de consulta: {{ _f_consulta }}</div>
+      {% if _f_impresion %}<div>Impreso el: {{ _f_impresion }}</div>{% endif %}
+      {% if _rid %}<div>ID del reporte: {{ _rid }}</div>{% endif %}
+      <div>Documento: {{ tipo_documento }} {{ numero_documento or 'N/D' }}</div>
+    </div>
+  </footer>
+
+</div><!-- .reporte-container -->
+
+<!-- ── Barra de acciones (flotante) ──────────────────────────────── -->
+<div class="rpt-actions-bar no-print">
+  <button type="button" class="rpt-action-btn rpt-btn-back" onclick="if (window.opener) { window.close(); } else { window.location.href = '/'; }">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+    Volver
+  </button>
+  <button type="button" class="rpt-action-btn rpt-btn-print" onclick="window.print()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
+    Imprimir / PDF
+  </button>
+</div>
+
+</body>
+</html>
