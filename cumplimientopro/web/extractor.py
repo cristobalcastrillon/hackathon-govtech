@@ -91,6 +91,85 @@ Si no puedes leer algún campo, déjalo vacío."""
                 "fecha_expedicion": "", "nombres": "", "apellidos": ""}
 
 
+# ── RUT (formulario 001 de la DIAN) ──────────────────────────────────
+# Es un formulario fijo con casillas numeradas: se lee del texto sin IA, así funciona
+# aunque el proveedor de IA falle. Solo aplica a PDFs con texto (los que genera MUISCA).
+
+def es_rut(texto: str) -> bool:
+    t = (texto or "").lower()
+    return ("identificación tributaria" in t or "identificacion tributaria" in t) and (
+        "35. razón social" in t or "35. razon social" in t or "24. tipo de contribuyente" in t)
+
+
+def _linea_despues(lineas: list, patron: str) -> str:
+    """La línea que sigue a la que contiene el encabezado de casilla `patron`."""
+    for i, l in enumerate(lineas):
+        if re.search(patron, l, re.I) and i + 1 < len(lineas):
+            return lineas[i + 1].strip()
+    return ""
+
+
+def _es_encabezado(linea: str) -> bool:
+    """Línea de encabezados de casillas ("36. Nombre comercial 37. Sigla"): la casilla
+    anterior venía vacía."""
+    return bool(re.match(r"^\s*\d{1,3}\.\s", linea)) or linea.isupper() and len(linea.split()) <= 3
+
+
+def extraer_rut_texto(texto: str) -> dict:
+    lineas = [l for l in (texto or "").splitlines() if l.strip()]
+    res = {"tipo_documento_fuente": "RUT"}
+
+    # 5. NIT y 6. DV: dígitos separados por espacios ("8 6 0 0 3 7 9 5 0 2 Operativa…")
+    fila = _linea_despues(lineas, r"5\.\s*N[úu]mero de Identificaci[óo]n Tributaria")
+    m = re.match(r"^((?:\d\s*){6,16})", fila)
+    if m:
+        digitos = re.sub(r"\D", "", m.group(1))
+        res["nit"], res["nit_dv"] = digitos[:-1], digitos[-1]
+
+    tipo = _linea_despues(lineas, r"24\.\s*Tipo de contribuyente")
+    juridica = "jur" in tipo.lower()
+    res["tipo_contribuyente"] = re.sub(r"\s+\d+\s*$", "", tipo).strip()
+
+    if juridica:
+        rs = _linea_despues(lineas, r"35\.\s*Raz[óo]n social")
+        if rs and not _es_encabezado(rs):
+            res["razon_social"] = rs
+        res["tipo_doc"] = "NIT"
+    else:
+        # Persona natural: 31-34 apellidos y nombres en la línea siguiente al encabezado
+        nombres = _linea_despues(lineas, r"31\.\s*Primer apellido")
+        if nombres and not _es_encabezado(nombres):
+            partes = nombres.split()
+            res["apellidos"] = " ".join(partes[:2])
+            res["nombres"] = " ".join(partes[2:])
+        doc = _linea_despues(lineas, r"26\.\s*N[úu]mero de Identificaci[óo]n")
+        m = re.search(r"(\d[\d ]{4,})", doc)
+        if m:
+            res["tipo_doc"], res["numero_doc"] = "CC", re.sub(r"\D", "", m.group(1))
+
+    # 38-40 País, departamento y ciudad: "COLOMBIA 1 6 9 Bogotá D.C. 1 1 Bogotá, D.C. 0 0 1"
+    ubic = _linea_despues(lineas, r"40\.\s*Ciudad/Municipio")
+    m = re.match(r"^(\D+?)\s+[\d ]+?\s+(\D+?)\s+[\d ]+?\s+(\D+?)(?:\s+[\d ]+)?$", ubic)
+    if m:
+        res["pais"], res["departamento"], res["ciudad"] = (x.strip() for x in m.groups())
+
+    direccion = _linea_despues(lineas, r"41\.\s*Direcci[óo]n principal")
+    if direccion and not _es_encabezado(direccion):
+        res["direccion"] = direccion
+
+    # 984/985: quien firma el RUT (suele ser el representante legal)
+    m_nom = re.search(r"984\.\s*Nombre\s+(.+)", texto or "")
+    m_car = re.search(r"985\.\s*Cargo\s+(.+?)(?:\s+Certificado)?\s*$", texto or "", re.M)
+    if m_nom:
+        nombre = m_nom.group(1).strip()
+        cargo = m_car.group(1).strip() if m_car else "Representante Legal"
+        res["representante_legal"] = nombre
+        res["representantes_legales"] = [{"nombre": nombre, "cedula": "", "cargo": cargo}]
+    else:
+        res["representantes_legales"] = []
+    return res
+
+
 def extraer_camara_comercio(file_bytes: bytes) -> dict:
     """
     Extrae datos de una cámara de comercio (PDF) usando pdfplumber + Gemini.
@@ -111,6 +190,13 @@ def extraer_camara_comercio(file_bytes: bytes) -> dict:
                     texto += t + "\n"
 
         _log(f"Texto extraído: {len(texto)} caracteres")
+
+        if es_rut(texto):
+            res = extraer_rut_texto(texto)
+            if res.get("nit") and (res.get("razon_social") or res.get("nombres")):
+                _log("RUT reconocido: datos leídos del formulario, sin IA")
+                return res
+            _log("Parece un RUT pero faltan casillas: se intenta con IA")
 
         # Si el texto es muy corto o no contiene info de representantes,
         # usar Gemini Vision directamente con el PDF
@@ -137,7 +223,7 @@ def extraer_camara_comercio(file_bytes: bytes) -> dict:
     except Exception as e:
         _log(f"ERROR en extraer_camara_comercio: {e}")
         _log(traceback.format_exc())
-        return {"error": str(e), "razon_social": "", "nit": "",
+        return {"error": f"No se pudieron extraer los datos: {e}", "razon_social": "", "nit": "",
                 "representante_legal": "", "objeto_social": "",
                 "fecha_constitucion": "", "direccion": "", "ciudad": ""}
 
@@ -273,7 +359,8 @@ def analizar_riesgo_crediticio(estados_financieros: dict, datos_camara: dict = N
 
 
 def detectar_tipo_documento(filename: str, file_bytes: bytes) -> str:
-    """Detecta si el archivo es cedula, camara de comercio, u otro."""
+    """Detecta si el archivo es cedula, camara de comercio (o RUT, que se reconoce por su
+    texto dentro de extraer_camara_comercio), u otro."""
     fname = filename.lower()
     if fname.endswith(".pdf"):
         return "camara_comercio"

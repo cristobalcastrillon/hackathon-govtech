@@ -1121,6 +1121,8 @@ def api_upload():
         datos = ext.extraer_estados_financieros(file_bytes)
     elif tipo == "camara_comercio":
         datos = ext.extraer_camara_comercio(file_bytes)
+        if datos.get("tipo_documento_fuente") == "RUT":
+            tipo = "rut"
     else:
         datos = {"nota": "Tipo de documento no reconocido automaticamente"}
 

@@ -24,7 +24,7 @@ import os
 import re
 from datetime import datetime
 
-_GEMINI = os.environ.get("LLM_PROVIDER", "openai").strip().lower() == "gemini"
+_GEMINI = os.environ.get("LLM_PROVIDER", "openai").strip().lower() in ("gemini", "vertex")
 # gpt-5-mini y gpt-5 ya no existen en la API (dic. 2026): base gpt-6-luna, respaldo gpt-5.4-mini
 MODELO = os.environ.get("LLM_MODEL_FINANZAS") or ("gemini-2.5-flash-lite" if _GEMINI else "gpt-6-luna")
 MODELO_RESPALDO = os.environ.get("LLM_MODEL_FINANZAS_RESPALDO") or (
@@ -78,18 +78,14 @@ Responde SOLO este JSON:
 
 
 def _cliente():
-    from openai import OpenAI
-    timeout = float(os.environ.get("LLM_TIMEOUT_FINANZAS", "180"))
-    if os.environ.get("LLM_PROVIDER", "openai").strip().lower() == "gemini":
-        # Misma API (compatible con OpenAI) en el servicio de Gemini
-        return OpenAI(api_key=os.environ.get("GEMINI_API_KEY", ""), timeout=timeout, max_retries=1,
-                      base_url=os.environ.get("GEMINI_BASE_URL")
-                      or "https://generativelanguage.googleapis.com/v1beta/openai/")
-    return OpenAI(api_key=os.environ.get("OPENAI_API_KEY", ""), timeout=timeout, max_retries=1)
+    # Mismo proveedor y autenticación que el resto de la app (openai, gemini o vertex)
+    from llm_client import crear_cliente
+    return crear_cliente(timeout=float(os.environ.get("LLM_TIMEOUT_FINANZAS", "180")), max_retries=1)
 
 
 def _llm_json(contenido, modelo):
-    params = {"model": modelo, "messages": [{"role": "user", "content": contenido}],
+    from llm_client import nombre_modelo
+    params = {"model": nombre_modelo(modelo), "messages": [{"role": "user", "content": contenido}],
               "response_format": {"type": "json_object"}}
     if modelo.startswith(("gpt-5", "gpt-6", "gemini-3", "gemini-4")):
         params["reasoning_effort"] = RAZONAMIENTO

@@ -43,7 +43,7 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 | De | Qué | Versión que asumo |
 |---|---|---|
 | Datos base (Daniel) | `data/diagnostico_actual_sismo_2026.json`: presupuesto, actores, rubros y variables difusas (en millones COP) | commit `e40e748` |
-| App web CumplimientoPRO (`proveedores`) | `login_required`, `get_current_user()` (devuelve `(usuario: dict, empresa)`), `MODO_LIBRE`, `SUPERADMIN_EMAILS`, verificación de origen en `/api/*` | `origin/proveedores` `709d911` |
+| App web CumplimientoPRO (`proveedores`) | `login_required`, `get_current_user()` (devuelve `(usuario: dict, empresa)`), `MODO_LIBRE`, `SUPERADMIN_EMAILS`, verificación de origen en `/api/*` | `origin/proveedores` `13fd69c` |
 
 ## Configuración
 Variables (en `cumplimientopro/.env.example`), todas opcionales:
@@ -64,6 +64,7 @@ El motor solo usa la librería estándar de Python (sin dependencias nuevas).
 En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón amarillo **Cupos** de la barra superior. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-12 — Integrado `origin/proveedores` `13fd69c` (IA Vertex, RUT sin IA). Sin cambios en el motor; `.env.example` conserva las variables de ambos lados.
 - 2026-12-12 — Primera versión: motor difuso (R1–R9) con reparto con techo, pisos, fase y reserva; libro de eventos con hashes encadenados y concurrencia segura; escenario demo simulado; API y pantalla `/cupos` en la app de proveedores; 36 pruebas.
 
 ## Coordinación pendiente
