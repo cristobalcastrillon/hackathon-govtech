@@ -262,6 +262,32 @@ def _alias_coincidente(variantes: list, q: set, nombre_principal: str) -> str:
     return ""
 
 
+def _motivo_coincidencia(variantes: list, q: set, por_doc: bool, doc: str) -> dict:
+    """match_on (documento | nombre | alias), valor_coincidente y score (0–1) de un registro.
+
+    score = palabras en común / palabras del más largo entre la consulta y el nombre."""
+    import matcher_nombres as mn
+    if por_doc:
+        return {"match_on": "documento", "valor_coincidente": doc, "score": 1.0, "fuerte": True}
+    mejor = None
+    for pos, v in enumerate(variantes):
+        t = set(mn.tokens(v))
+        comunes = len(q & t)
+        if not t or not comunes:
+            continue
+        score = round(comunes / max(len(q), len(t)), 2)
+        if mejor is None or score > mejor[0]:
+            mejor = (score, pos, v, t)
+    if mejor is None:
+        return {"match_on": "nombre", "valor_coincidente": "", "score": 0.0, "fuerte": False}
+    score, pos, v, t = mejor
+    # Fuerte: todas las palabras de uno están en el otro, comparten al menos 2 (o todas, si
+    # la consulta tiene una sola) y al registro le falta a lo sumo un nombre de la consulta.
+    fuerte = ((q <= t or t <= q) and len(q & t) >= min(2, len(q)) and len(t - q) <= 1)
+    return {"match_on": "nombre" if pos == 0 else "alias", "valor_coincidente": v,
+            "score": score, "fuerte": fuerte}
+
+
 def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento: str = "",
                   max_res: int = 20) -> dict:
     import matcher_nombres as mn
@@ -306,19 +332,35 @@ def _buscar_lista(clave: str, archivos: list, construir, nombre: str, documento:
                 descartados.append((i, sorted(nums)))
         ids -= {i for i, _ in descartados}
         incompletos -= {i for i, _ in descartados}
-    orden = sorted(por_doc) + sorted(ids - por_doc)
+    # Motivo de cada coincidencia (BUG-01): campo, valor y puntaje. Fuerte = por documento
+    # o nombre que cubre el registro (le falta a lo sumo un nombre). Débil = la consulta
+    # está contenida en un nombre/alias más largo ("Daniel Lopez" en "MARTINEZ LOPEZ, Jose
+    # Daniel"): se informa como posible homónimo y no sube el riesgo.
+    motivos = {i: _motivo_coincidencia(ind["vars"][i], q, i in por_doc, doc)
+               for i in por_doc | ids}
+    fuertes = {i for i, m in motivos.items() if m["fuerte"]}
+    orden = (sorted(por_doc) + sorted((ids - por_doc) & fuertes)
+             + sorted(ids - por_doc - fuertes, key=lambda i: -motivos[i]["score"]))
     registros = []
     for i in orden[:max_res]:
         r = dict(ind["regs"][i])
+        m = motivos[i]
         if i in por_doc:
             r["coincide_por"] = "número de documento"
         elif i in incompletos:
             r["coincide_por"] = "nombre (el registro tiene menos nombres que el consultado — verificar)"
-        alias = _alias_coincidente(ind["vars"][i], q, r.get("nombre", ""))
-        if alias and i not in por_doc:
-            r["alias_coincidente"] = alias
+        elif not m["fuerte"]:
+            r["coincide_por"] = ("nombre parcial (el registro tiene otros nombres que no se "
+                                 "buscaron: posible homónimo — verificar)")
+        if m["match_on"] == "alias":
+            r["alias_coincidente"] = m["valor_coincidente"]
+        r["match_on"] = m["match_on"]
+        r["valor_coincidente"] = m["valor_coincidente"]
+        r["score"] = m["score"]
         registros.append(r)
     res = {"encontrados": len(orden), "registros": registros}
+    if orden and not fuertes:
+        res["solo_nombre"] = True
     if descartados:
         homonimos = []
         for i, nums in descartados[:10]:
@@ -348,6 +390,12 @@ def _txt(v) -> str:
     return "" if v in ("-0-", "nan", "NaN") else v
 
 
+def _programas_ofac(valor: str) -> list:
+    """OFAC guarda varios programas como "SDGT] [TCO" (sin los corchetes de los
+    extremos): se devuelven como lista ["SDGT", "TCO"]."""
+    return [p.strip() for p in re.split(r"\]\s*\[", valor.strip().strip("[]")) if p.strip()]
+
+
 def _construir_ofac(archivos):
     regs, variantes, docs = [], [], []
     alias = {}
@@ -366,9 +414,12 @@ def _construir_ofac(archivos):
             if not nombre:
                 continue
             ent = _txt(row[0])
+            programas = _programas_ofac(_txt(row[3]) if len(row) > 3 else "")
             regs.append({"nombre": nombre, "tipo": _txt(row[2]) if len(row) > 2 else "",
-                         "programa": _txt(row[3]) if len(row) > 3 else "",
-                         "observaciones": (_txt(row[11]) if len(row) > 11 else "")[:300],
+                         "programa": ", ".join(programas),
+                         "programas": programas,
+                         # Completas: la UI recorta con "ver más" (BUG-15)
+                         "observaciones": _txt(row[11]) if len(row) > 11 else "",
                          "fuente": "OFAC " + ("Consolidada" if es_cons else "SDN"),
                          "id_ofac": ent})
             variantes.append([nombre] + alias.get((es_cons, ent), []))
@@ -581,16 +632,35 @@ def buscar_pep(nombre: str, numero_doc: str = "") -> dict:
 
 
 # ── Interpol ───────────────────────────────────────────────────────
+def _clasificar_interpol(registros: list) -> dict:
+    """BUG-05. Las Noticias Amarillas (personas desaparecidas) no indican riesgo de la
+    contraparte: van en "informativos" y no cuentan. De las Rojas/ONU, las "parcial"
+    (el registro tiene otras palabras que no se buscaron) son posible homónimo: si no hay
+    ninguna fuerte, la fuente queda como coincidencia solo por nombre (no sube el riesgo)."""
+    amarillas = [r for r in registros if r.get("tipo_notificacion") == "YELLOW"]
+    riesgo = [r for r in registros if r.get("tipo_notificacion") != "YELLOW"]
+    fuertes = [r for r in riesgo if r["coincidencia"] != "parcial"]
+    parciales = [r for r in riesgo if r["coincidencia"] == "parcial"]
+    res = {"homonimos_parciales": len(parciales)}
+    if fuertes:
+        res.update(encontrados=len(fuertes), registros=fuertes)
+    else:
+        res.update(encontrados=len(parciales), registros=parciales)
+        if parciales:
+            res["solo_nombre"] = True
+    if amarillas:
+        res["informativos"] = amarillas
+        res["detalle"] = (f"{len(amarillas)} Noticia(s) Amarilla(s) (persona desaparecida) con "
+                          "nombre parecido: informativas, no suman al riesgo.")
+    return res
+
+
 def buscar_interpol(nombre: str) -> dict:
     # Si la consulta no se completa devuelve "error" (nunca "limpio" sin consultar)
     try:
         import buscar_interpol as ip_mod
         registros = ip_mod.buscar_por_nombre(nombre)
-        # "parcial" = comparte un nombre y un apellido pero ambos tienen otras palabras
-        # distintas (homónimo casi seguro): se guarda el conteo pero no genera alerta.
-        fuertes = [r for r in registros if r["coincidencia"] != "parcial"]
-        return {"encontrados": len(fuertes), "registros": fuertes,
-                "homonimos_parciales": len(registros) - len(fuertes)}
+        return _clasificar_interpol(registros)
     except Exception as e:
         return {"error": f"No se pudo consultar Interpol: {e}", "encontrados": 0, "registros": []}
 
