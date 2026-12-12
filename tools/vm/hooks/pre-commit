@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
 br=$(git symbolic-ref --short -q HEAD || echo DETACHED)
-if [[ -z "${DEV_USER:-}" ]]; then
-  echo "✋ No sé quién eres. Corre 'quien-soy' o 'registrarme' (ver AGENTS.md §3)." >&2; exit 1; fi
-if [[ "$br" == "main" ]]; then
-  echo "✋ No se hace commit en main. Trabaja en $DEV_WS." >&2; exit 1; fi
-d=$(_rama_duenio "$br") || { echo "✋ La rama '$br' no tiene dueño. Corre: asignar-rama $br" >&2; exit 1; }
-if [[ "$d" != "$DEV_USER" ]]; then
-  echo "✋ La rama '$br' es de '$d', no tuya." >&2; exit 1; fi
+[[ "$br" != "DETACHED" ]] || { echo "✋ No hagas commit con HEAD suelto; crea una rama." >&2; exit 1; }
+exec _reclamar_rama "$br"
