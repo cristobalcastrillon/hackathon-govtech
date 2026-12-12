@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Planes — CumplimientoPRO</title>
 <style>
-:root{--azul:#203b5c;--amarillo:#FEE600;--verde:#22c55e;--gris:#6b7280;--gris-bg:#f4f6f9;--gris-brd:#e5e7eb}
+:root{--azul:#0a2540;--amarillo:#635bff;--verde:#22c55e;--gris:#425466;--gris-bg:#f6f9fc;--gris-brd:#e3e8ee}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--gris-bg);color:#1a1a1a}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--gris-bg);color:#0a2540}
 .topbar{background:var(--azul);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:16px}
 .topbar .logo{color:var(--amarillo);font-weight:800;font-size:20px}
 .topbar h1{flex:1;font-size:18px}
@@ -18,7 +18,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .current-plan{text-align:center;padding:12px 20px;background:rgba(34,197,94,.08);border:1px solid #bbf7d0;border-radius:10px;margin-bottom:24px;font-size:13px;color:#166534}
 .plans-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
 .plan-card{background:#fff;border-radius:12px;padding:24px 20px;border:2px solid var(--gris-brd);text-align:center;display:flex;flex-direction:column;transition:.2s;position:relative}
-.plan-card:hover{border-color:var(--azul);box-shadow:0 4px 12px rgba(32,59,92,.12)}
+.plan-card:hover{border-color:var(--azul);box-shadow:0 4px 12px rgba(10,37,64,.12)}
 .plan-card.popular{border-color:var(--amarillo)}
 .plan-card.popular::before{content:'Más popular';position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:var(--amarillo);color:var(--azul);padding:3px 14px;border-radius:20px;font-size:11px;font-weight:700}
 .plan-name{font-size:18px;font-weight:800;color:var(--azul);margin-bottom:6px}
@@ -32,10 +32,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .plan-features li.no::before{background:#d1d5db}
 .plan-features li.no{color:#9ca3af}
 .btn-buy{padding:12px 20px;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;width:100%;transition:.2s}
-.btn-buy.primary{background:var(--amarillo);color:var(--azul)}.btn-buy.primary:hover{background:#e5cf00}
+.btn-buy.primary{background:var(--amarillo);color:var(--azul)}.btn-buy.primary:hover{background:#5851ea}
 .btn-buy.secondary{background:var(--azul);color:#fff}.btn-buy.secondary:hover{opacity:.9}
 .btn-buy:disabled{opacity:.5;cursor:not-allowed}
-.consultas-bar{margin-top:8px;height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden}
+.consultas-bar{margin-top:8px;height:6px;background:#e3e8ee;border-radius:3px;overflow:hidden}
 .consultas-fill{height:100%;background:var(--verde);border-radius:3px;transition:width .3s}
 @media(max-width:600px){
   .topbar{padding:12px;gap:8px;flex-wrap:wrap}
@@ -45,6 +45,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 }
 </style>
 <script type="text/javascript" src="https://checkout.wompi.co/widget.js"></script>
+<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
 </head>
 <body>
 <div class="topbar">
@@ -92,7 +93,7 @@ async function load() {
     const pct = sub.total > 0 ? Math.round(sub.usadas/sub.total*100) : 0;
     cp.innerHTML = `<div class="current-plan">
       <strong>Tu plan actual: ${esc(sub.plan_nombre)}</strong> — ${esc(sub.usadas)}/${esc(sub.total)} consultas usadas (${esc(sub.disponibles)} disponibles)
-      <div style="margin-top:4px;font-size:11px;color:#4b5563">Vigente hasta: ${esc(sub.fecha_fin)}</div>
+      <div style="margin-top:4px;font-size:11px;color:#425466">Vigente hasta: ${esc(sub.fecha_fin)}</div>
       <div class="consultas-bar"><div class="consultas-fill" style="width:${pct}%;background:${pct>80?'#dc2626':pct>60?'#f59e0b':'#22c55e'}"></div></div>
     </div>`;
   } else if (sub.modo_libre) {
@@ -107,7 +108,7 @@ async function load() {
   if (sub.tiene_plan && sub.costo_consulta_adicional > 0) {
     const costoU = sub.costo_consulta_adicional;
     recSec.innerHTML = `
-    <div style="background:#fff;border:2px solid ${sub.disponibles<=0?'#dc2626':'#e5e7eb'};border-radius:12px;padding:20px 24px;margin-bottom:24px">
+    <div style="background:#fff;border:2px solid ${sub.disponibles<=0?'#dc2626':'#e3e8ee'};border-radius:12px;padding:20px 24px;margin-bottom:24px">
       <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
         <div style="flex:1;min-width:200px">
           <div style="font-weight:700;font-size:16px;color:var(--azul);margin-bottom:4px">

@@ -1,0 +1,171 @@
+/* ── Tema inspirado en Stripe ───────────────────────────────────────
+   Se carga al final de cada plantilla y sobreescribe la paleta y los
+   componentes. Solo es estilo: no usa logos, imágenes ni fuentes de Stripe.
+   Valores aproximados al lenguaje visual público de stripe.com. */
+:root {
+  --s-navy: #0a2540;
+  --s-navy-2: #061b31;
+  --s-slate: #425466;
+  --s-blurple: #635bff;
+  --s-blurple-h: #5851ea;
+  --s-cyan: #00d4ff;
+  --s-cyan-claro: #80e9ff;
+  --s-bg: #f6f9fc;
+  --s-borde: #e3e8ee;
+  --s-radio: 8px;
+  --s-sombra-1: 0 2px 5px -1px rgba(50, 50, 93, .25), 0 1px 3px -1px rgba(0, 0, 0, .3);
+  --s-sombra-2: 0 13px 27px -5px rgba(50, 50, 93, .25), 0 8px 16px -8px rgba(0, 0, 0, .3);
+  --s-sombra-3: 0 50px 100px -20px rgba(50, 50, 93, .25), 0 30px 60px -30px rgba(0, 0, 0, .3);
+  --s-fuente: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Ubuntu, sans-serif;
+
+  /* variables propias de la app, llevadas a la paleta nueva */
+  --azul: var(--s-navy);
+  --azul-dark: var(--s-navy-2);
+  --azul-light: #1a3a5f;
+  --azul2: #1a3a5f;
+  --amarillo: var(--s-blurple);
+  --amarillo-h: var(--s-blurple-h);
+  --negro: var(--s-navy);
+  --text: var(--s-navy);
+  --gris: var(--s-slate);
+  --gris-txt: var(--s-slate);
+  --gris-bg: var(--s-bg);
+  --bg: var(--s-bg);
+  --gris-brd: var(--s-borde);
+  --gris-card: var(--s-bg);
+  --radius: var(--s-radio);
+  --shadow: var(--s-sombra-1);
+  --rpt-azul: var(--s-navy);
+  --rpt-azul-light: #1a3a5f;
+  --rpt-amarillo: var(--s-blurple);
+  --rpt-accent: var(--s-blurple);
+  --rpt-gris: var(--s-slate);
+  --rpt-gris-bg: var(--s-bg);
+  --rpt-gris-brd: var(--s-borde);
+  --rpt-negro: var(--s-navy);
+  --rpt-header-bg: linear-gradient(135deg, var(--s-navy) 0%, #1a3a5f 100%);
+}
+
+body {
+  font-family: var(--s-fuente);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+h1, h2, h3, .section-title, .page-title, .plan-name, .stat-num, .sum-value {
+  letter-spacing: -.02em;
+}
+
+/* ── Texto blanco sobre el acento morado (antes: azul sobre amarillo) ── */
+.tab-btn.active, .user-avatar, .btn-send, .btn-primary, .btn-ver-reporte,
+.btn-yellow, .btn-planes, .btn-plan, .btn-recarga, .btn-comprar, .user-dot,
+.btn-buy.primary, .plan-card.popular::before, .rpt-btn-print, .rpt-skip {
+  color: #fff;
+}
+.nav-cta-alt { background: var(--s-blurple) !important; color: #fff !important; }
+.nav-cta-alt:hover { background: var(--s-blurple-h) !important; }
+
+/* Acento morado sobre fondos navy: se cambia por cian claro, legible */
+.topbar .logo, .stat-num, .rpt-header-right span, .rpt-rep-avatar {
+  color: var(--s-cyan-claro);
+}
+
+/* ── Botones: píldora, peso medio, transición suave ── */
+.btn, .btn-primary, .btn-yellow, .btn-send, .btn-ver-reporte, .btn-buy,
+.btn-plan, .btn-recarga, .btn-comprar, .btn-planes, .btn-app, .nav-cta,
+.nav-cta-alt, .rpt-btn-print, .back-btn {
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: background-color .15s, color .15s, box-shadow .15s, transform .15s;
+}
+.btn-primary, .btn-yellow, .btn-send, .btn-ver-reporte, .btn-buy.primary,
+.btn-plan, .btn-comprar, .btn-planes {
+  background: var(--s-blurple);
+  box-shadow: none;
+}
+.btn-primary:hover, .btn-yellow:hover, .btn-send:hover, .btn-ver-reporte:hover,
+.btn-buy.primary:hover, .btn-plan:hover, .btn-comprar:hover, .btn-planes:hover {
+  background: var(--s-navy);
+  color: #fff;
+  transform: none;
+}
+.nav-cta, .btn-app { background: var(--s-navy) !important; }
+.nav-cta:hover { background: var(--s-blurple) !important; }
+
+/* ── Superficies: radio 8px y sombra en capas ── */
+.card, .feat-card, .hero-card, .hero-floating, .sum-card, .plan-card, .section,
+.modal, .stat, .rpt-section {
+  border-radius: var(--s-radio);
+}
+.hero-card, .modal { box-shadow: var(--s-sombra-3); }
+.card, .sum-card, .plan-card, .section, .hero-floating { box-shadow: var(--s-sombra-1); border-color: var(--s-borde); }
+.feat-card { border-color: var(--s-borde); }
+.feat-card:hover, .plan-card:hover { border-color: var(--s-borde); box-shadow: var(--s-sombra-2); transform: translateY(-2px); }
+.plan-card.popular { border-color: var(--s-blurple); }
+
+/* ── Campos de formulario ── */
+input, select, textarea {
+  border-color: var(--s-borde);
+  border-radius: 6px;
+  color: var(--s-navy);
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--s-blurple);
+  box-shadow: 0 0 0 3px rgba(99, 91, 255, .25);
+}
+a:focus-visible, button:focus-visible {
+  outline: 2px solid var(--s-blurple);
+  outline-offset: 2px;
+}
+
+/* ── Etiquetas tipo "sección" ── */
+.section-tag, .hero-badge {
+  background: rgba(99, 91, 255, .1);
+  color: var(--s-blurple);
+  border-radius: 9999px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ── Landing: franja diagonal de degradado detrás del hero ── */
+.hero {
+  background: #fff;
+  isolation: isolate;
+}
+.hero::before {
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: auto;
+  width: auto;
+  height: 78%;
+  border-radius: 0;
+  background: linear-gradient(110deg, #ffb86c 0%, #ff5996 28%, #a960ee 52%, #635bff 72%, #00d4ff 100%);
+  transform: skewY(-8deg);
+  transform-origin: 0 0;
+  opacity: .9;
+  z-index: -1;
+}
+.hero::after { display: none; }
+.hero h1 { font-weight: 700; color: var(--s-navy); }
+.hero h1 span { color: var(--s-navy); }
+.hero h1 span::after { display: none; }
+.hero p { color: var(--s-navy); }
+.hero-badge { background: rgba(255, 255, 255, .7); color: var(--s-navy); }
+.stats { background: var(--s-navy); }
+.stat-label { color: #adbdcc; }
+.nav { background: rgba(255, 255, 255, .85); }
+.nav-name { color: var(--s-navy); }
+.nav-links a { color: var(--s-navy); }
+.nav-links a:hover { color: var(--s-slate); background: transparent; }
+
+/* ── App interna: barra lateral navy y pestaña activa morada ── */
+.sidebar { background: var(--s-navy); }
+.tab-btn { border-radius: 9999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .feat-card:hover, .plan-card:hover { transform: none; }
+}
+
+/* La app borra el color en línea de la etiqueta del plan; se fija aquí para que se lea sobre navy */
+#sub-plan-label { color: var(--s-cyan-claro); }

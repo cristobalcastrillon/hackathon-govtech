@@ -5,21 +5,21 @@
 
 /* ── Variables (hereda de style.css, redefine para reporte) ─────── */
 :root {
-  --rpt-azul:       #203b5c;
-  --rpt-azul-light: #2d5080;
-  --rpt-amarillo:   #FEE600;
+  --rpt-azul:       #0a2540;
+  --rpt-azul-light: #1a3a5f;
+  --rpt-amarillo:   #635bff;
   --rpt-verde:      #15803d;   /* verde-700: contraste ≥ 4.5:1 en texto pequeño */
   --rpt-ambar-txt:  #92400e;
   --rpt-naranja-txt:#9a3412;
   --rpt-rojo:       #dc2626;
   --rpt-naranja:    #f59e0b;
-  --rpt-gris:       #6b7280;
-  --rpt-gris-bg:    #f4f6f9;
-  --rpt-gris-brd:   #e5e7eb;
+  --rpt-gris:       #425466;
+  --rpt-gris-bg:    #f6f9fc;
+  --rpt-gris-brd:   #e3e8ee;
   --rpt-blanco:     #ffffff;
-  --rpt-negro:      #1a1a1a;
-  --rpt-header-bg:  linear-gradient(135deg, #203b5c 0%, #2d5080 100%);
-  --rpt-accent:     #5b7fb5;
+  --rpt-negro:      #0a2540;
+  --rpt-header-bg:  linear-gradient(135deg, #0a2540 0%, #1a3a5f 100%);
+  --rpt-accent:     #635bff;
 }
 
 /* ── Override global reset from style.css ────────────────────────── */
@@ -351,7 +351,7 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-row-omitida td {
-  background: #f9fafb !important;
+  background: #f6f9fc !important;
 }
 
 .rpt-list-name strong {
@@ -488,7 +488,7 @@ html.reporte-html body.reporte-body {
 
 .rpt-screenshot-label {
   font-size: 11px;
-  color: #4b5563;
+  color: #425466;
   margin-top: 4px;
 }
 
@@ -627,7 +627,7 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-btn-print:hover {
-  background: #e5cf00;
+  background: #5851ea;
 }
 
 /* ── Componentes nuevos: estados, sujeto, evidencia ───────────── */
@@ -691,7 +691,7 @@ html.reporte-html body.reporte-body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .04em;
-  color: #4b5563;
+  color: #425466;
   margin-bottom: 2px;
 }
 
@@ -749,7 +749,7 @@ html.reporte-html body.reporte-body {
   background: var(--rpt-azul); color: var(--rpt-amarillo);
   font-weight: 700; font-size: 13px; flex-shrink: 0;
 }
-.rpt-rep-meta { font-size: 13px; color: #4b5563; margin-bottom: 12px; }
+.rpt-rep-meta { font-size: 13px; color: #425466; margin-bottom: 12px; }
 .rpt-rep-row {
   padding: 10px 12px !important;
   margin-bottom: 8px !important;
@@ -767,9 +767,9 @@ html.reporte-html body.reporte-body {
   margin-bottom: 4px; font-size: 13px;
 }
 .rpt-rep-row-head .rpt-badge { font-size: 11px; }
-.rpt-rep-sujeto { font-size: 12px; color: #4b5563; }
+.rpt-rep-sujeto { font-size: 12px; color: #425466; }
 .rpt-rep-hallazgos { margin-top: 10px; }
-.rpt-rep-hallazgo { font-size: 12px; padding: 4px 0; color: #4b5563; }
+.rpt-rep-hallazgo { font-size: 12px; padding: 4px 0; color: #425466; }
 .rpt-rep-hallazgo-alto, .rpt-rep-hallazgo-muy_alto { color: #b91c1c; }
 .rpt-rep-hallazgo-medio { color: var(--rpt-ambar-txt); }
 .rpt-rep-hallazgo-no_consultada { color: var(--rpt-naranja-txt); font-weight: 600; }
@@ -783,7 +783,7 @@ html.reporte-html body.reporte-body {
   @bottom-right {
     content: "Página " counter(page) " de " counter(pages);
     font-size: 8pt;
-    color: #6b7280;
+    color: #425466;
   }
 }
 

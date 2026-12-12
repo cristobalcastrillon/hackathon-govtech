@@ -8,7 +8,7 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: #f4f6f9;
+    background: #f6f9fc;
     min-height: 100vh;
     display: flex;
     align-items: center;
@@ -18,7 +18,7 @@
   .card {
     background: #fff;
     border-radius: 16px;
-    box-shadow: 0 4px 32px rgba(32,59,92,.12);
+    box-shadow: 0 4px 32px rgba(10,37,64,.12);
     padding: 48px 40px;
     width: 100%;
     max-width: 420px;
@@ -29,34 +29,34 @@
     gap: 12px;
     margin-bottom: 32px;
   }
-  .logo-text { font-size: 20px; font-weight: 700; color: #203b5c; line-height: 1.2; }
-  .logo-sub  { font-size: 12px; color: #4b5563; font-weight: 400; }
-  h2 { font-size: 24px; font-weight: 700; color: #1a1a1a; margin-bottom: 8px; }
-  p.sub { font-size: 14px; color: #6b7280; margin-bottom: 28px; }
+  .logo-text { font-size: 20px; font-weight: 700; color: #0a2540; line-height: 1.2; }
+  .logo-sub  { font-size: 12px; color: #425466; font-weight: 400; }
+  h2 { font-size: 24px; font-weight: 700; color: #0a2540; margin-bottom: 8px; }
+  p.sub { font-size: 14px; color: #425466; margin-bottom: 28px; }
   label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; }
   input[type=email], input[type=password] {
     width: 100%; padding: 11px 14px;
     border: 1.5px solid #d1d5db;
-    border-radius: 8px; font-size: 15px; color: #1a1a1a;
+    border-radius: 8px; font-size: 15px; color: #0a2540;
     outline: none; transition: border-color .2s;
     background: #fff;
   }
-  input:focus { border-color: #203b5c; }
+  input:focus { border-color: #0a2540; }
   .field { margin-bottom: 18px; }
   .btn {
     width: 100%; padding: 13px;
-    background: #203b5c; color: #fff;
+    background: #0a2540; color: #fff;
     border: none; border-radius: 8px;
     font-size: 15px; font-weight: 600;
     cursor: pointer; transition: background .2s;
     margin-top: 8px;
   }
-  .btn:hover { background: #1a3050; }
+  .btn:hover { background: #061b31; }
   .btn-yellow {
-    background: #FEE600; color: #203b5c;
+    background: #635bff; color: #0a2540;
     margin-top: 12px;
   }
-  .btn-yellow:hover { background: #e5cf00; }
+  .btn-yellow:hover { background: #5851ea; }
   .error {
     background: #fef2f2; color: #dc2626;
     border: 1px solid #fecaca;
@@ -65,13 +65,14 @@
   }
   .register-link {
     text-align: center; margin-top: 20px;
-    font-size: 13px; color: #6b7280;
+    font-size: 13px; color: #425466;
   }
-  .register-link a { color: #203b5c; font-weight: 600; text-decoration: none; }
+  .register-link a { color: #0a2540; font-weight: 600; text-decoration: none; }
   .register-link a:hover { text-decoration: underline; }
-  #loading { display: none; text-align: center; color: #6b7280; font-size: 14px; padding: 8px 0; }
+  #loading { display: none; text-align: center; color: #425466; font-size: 14px; padding: 8px 0; }
   @media (max-width: 480px) { .card { padding: 32px 20px; } }
 </style>
+<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
 </head>
 <body>
 <div class="card">
@@ -106,7 +107,7 @@
 
   <div class="register-link">
     ¿Empresa nueva? <a href="/register">Registrarse aquí</a>
-    <br><a href="/landing" style="color:#4b5563;font-size:12px;margin-top:8px;display:inline-block">← Volver al inicio</a>
+    <br><a href="/landing" style="color:#425466;font-size:12px;margin-top:8px;display:inline-block">← Volver al inicio</a>
   </div>
 </div>
 
