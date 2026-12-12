@@ -58,6 +58,41 @@ LLM_MAX_RETRIES = 1
 class LLMRespuestaVacia(RuntimeError):
     """El modelo respondió sin texto: no hay análisis (no debe leerse como 'limpio')."""
 
+
+class LLMError(RuntimeError):
+    """El proveedor rechazó la petición. El mensaje incluye su motivo real: el SDK solo
+    decía "Error code: 400" y el motivo (p. ej. clave inválida) se perdía."""
+
+    def __init__(self, mensaje: str, status: int | None = None, body: Any = None):
+        super().__init__(mensaje)
+        self.status_code = status
+        self.body = body
+
+
+def _motivo_proveedor(body: Any) -> str:
+    """Mensaje de error del proveedor (OpenAI o Gemini, que lo envuelve en una lista)."""
+    if isinstance(body, list) and body:
+        body = body[0]
+    if isinstance(body, dict):
+        err = body.get("error", body)
+        if isinstance(err, dict):
+            return str(err.get("message") or err.get("status") or "")[:300]
+        return str(err)[:300]
+    return str(body or "")[:300]
+
+
+def describir_error(e: Exception) -> LLMError:
+    """Convierte un error del SDK en uno con el motivo legible."""
+    status = getattr(e, "status_code", None)
+    motivo = _motivo_proveedor(getattr(e, "body", None)) or str(e)
+    if "api key" in motivo.lower() or status in (401, 403):
+        clave = "GEMINI_API_KEY" if LLM_PROVIDER == "gemini" else "OPENAI_API_KEY"
+        texto = (f"La clave de la IA no es válida o no tiene permiso ({clave}): {motivo}. "
+                 "Hay que renovarla en la configuración del servidor.")
+    else:
+        texto = f"La IA rechazó la petición{f' (HTTP {status})' if status else ''}: {motivo}"
+    return LLMError(texto, status, getattr(e, "body", None))
+
 _client: OpenAI | None = None
 
 
@@ -127,15 +162,19 @@ class GenerativeModel:
 
         try:
             client = _get_client()
-            resp = client.chat.completions.create(**params)
-        except Exception as e:
-            # Si JSON mode falló (modelo no lo soporta), reintentar sin response_format.
-            if response_format and "response_format" in str(e):
-                params.pop("response_format", None)
-                client = _get_client()
+            try:
                 resp = client.chat.completions.create(**params)
-            else:
-                raise
+            except Exception as e:
+                # Si JSON mode falló (modelo no lo soporta), reintentar sin response_format.
+                if response_format and "response_format" in (str(e) + _motivo_proveedor(getattr(e, "body", None))):
+                    params.pop("response_format", None)
+                    resp = client.chat.completions.create(**params)
+                else:
+                    raise
+        except Exception as e:
+            if getattr(e, "status_code", None) is not None:
+                raise describir_error(e) from e
+            raise
         return _Response(self._extraer_texto(resp))
 
     @staticmethod

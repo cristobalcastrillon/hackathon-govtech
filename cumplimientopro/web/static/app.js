@@ -1919,7 +1919,9 @@ async function subirDocumento(input) {
   }
 
   state.datosExtraidos = data.datos || {};
-  dropZone.textContent = `✅ ${file.name} — datos extraídos`;
+  const errExtraccion = state.datosExtraidos.error;
+  dropZone.textContent = errExtraccion ? `⚠️ ${file.name} — no se pudieron extraer los datos`
+                                       : `✅ ${file.name} — datos extraídos`;
 
   const card = document.getElementById('extracted-card');
   const grid = document.getElementById('extracted-grid');
@@ -1930,7 +1932,8 @@ async function subirDocumento(input) {
     tipo_doc: 'Tipo doc', fecha_expedicion: 'Fecha exp.',
     razon_social: 'Razón social', nit: 'NIT', representante_legal: 'Representante',
     fecha_constitucion: 'Constituida', ciudad: 'Ciudad', estado: 'Estado',
-    tipo_empresa: 'Tipo empresa',
+    tipo_empresa: 'Tipo empresa', nit_dv: 'DV', direccion: 'Dirección', departamento: 'Departamento',
+    pais: 'País', tipo_contribuyente: 'Contribuyente', tipo_documento_fuente: 'Documento',
   };
 
   let gridHtml = '';
@@ -1939,7 +1942,9 @@ async function subirDocumento(input) {
     gridHtml += `<span class="extracted-key">${esc(LABELS[k] || k)}:</span>
                  <span class="extracted-val">${esc(v)}</span>`;
   }
-  grid.innerHTML = gridHtml || '<span style="grid-column:span 2;color:#6b7280">No se pudieron extraer datos</span>';
+  // Si falla, se dice por qué (antes solo "No se pudieron extraer datos")
+  const motivo = errExtraccion ? esc(errorLegible(errExtraccion)) : 'El documento no trae datos reconocibles.';
+  grid.innerHTML = gridHtml || `<span style="grid-column:span 2;color:#6b7280">No se pudieron extraer datos. ${motivo}</span>`;
   input.value = '';
 }
 
