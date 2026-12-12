@@ -51,7 +51,7 @@ La VM tiene **un solo usuario Linux (`equipo`)** para los tres y **una sola cuen
 
 **Reglas:**
 - **Cada persona trabaja solo en `~/ws/<usuario>`** (un *git worktree* propio). `~/hackathon-govtech` es el clon base: no se trabaja ahí ni se cambia su rama, porque se la cambiarías a los demás.
-- Ramas: cada rama tiene **un dueño**. Son tuyas las que empiezan por `<usuario>/` y las que te asignes con `asignar-rama <rama>` (sirve para nombres libres como `nucleo-sin-interfaz` o `feat/vendors`). Una rama ya asignada a otra persona no se puede reclamar. Para un tema nuevo, dentro de tu carpeta: `git switch -c <usuario>/<tema> origin/main`.
+- Ramas: cada rama tiene **un dueño**, asignado **automáticamente** por tu llave SSH: la rama sin dueño en la que hagas el primer commit o push queda a tu nombre en `~/.team/ramas.tsv` (también son tuyas las que empiezan por `<usuario>/`). El nombre es libre (`nucleo-sin-interfaz`, `feat/precios`…). Una rama que ya es de otra persona no se puede tocar. Para un tema nuevo, dentro de tu carpeta: `git switch -c <rama> origin/main`. Opcional: `asignar-rama <rama>` la reserva antes de empezar.
 - Ramas actuales: `nucleo-sin-interfaz` (Daniel), `feat/vendors` (Juan). La asignación real vive en `~/.team/ramas.tsv`.
 - **Después de cada cambio verificado** (corre, o pasa su prueba): commit + `git push -u origin HEAD` **a tu rama**. Así nada se pierde y los demás ven tu avance.
 - Hooks activos (`~/.team/hooks`), que bloquean:

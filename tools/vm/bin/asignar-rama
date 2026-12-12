@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Uso: asignar-rama <rama>   — registra una rama existente o nueva como tuya
+# Uso: asignar-rama <rama>   — reserva una rama (opcional: el primer commit/push la asigna solo)
 set -euo pipefail
 [[ $# -eq 1 ]] || { echo "Uso: asignar-rama <rama>"; exit 1; }
 u=$(quien-soy | sed -n 's/^usuario=\([^ ]*\).*/\1/p'); [[ -n "$u" ]] || exit 1

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Uso: _reclamar_rama <rama>. Sale 0 si la rama es de $DEV_USER (la asigna si no tenía dueño).
+b="$1"
+[[ -n "${DEV_USER:-}" ]] || { echo "✋ No sé quién eres. Corre 'quien-soy' o 'registrarme'." >&2; exit 1; }
+[[ "$b" != "main" ]] || { echo "✋ main no tiene dueño: se integra por Pull Request." >&2; exit 1; }
+if d=$(_rama_duenio "$b"); then
+  [[ "$d" == "$DEV_USER" ]] && exit 0
+  echo "✋ La rama '$b' es de '$d', no tuya." >&2; exit 1
+fi
+printf '%s\t%s\n' "$b" "$DEV_USER" >> "$HOME/.team/ramas.tsv"
+echo "🔖 Rama '$b' asignada a $DEV_USER." >&2

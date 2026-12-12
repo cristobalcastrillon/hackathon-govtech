@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-if [[ -z "${DEV_USER:-}" ]]; then
-  echo "✋ No sé quién eres. Corre 'quien-soy' o 'registrarme'." >&2; exit 1; fi
 while read -r lref lsha rref rsha; do
-  b="${rref#refs/heads/}"
-  if [[ "$b" == "main" ]]; then
-    echo "✋ Push directo a main bloqueado. Abre un Pull Request." >&2; exit 1; fi
-  d=$(_rama_duenio "$b") || { echo "✋ La rama '$b' no tiene dueño. Corre: asignar-rama $b" >&2; exit 1; }
-  if [[ "$d" != "$DEV_USER" ]]; then
-    echo "✋ '$b' es de '$d'. Solo puedes hacer push a tus ramas." >&2; exit 1; fi
+  _reclamar_rama "${rref#refs/heads/}" || exit 1
 done
 exit 0
