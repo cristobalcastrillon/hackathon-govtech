@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CumplimientoPRO</title>
 <link rel="stylesheet" href="/static/style.css?v=20261009a">
+<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
 </head>
 <body>
 
@@ -57,14 +58,14 @@
     </div>
 
     <!-- Suscripción -->
-    <div id="sub-bar" style="padding:8px 12px;margin:4px 8px;border-radius:8px;background:rgba(254,230,0,.08);border:1px solid rgba(254,230,0,.2);display:none">
+    <div id="sub-bar" style="padding:8px 12px;margin:4px 8px;border-radius:8px;background:rgba(99,91,255,.08);border:1px solid rgba(99,91,255,.2);display:none">
       <div style="font-size:10px;color:#cbd5e1;text-transform:uppercase;font-weight:600">Plan</div>
-      <div style="font-size:13px;font-weight:700;color:#FEE600" id="sub-plan-label">—</div>
+      <div style="font-size:13px;font-weight:700;color:#80e9ff" id="sub-plan-label">—</div>
       <div style="font-size:11px;color:rgba(255,255,255,.8);margin-top:2px" id="sub-consultas-label">—</div>
       <div style="height:4px;background:rgba(255,255,255,.15);border-radius:2px;margin-top:4px;overflow:hidden" aria-hidden="true">
-        <div id="sub-bar-fill" style="height:100%;background:#FEE600;border-radius:2px;width:0;transition:width .3s"></div>
+        <div id="sub-bar-fill" style="height:100%;background:#635bff;border-radius:2px;width:0;transition:width .3s"></div>
       </div>
-      <a href="/planes" style="font-size:10px;color:#FEE600;text-decoration:none;margin-top:4px;display:inline-block">Gestionar plan</a>
+      <a href="/planes" style="font-size:10px;color:#80e9ff;text-decoration:none;margin-top:4px;display:inline-block">Gestionar plan</a>
     </div>
 
     <!-- Footer usuario -->
@@ -75,11 +76,11 @@
           <div class="user-name" id="user-nombre">...</div>
           <div class="user-role" id="user-rol">...</div>
         </div>
-        <a href="/admin" id="btn-admin" style="display:none;color:#FEE600;font-size:11px;text-decoration:none;padding:4px 8px;border-radius:4px;background:rgba(254,230,0,.15)" title="Panel Admin">Admin</a>
+        <a href="/admin" id="btn-admin" style="display:none;color:#80e9ff;font-size:11px;text-decoration:none;padding:4px 8px;border-radius:4px;background:rgba(99,91,255,.15)" title="Panel Admin">Admin</a>
         <a href="/wallet" style="color:rgba(255,255,255,.85);font-size:11px;text-decoration:none;padding:4px 8px;border-radius:4px;background:rgba(255,255,255,.1)" title="Mi Wallet" aria-label="Mi Wallet">
           <svg viewBox="0 0 24 24" aria-hidden="true" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;vertical-align:middle"><path d="M21 12V7H5a2 2 0 010-4h14v4M21 12v5H5a2 2 0 000 4h16v-5M21 12H9"/></svg>
         </a>
-        <a href="/planes" id="btn-comprar" style="display:none;color:#203b5c;font-size:11px;text-decoration:none;padding:4px 10px;border-radius:4px;background:#FEE600;font-weight:700" title="Ver planes">Planes</a>
+        <a href="/planes" id="btn-comprar" style="display:none;color:#0a2540;font-size:11px;text-decoration:none;padding:4px 10px;border-radius:4px;background:#635bff;font-weight:700" title="Ver planes">Planes</a>
         <button type="button" class="btn-logout" onclick="logout()" title="Cerrar sesión" aria-label="Cerrar sesión">
           <svg viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2">
             <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/>
