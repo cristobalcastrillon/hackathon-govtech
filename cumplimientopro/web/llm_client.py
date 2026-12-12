@@ -33,16 +33,26 @@ except ImportError:
     _HAS_OPENAI = False
     OpenAI = None  # type: ignore
 
-# Proveedor: "openai" (por defecto) o "gemini". Gemini se usa por su API compatible con
-# OpenAI (mismo SDK y formato de mensajes), con la clave GEMINI_API_KEY.
+# Proveedor: "openai" (por defecto), "gemini" o "vertex". Los dos de Google se usan por su
+# API compatible con OpenAI (mismo SDK y formato de mensajes):
+#   gemini → Gemini API (AI Studio), clave GEMINI_API_KEY.
+#   vertex → Vertex AI con clave de API de Google Cloud (VERTEX_API_KEY, formato "AQ.…") en
+#            el proyecto VERTEX_PROJECT. Vertex no acepta la clave como "Bearer": va en el
+#            encabezado x-goog-api-key, y los modelos llevan el prefijo "google/".
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openai").strip().lower()
+ES_GOOGLE = LLM_PROVIDER in ("gemini", "vertex")
 GEMINI_BASE_URL = (os.environ.get("GEMINI_BASE_URL")
                    or "https://generativelanguage.googleapis.com/v1beta/openai/")
+VERTEX_PROJECT = os.environ.get("VERTEX_PROJECT", "").strip()
+VERTEX_LOCATION = os.environ.get("VERTEX_LOCATION", "").strip() or "global"
+VERTEX_BASE_URL = os.environ.get("VERTEX_BASE_URL") or (
+    f"https://aiplatform.googleapis.com/v1/projects/{VERTEX_PROJECT}/locations/"
+    f"{VERTEX_LOCATION}/endpoints/openapi")
 # Modelo por defecto. Override por env var LLM_MODEL.
 # Con Gemini, gemini-2.5-flash-lite es el más barato vigente (gemini-2.5-flash ahora se
 # redirige a gemini-3.5-flash-lite, que cuesta más).
 DEFAULT_MODEL = os.environ.get("LLM_MODEL") or (
-    "gemini-2.5-flash-lite" if LLM_PROVIDER == "gemini" else "gpt-6-luna")
+    "gemini-2.5-flash-lite" if ES_GOOGLE else "gpt-6-luna")
 # Reasoning effort: bajo evita gastar tokens en "thinking" interno (GPT-5/GPT-6).
 # Valores según el modelo: none | minimal | low | medium | high (gpt-6-luna no acepta minimal)
 REASONING_EFFORT = os.environ.get("LLM_REASONING_EFFORT") or "low"
@@ -86,7 +96,7 @@ def describir_error(e: Exception) -> LLMError:
     status = getattr(e, "status_code", None)
     motivo = _motivo_proveedor(getattr(e, "body", None)) or str(e)
     if "api key" in motivo.lower() or status in (401, 403):
-        clave = "GEMINI_API_KEY" if LLM_PROVIDER == "gemini" else "OPENAI_API_KEY"
+        clave = {"gemini": "GEMINI_API_KEY", "vertex": "VERTEX_API_KEY"}.get(LLM_PROVIDER, "OPENAI_API_KEY")
         texto = (f"La clave de la IA no es válida o no tiene permiso ({clave}): {motivo}. "
                  "Hay que renovarla en la configuración del servidor.")
     else:
@@ -96,22 +106,52 @@ def describir_error(e: Exception) -> LLMError:
 _client: OpenAI | None = None
 
 
+def nombre_modelo(modelo: str) -> str:
+    """Nombre del modelo como lo espera el proveedor (Vertex: "google/<modelo>")."""
+    if LLM_PROVIDER == "vertex" and "/" not in modelo:
+        return f"google/{modelo}"
+    return modelo
+
+
+def crear_cliente(timeout: float = None, max_retries: int = None) -> OpenAI:
+    """Cliente del proveedor configurado (también lo usa estados_financieros.py)."""
+    if not _HAS_OPENAI:
+        raise RuntimeError("openai SDK no instalado. Agrégalo a requirements.txt: openai>=1.50")
+    timeout = LLM_TIMEOUT if timeout is None else timeout
+    max_retries = LLM_MAX_RETRIES if max_retries is None else max_retries
+    if LLM_PROVIDER == "vertex":
+        api_key = os.environ.get("VERTEX_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")
+        if not api_key:
+            raise RuntimeError("VERTEX_API_KEY no está configurado en el entorno.")
+        if not VERTEX_PROJECT and not os.environ.get("VERTEX_BASE_URL"):
+            raise RuntimeError("VERTEX_PROJECT no está configurado en el entorno.")
+
+        # El SDK siempre agrega "Authorization: Bearer <clave>" y Vertex rechaza la petición
+        # si llega: se quita justo antes de enviar, y la clave va en x-goog-api-key.
+        import openai as _oa
+
+        def _sin_bearer(request):
+            request.headers.pop("Authorization", None)
+
+        http = _oa.DefaultHttpxClient(timeout=timeout, event_hooks={"request": [_sin_bearer]})
+        return OpenAI(api_key=api_key, base_url=VERTEX_BASE_URL, timeout=timeout,
+                      max_retries=max_retries, http_client=http,
+                      default_headers={"x-goog-api-key": api_key})
+    if LLM_PROVIDER == "gemini":
+        api_key = os.environ.get("GEMINI_API_KEY", "")
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY no está configurado en el entorno.")
+        return OpenAI(api_key=api_key, base_url=GEMINI_BASE_URL, timeout=timeout, max_retries=max_retries)
+    api_key = os.environ.get("OPENAI_API_KEY", "")
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY no está configurado en el entorno.")
+    return OpenAI(api_key=api_key, timeout=timeout, max_retries=max_retries)
+
+
 def _get_client() -> OpenAI:
     global _client
     if _client is None:
-        if not _HAS_OPENAI:
-            raise RuntimeError("openai SDK no instalado. Agrégalo a requirements.txt: openai>=1.50")
-        if LLM_PROVIDER == "gemini":
-            api_key = os.environ.get("GEMINI_API_KEY", "")
-            if not api_key:
-                raise RuntimeError("GEMINI_API_KEY no está configurado en el entorno.")
-            _client = OpenAI(api_key=api_key, base_url=GEMINI_BASE_URL,
-                             timeout=LLM_TIMEOUT, max_retries=LLM_MAX_RETRIES)
-            return _client
-        api_key = os.environ.get("OPENAI_API_KEY", "")
-        if not api_key:
-            raise RuntimeError("OPENAI_API_KEY no está configurado en el entorno.")
-        _client = OpenAI(api_key=api_key, timeout=LLM_TIMEOUT, max_retries=LLM_MAX_RETRIES)
+        _client = crear_cliente()
     return _client
 
 
@@ -148,7 +188,7 @@ class GenerativeModel:
             response_format = {"type": "json_object"}
 
         params = {
-            "model": self.model_name,
+            "model": nombre_modelo(self.model_name),
             "messages": messages,
         }
         # reasoning_effort solo aplica a modelos de razonamiento: OpenAI (GPT-5, GPT-6, o-series) y
@@ -274,6 +314,9 @@ class GenerativeModel:
                 "type": "image_url",
                 "image_url": {"url": f"data:{mime_type};base64,{data}"},
             }
+        if mime_type == "application/pdf" and LLM_PROVIDER == "vertex":
+            # Vertex no acepta partes "file": el PDF va como data URL en image_url
+            return {"type": "image_url", "image_url": {"url": f"data:application/pdf;base64,{data}"}}
         if mime_type == "application/pdf":
             return {
                 "type": "file",

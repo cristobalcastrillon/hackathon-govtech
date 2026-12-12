@@ -60,3 +60,24 @@ def test_error_generico_trae_motivo():
         status_code = 400
         body = {"error": {"message": "Unsupported parameter: reasoning_effort"}}
     assert "Unsupported parameter" in str(L.describir_error(Otro("Error code: 400")))
+
+
+def test_vertex_prefijo_de_modelo_y_pdf_como_image_url(monkeypatch):
+    monkeypatch.setattr(L, "LLM_PROVIDER", "vertex")
+    assert L.nombre_modelo("gemini-4-hydrogen") == "google/gemini-4-hydrogen"
+    assert L.nombre_modelo("google/gemini-2.5-flash") == "google/gemini-2.5-flash"
+    parte = L.GenerativeModel._build_media_part("application/pdf", b"%PDF-1.4")
+    assert parte["type"] == "image_url" and parte["image_url"]["url"].startswith("data:application/pdf;base64,")
+
+
+def test_vertex_envia_la_clave_en_x_goog_api_key_sin_bearer(monkeypatch):
+    monkeypatch.setattr(L, "LLM_PROVIDER", "vertex")
+    monkeypatch.setattr(L, "VERTEX_PROJECT", "proyecto-prueba")
+    monkeypatch.setenv("VERTEX_API_KEY", "AQ.clave-de-prueba")
+    c = L.crear_cliente()
+    assert c.default_headers.get("x-goog-api-key") == "AQ.clave-de-prueba"
+    import httpx2
+    req = httpx2.Request("POST", "https://aiplatform.googleapis.com/x", headers={"Authorization": "Bearer AQ.x"})
+    for hook in c._client.event_hooks["request"]:
+        hook(req)
+    assert "Authorization" not in req.headers
