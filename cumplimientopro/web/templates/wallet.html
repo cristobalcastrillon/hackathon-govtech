@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Mi Wallet — CumplimientoPRO</title>
 <style>
-:root{--azul:#203b5c;--amarillo:#FEE600;--verde:#22c55e;--rojo:#dc2626;--gris:#6b7280;--bg:#f4f6f9}
+:root{--azul:#0a2540;--amarillo:#635bff;--verde:#22c55e;--rojo:#dc2626;--gris:#425466;--bg:#f6f9fc}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:#111827;min-height:100vh}
 
@@ -34,10 +34,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .badge-green{background:#dcfce7;color:#16a34a}
 .badge-yellow{background:#fef9c3;color:#ca8a04}
 .badge-red{background:#fee2e2;color:#dc2626}
-.badge-gray{background:#f3f4f6;color:#6b7280}
+.badge-gray{background:#f3f4f6;color:#425466}
 
 /* PROGRESS BAR */
-.progress-wrap{height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden;margin-top:10px}
+.progress-wrap{height:6px;background:#e3e8ee;border-radius:3px;overflow:hidden;margin-top:10px}
 .progress-fill{height:100%;border-radius:3px;transition:width .4s}
 
 /* SECCIONES */
@@ -50,7 +50,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 /* TABLA */
 table{width:100%;border-collapse:collapse}
 th{font-size:11px;color:var(--gris);text-transform:uppercase;font-weight:600;padding:10px 20px;text-align:left;background:#fafafa;border-bottom:1px solid #f3f4f6}
-td{padding:12px 20px;font-size:13px;color:#374151;border-bottom:1px solid #f9fafb}
+td{padding:12px 20px;font-size:13px;color:#374151;border-bottom:1px solid #f6f9fc}
 tr:last-child td{border-bottom:none}
 tr:hover td{background:#fafafa}
 .empty-row td{text-align:center;color:var(--gris);padding:28px;font-size:13px}
@@ -69,13 +69,13 @@ tr:hover td{background:#fafafa}
 }
 
 /* PLAN CARD DESTACADA */
-.plan-card{padding:20px;background:linear-gradient(135deg,var(--azul),#2d5a8e);color:#fff;border-radius:12px;margin:0 20px 20px;position:relative;overflow:hidden}
+.plan-card{padding:20px;background:linear-gradient(135deg,var(--azul),#1a3a5f);color:#fff;border-radius:12px;margin:0 20px 20px;position:relative;overflow:hidden}
 .plan-card::after{content:'';position:absolute;right:-20px;top:-20px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.05)}
 .plan-name{font-size:18px;font-weight:800;margin-bottom:2px}
 .plan-dates{font-size:12px;color:rgba(255,255,255,.6);margin-bottom:14px}
 .plan-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
 .plan-stat-label{font-size:10px;color:rgba(255,255,255,.5);text-transform:uppercase;font-weight:600}
-.plan-stat-val{font-size:20px;font-weight:800;color:#FEE600}
+.plan-stat-val{font-size:20px;font-weight:800;color:#80e9ff}
 .plan-stat-sub{font-size:11px;color:rgba(255,255,255,.5)}
 .no-plan{padding:32px 20px;text-align:center}
 .no-plan-icon{font-size:40px;margin-bottom:12px}
@@ -85,7 +85,7 @@ tr:hover td{background:#fafafa}
 /* ESTADO CHIPS */
 .chip{display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600}
 .chip-activa,.chip-aprobado{background:#dcfce7;color:#16a34a}
-.chip-reemplazada,.chip-anulado{background:#f3f4f6;color:#6b7280}
+.chip-reemplazada,.chip-anulado{background:#f3f4f6;color:#425466}
 .chip-pendiente{background:#fef9c3;color:#ca8a04}
 .chip-rechazado,.chip-error{background:#fee2e2;color:#dc2626}
 
@@ -103,9 +103,9 @@ tr:hover td{background:#fafafa}
 .modal h2{font-size:18px;font-weight:800;color:var(--azul);margin-bottom:4px}
 .modal-sub{font-size:13px;color:var(--gris);margin-bottom:24px}
 .modal-row{display:flex;align-items:center;gap:12px;margin-bottom:16px}
-.qty-ctrl{display:flex;align-items:center;gap:0;border:2px solid #e5e7eb;border-radius:10px;overflow:hidden}
+.qty-ctrl{display:flex;align-items:center;gap:0;border:2px solid #e3e8ee;border-radius:10px;overflow:hidden}
 .qty-btn{width:40px;height:44px;background:#f3f4f6;border:none;font-size:20px;cursor:pointer;color:var(--azul);font-weight:700;transition:background .1s}
-.qty-btn:hover{background:#e5e7eb}
+.qty-btn:hover{background:#e3e8ee}
 .qty-input{width:70px;height:44px;border:none;text-align:center;font-size:18px;font-weight:700;color:var(--azul);outline:none}
 .precio-preview{background:#f0f4ff;border-radius:10px;padding:14px 16px;margin-bottom:20px}
 .precio-preview .label{font-size:11px;color:var(--gris);text-transform:uppercase;font-weight:600;margin-bottom:4px}
@@ -118,6 +118,7 @@ tr:hover td{background:#fafafa}
 .wompi-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--gris);margin-top:10px}
 .wompi-badge svg{width:14px;height:14px}
 </style>
+<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
 </head>
 <body>
 
@@ -331,7 +332,7 @@ async function cargar(){
     if(sub && c.tiene_plan){
       const usadas=c.usadas||0;const total=c.total||0;const adicionales=c.consultas_adicionales||0;
       const pct=total>0?Math.round((usadas/total)*100):0;
-      const colorBar=pct>=90?'#dc2626':pct>=70?'#f97316':'#FEE600';
+      const colorBar=pct>=90?'#dc2626':pct>=70?'#f97316':'#635bff';
       const btnRecarga = c.costo_consulta_adicional > 0
         ? `<button type="button" onclick="abrirModal()" style="margin-top:16px;background:var(--amarillo);color:var(--azul);border:none;padding:9px 20px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px">
             ⚡ Comprar créditos adicionales
@@ -369,7 +370,7 @@ async function cargar(){
           <td>${chip(s.estado||s.sub_estado)}</td>
           <td>${esc(fmt(s.fecha_inicio))}</td>
           <td>${esc(fmt(s.fecha_fin))}</td>
-          <td>${esc(s.consultas_usadas||0)} / ${esc(s.consultas_incluidas||0)}${s.consultas_adicionales?` <span style="color:#4b5563;font-size:11px">(+${esc(s.consultas_adicionales)} extra)</span>`:''}</td>
+          <td>${esc(s.consultas_usadas||0)} / ${esc(s.consultas_incluidas||0)}${s.consultas_adicionales?` <span style="color:#425466;font-size:11px">(+${esc(s.consultas_adicionales)} extra)</span>`:''}</td>
         </tr>`).join('');
     }
 
@@ -382,14 +383,14 @@ async function cargar(){
         const concepto=p.concepto||'Suscripción';
         const esRecarga=p.wompi_referencia?.startsWith('RECARGA-');
         const btnVerificar = p.estado==='pendiente' && p.wompi_referencia
-          ? `<button type="button" data-ref="${esc(p.wompi_referencia)}" class="btn-verificar" style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid #d1d5db;background:#f9fafb;cursor:pointer;color:#374151">🔄 Verificar</button>`
+          ? `<button type="button" data-ref="${esc(p.wompi_referencia)}" class="btn-verificar" style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid #d1d5db;background:#f6f9fc;cursor:pointer;color:#374151">🔄 Verificar</button>`
           : '';
         return`<tr>
           <td>${esc(fmt(p.created_at))}</td>
           <td>${esRecarga?'🔄 Recarga de consultas':'📋 '+esc(concepto)}</td>
           <td><strong>${esc(money(p.monto))}</strong></td>
           <td>${chip(p.estado)}${btnVerificar}</td>
-          <td style="font-size:11px;color:#4b5563;font-family:monospace" title="${esc(p.wompi_referencia||'')}">${esc((p.wompi_referencia||'—').substring(0,24))}${p.wompi_referencia&&p.wompi_referencia.length>24?'…':''}</td>
+          <td style="font-size:11px;color:#425466;font-family:monospace" title="${esc(p.wompi_referencia||'')}">${esc((p.wompi_referencia||'—').substring(0,24))}${p.wompi_referencia&&p.wompi_referencia.length>24?'…':''}</td>
         </tr>`;
       }).join('');
       pagosTbody.querySelectorAll('.btn-verificar').forEach(b => b.addEventListener('click', () => verificarPago(b.dataset.ref, b)));

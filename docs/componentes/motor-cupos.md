@@ -61,9 +61,10 @@ El motor solo usa la librería estándar de Python (sin dependencias nuevas).
 ```bash
 ~/.venvs/cumpli/bin/python -m pytest backend/tests -q   # 36 pruebas: motor, libro, concurrencia y API
 ```
-En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón amarillo **Cupos** de la barra superior. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
+En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupos** de la barra inferior del menú lateral. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-12 — Integrado `origin/proveedores` `4d869d7` (tema visual nuevo de la app, NIT desde RUT/cámara). Sin cambios en el motor; el botón **Cupos** toma los colores del tema nuevo.
 - 2026-12-12 — Integrado `origin/proveedores` `13fd69c` (IA Vertex, RUT sin IA). Sin cambios en el motor; `.env.example` conserva las variables de ambos lados.
 - 2026-12-12 — Primera versión: motor difuso (R1–R9) con reparto con techo, pisos, fase y reserva; libro de eventos con hashes encadenados y concurrencia segura; escenario demo simulado; API y pantalla `/cupos` en la app de proveedores; 36 pruebas.
 

@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin — CumplimientoPRO</title>
 <style>
-:root { --azul:#203b5c; --amarillo:#FEE600; --verde:#22c55e; --rojo:#dc2626; --naranja:#f59e0b; --gris:#6b7280; --gris-bg:#f4f6f9; --gris-brd:#e5e7eb; }
+:root { --azul:#0a2540; --amarillo:#635bff; --verde:#22c55e; --rojo:#dc2626; --naranja:#f59e0b; --gris:#425466; --gris-bg:#f6f9fc; --gris-brd:#e3e8ee; }
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--gris-bg);color:#1a1a1a}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--gris-bg);color:#0a2540}
 .topbar{background:var(--azul);color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:100}
 .topbar h1{font-size:18px;font-weight:700;flex:1}
 .topbar .logo{color:var(--amarillo);font-weight:800;font-size:20px}
@@ -28,21 +28,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{background:var(--gris-bg);padding:10px 12px;text-align:left;font-weight:600;color:var(--azul);border-bottom:2px solid var(--gris-brd);white-space:nowrap}
 td{padding:10px 12px;border-bottom:1px solid var(--gris-brd);vertical-align:middle}
-tr:hover td{background:rgba(32,59,92,.02)}
+tr:hover td{background:rgba(10,37,64,.02)}
 .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600}
 .badge-green{background:#dcfce7;color:#166534}
 .badge-red{background:#fee2e2;color:#991b1b}
 .badge-yellow{background:#fef9c3;color:#854d0e}
 .badge-blue{background:#dbeafe;color:#1e40af}
-.badge-gray{background:#f3f4f6;color:#6b7280}
+.badge-gray{background:#f3f4f6;color:#425466}
 .btn{padding:7px 14px;border-radius:6px;border:none;font-size:12px;font-weight:600;cursor:pointer;transition:.2s}
 .btn-primary{background:var(--azul);color:#fff}.btn-primary:hover{opacity:.9}
 .btn-yellow{background:var(--amarillo);color:var(--azul)}.btn-yellow:hover{opacity:.9}
 .btn-green{background:var(--verde);color:#fff}.btn-green:hover{opacity:.9}
 .btn-red{background:var(--rojo);color:#fff}.btn-red:hover{opacity:.9}
 .btn-sm{padding:4px 10px;font-size:11px}
-input,select{padding:7px 10px;border:1px solid var(--gris-brd);border-radius:6px;font-size:13px;color:#1a1a1a}
-input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 2px rgba(32,59,92,.1)}
+input,select{padding:7px 10px;border:1px solid var(--gris-brd);border-radius:6px;font-size:13px;color:#0a2540}
+input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 2px rgba(10,37,64,.1)}
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;align-items:center;justify-content:center}
 .modal-bg.show{display:flex}
 .modal{background:#fff;border-radius:12px;padding:24px;width:90%;max-width:500px;max-height:80vh;overflow-y:auto}
@@ -53,6 +53,7 @@ input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 
 .hidden{display:none}
 .money{font-family:'SF Mono',Monaco,monospace;font-weight:600}
 </style>
+<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
 </head>
 <body>
 <div class="topbar">
@@ -356,7 +357,7 @@ async function guardarPassword() {
   const b = document.createElement('strong'); b.textContent = document.getElementById('pwd-user-nombre').value; div.append(b);
   div.append('.'); div.append(document.createElement('br')); div.append('Nueva contraseña: ');
   const code = document.createElement('code');
-  code.style.cssText = 'background:#e5e7eb;padding:2px 6px;border-radius:4px;user-select:all';
+  code.style.cssText = 'background:#e3e8ee;padding:2px 6px;border-radius:4px;user-select:all';
   code.textContent = nueva; div.append(code);
 }
 
