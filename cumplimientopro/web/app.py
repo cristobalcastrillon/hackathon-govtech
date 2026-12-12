@@ -782,6 +782,7 @@ def api_wallet():
         "suscripciones": subs,
         "pagos":     pagos,
         "consultas": consultas,
+        "modo_libre": MODO_LIBRE,   # BUG-13
     })
 
 
@@ -1016,12 +1017,30 @@ def api_job_status(job_id):
     # Incluir job_id y progreso general en la respuesta
     resp = dict(job)
     resp["job_id"] = job_id
-    total = job.get("total_listas", 0)
-    completadas = job.get("completadas", 0)
+    # Jobs cargados de la base no traen los contadores: se derivan del progreso (BUG-02)
+    hechas_prog, total_prog = db.contadores_job(job)
+    total = job.get("total_listas") or total_prog
+    completadas = job.get("completadas") or hechas_prog
     resp["total_listas"] = total
     resp["completadas"] = completadas
     resp["porcentaje"] = round((completadas / total * 100) if total > 0 else 0)
     return jsonify(resp)
+
+
+@app.route("/api/job/<job_id>/reintentar", methods=["POST"])
+@rate_limit("30 per hour")
+@login_required
+def api_job_reintentar(job_id):
+    """Reintenta solo las fuentes no consultadas de un job (BUG-04). No descuenta cupo:
+    la consulta ya se cobró al lanzarla."""
+    job = bus.get_job(job_id)
+    if not job or not _job_es_de_empresa(job):
+        return jsonify({"error": "Job no encontrado"}), 404
+    try:
+        nuevo = bus.lanzar_reintento(job_id)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"job_id": nuevo, "ok": True})
 
 
 def _guardar_resultados_job(job: dict):
@@ -1136,12 +1155,41 @@ def api_reportes():
 
 
 # ── Reporte detallado ─────────────────────────────────────────────
+def _sin_markdown(texto: str) -> str:
+    """Texto plano a partir del markdown simple de los resúmenes (negritas, títulos,
+    viñetas), para las secciones que no lo renderizan."""
+    t = re.sub(r"(\*\*|__)(.+?)\1", r"\2", texto or "")
+    t = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", t)
+    t = re.sub(r"(?m)^\s*[-*]\s+", "• ", t)
+    return t.replace("**", "").strip()
+
+
+_PAGINA_NO_ENCONTRADO = """<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reporte no encontrado · CumplimientoPRO</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f3f4f6;color:#203b5c}
+  main{background:#fff;border-radius:12px;padding:32px 40px;max-width:420px;text-align:center;
+       box-shadow:0 4px 20px rgba(0,0,0,.08)}
+  h1{font-size:20px;margin:0 0 8px} p{color:#4b5563;font-size:14px;line-height:1.5}
+  a{display:inline-block;margin-top:12px;padding:8px 16px;border-radius:8px;background:#203b5c;
+    color:#fff;text-decoration:none;font-weight:600}
+</style></head>
+<body><main>
+  <h1>Reporte no encontrado</h1>
+  <p>El reporte no existe o no pertenece a tu empresa. Revisa «Reportes generados» en la aplicación.</p>
+  <a href="/">Volver a CumplimientoPRO</a>
+</main></body></html>"""
+
+
 @app.route("/reporte/<job_id>")
 @login_required
 def reporte(job_id):
     job = bus.get_job(job_id)
     if not job or not _job_es_de_empresa(job):
-        return "Reporte no encontrado", 404
+        # BUG-19: página con título, estilos y enlace para volver
+        return _PAGINA_NO_ENCONTRADO, 404, {"Content-Type": "text/html; charset=utf-8"}
     try:
         return _generar_reporte(job_id)
     except Exception:
@@ -1175,6 +1223,30 @@ def _fecha_co(iso):
     return d.astimezone(_TZ_CO).strftime("%Y-%m-%d %H:%M")
 
 
+# Campos de un registro en el reporte: primero por qué coincide, con etiquetas legibles.
+_ETIQUETAS_CAMPO = {
+    "coincide_por": "Por qué coincide", "nombre": "Nombre en la fuente",
+    "alias_coincidente": "Alias que coincide", "notificacion": "Notificación",
+    "coincidencia": "Nivel de coincidencia", "score": "Similitud (0–1)", "tipo": "Tipo",
+    "programa": "Programa", "nacionalidad": "Nacionalidad", "fecha_nacimiento": "Fecha de nacimiento",
+    "observaciones": "Observaciones", "fuente": "Fuente", "id_ofac": "ID OFAC",
+    "id_interpol": "ID Interpol", "url": "Ficha",
+}
+# Internos: ya quedan explicados en "Por qué coincide"
+_CAMPOS_OCULTOS = {"match_on", "valor_coincidente", "tipo_notificacion", "raw"}
+
+
+def _campos_registro(reg: dict) -> dict:
+    campos = {k: str(v) for k, v in reg.items()
+              if k != "screenshot_url" and k not in _CAMPOS_OCULTOS
+              and v not in (None, "") and isinstance(v, (str, int, float)) and len(str(v)) < 2000}
+    orden = [k for k in _ETIQUETAS_CAMPO if k in campos] + [k for k in campos if k not in _ETIQUETAS_CAMPO]
+    return {k: campos[k] for k in orden}
+
+
+app.jinja_env.globals["ETIQUETAS_CAMPO"] = _ETIQUETAS_CAMPO
+
+
 def _entrada_reporte(r):
     """Fila de reporte de una fuente, con el estado unificado de buscadores."""
     lid = r.get("lista_id", "")
@@ -1190,8 +1262,7 @@ def _entrada_reporte(r):
         if reg.get("analisis"):
             registros_detalle.append({"analisis": reg["analisis"], "campos": {}})
         else:
-            campos = {k: str(v) for k, v in reg.items()
-                      if k != "screenshot_url" and v and isinstance(v, (str, int, float)) and len(str(v)) < 500}
+            campos = _campos_registro(reg)
             if campos:
                 registros_detalle.append({"analisis": "", "campos": campos})
     estado = r.get("estado", "limpio")
@@ -1309,6 +1380,7 @@ def _generar_reporte(job_id):
                 break
         if not resumen_ejecutivo:
             resumen_ejecutivo = resumen[:300]
+        resumen_ejecutivo = _sin_markdown(resumen_ejecutivo)   # BUG-11: sin ** ni # literales
 
     # ── Agrupar por categoría ────────────────────────────────────
     grupos = {"internacional": [], "offshore": [], "colombia": [], "pep": [], "eeuu": []}
@@ -1413,7 +1485,8 @@ def api_planes():
 @login_required
 def api_suscripcion():
     _, empresa = get_current_user()
-    cupo = db.get_consultas_disponibles(empresa["id"])
+    cupo = dict(db.get_consultas_disponibles(empresa["id"]))
+    cupo["modo_libre"] = MODO_LIBRE   # BUG-13: mismo estado que la barra lateral
     return jsonify(cupo)
 
 
