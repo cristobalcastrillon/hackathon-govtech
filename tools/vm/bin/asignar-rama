@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Uso: asignar-rama <rama>   — registra una rama existente o nueva como tuya
+set -euo pipefail
+[[ $# -eq 1 ]] || { echo "Uso: asignar-rama <rama>"; exit 1; }
+u=$(quien-soy | sed -n 's/^usuario=\([^ ]*\).*/\1/p'); [[ -n "$u" ]] || exit 1
+b="$1"; [[ "$b" != "main" ]] || { echo "main no se asigna."; exit 1; }
+if d=$(_rama_duenio "$b"); then
+  [[ "$d" == "$u" ]] && { echo "La rama '$b' ya es tuya."; exit 0; }
+  echo "La rama '$b' ya es de '$d'. Coordínenlo y editen ~/.team/ramas.tsv."; exit 1
+fi
+printf '%s\t%s\n' "$b" "$u" >> ~/.team/ramas.tsv
+echo "Rama '$b' asignada a $u."
