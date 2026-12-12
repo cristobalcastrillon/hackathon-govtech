@@ -19,8 +19,10 @@ import captcha_utils as cu
 # ==============================================================
 
 # ── Constantes hardcodeadas (empresa consultante) ───────────────
-NOMBRE_EMPRESA = "Control & Risk"
-NIT_EMPRESA    = "901928149-0"
+# Empresa que figura como solicitante ante el portal. BUG-14: configurable para que
+# coincida con el registro de la empresa (los valores por defecto son los de siempre).
+NOMBRE_EMPRESA = os.environ.get("CUMPI_EMPRESA_NOMBRE") or "Control & Risk"
+NIT_EMPRESA    = os.environ.get("CUMPI_EMPRESA_NIT") or "901928149-0"
 
 # ── APIs ────────────────────────────────────────────────────────
 TWOCAPTCHA_API_KEY = os.environ.get("TWOCAPTCHA_API_KEY", "")

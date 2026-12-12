@@ -330,6 +330,15 @@ function _instalarDelegacion() {
     const item = e.target.closest('.hist-item');
     if (item && item.dataset.id) cargarConsulta(Number(item.dataset.id));
   });
+  // BUG-17: el error de un campo se borra en cuanto se corrige, no al siguiente Guardar
+  const formCP = document.getElementById('form-cp');
+  if (formCP) ['input', 'change'].forEach(ev => formCP.addEventListener(ev, e => {
+    const campo = e.target;
+    if (!campo || !campo.id || campo.getAttribute('aria-invalid') !== 'true') return;
+    campo.removeAttribute('aria-invalid');
+    const err = document.getElementById(`err-${campo.id}`);
+    if (err) { err.textContent = ''; err.hidden = true; }
+  }));
   const mensajes = document.getElementById('messages');
   if (mensajes) mensajes.addEventListener('click', e => {
     const btn = e.target.closest('[data-accion="reintentar-fallidas"]');
@@ -1128,8 +1137,16 @@ async function iniciarAnalisis() {
       : `Costo: ${costo} consulta(s) de tu plan (disponibles: ${sub.disponibles}).`,
   ];
   if (quitadas.length) lineas.push('', `No se consultarán por falta de datos: ${_describirQuitadas(quitadas)}.`);
-  lineas.push('', '¿Iniciar el análisis?');
-  if (!window.confirm(lineas.join('\n'))) {
+  // BUG-18: modal propio con el desglose de listas (antes window.confirm).
+  // El aviso de cancelación es solo de interfaz y no se guarda en la consulta (no es parte del análisis).
+  const nombresListas = Array.from(state.selectedListas).map(l => (state.listas[l] || {}).nombre || l);
+  const ok = await confirmarModal({
+    titulo: 'Confirmar análisis',
+    lineas: lineas.filter(Boolean),
+    detalle: nombresListas,
+    aceptar: 'Iniciar análisis',
+  });
+  if (!ok) {
     agregarMensajeSistema('Análisis cancelado. No se descontó ninguna consulta.');
     return;
   }
@@ -1189,6 +1206,42 @@ async function iniciarAnalisis() {
   state.job = ctx;
   cargarSesion().catch(() => {});   // refresca contador de consultas
   _programarPoll(ctx, 1500);
+}
+
+/** Modal de confirmación accesible (reemplaza window.confirm). Resuelve true/false. */
+function confirmarModal({ titulo, lineas = [], detalle = [], aceptar = 'Aceptar', cancelar = 'Cancelar' }) {
+  return new Promise(resolve => {
+    const previo = document.activeElement;
+    const ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.innerHTML = `<div class="modal modal-confirmar" role="dialog" aria-modal="true" aria-labelledby="conf-titulo">
+      <div class="modal-header"><h2 class="modal-title" id="conf-titulo">${esc(titulo)}</h2></div>
+      <div class="modal-body">
+        ${lineas.map(l => `<p class="conf-linea">${esc(l)}</p>`).join('')}
+        ${detalle.length ? `<details class="conf-detalle"><summary>Listas a consultar (${detalle.length})</summary>
+          <ul>${detalle.map(d => `<li>${esc(d)}</li>`).join('')}</ul></details>` : ''}
+        <div class="conf-acciones">
+          <button type="button" class="btn-secundario" data-r="0">${esc(cancelar)}</button>
+          <button type="button" class="btn-primario" data-r="1">${esc(aceptar)}</button>
+        </div>
+      </div>
+    </div>`;
+    const cerrar = r => {
+      document.removeEventListener('keydown', onKey, true);
+      ov.remove();
+      if (previo && previo.focus) previo.focus();
+      resolve(r);
+    };
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(false); } };
+    ov.addEventListener('click', e => {
+      if (e.target === ov) return cerrar(false);
+      const b = e.target.closest('[data-r]');
+      if (b) cerrar(b.dataset.r === '1');
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(ov);
+    ov.querySelector('[data-r="1"]').focus();
+  });
 }
 
 /** Burbuja de progreso de un análisis; listas = ítems iniciales "En espera…". */

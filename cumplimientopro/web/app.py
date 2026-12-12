@@ -782,6 +782,7 @@ def api_wallet():
         "suscripciones": subs,
         "pagos":     pagos,
         "consultas": consultas,
+        "modo_libre": MODO_LIBRE,   # BUG-13
     })
 
 
@@ -1154,12 +1155,41 @@ def api_reportes():
 
 
 # ── Reporte detallado ─────────────────────────────────────────────
+def _sin_markdown(texto: str) -> str:
+    """Texto plano a partir del markdown simple de los resúmenes (negritas, títulos,
+    viñetas), para las secciones que no lo renderizan."""
+    t = re.sub(r"(\*\*|__)(.+?)\1", r"\2", texto or "")
+    t = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", t)
+    t = re.sub(r"(?m)^\s*[-*]\s+", "• ", t)
+    return t.replace("**", "").strip()
+
+
+_PAGINA_NO_ENCONTRADO = """<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reporte no encontrado · CumplimientoPRO</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f3f4f6;color:#203b5c}
+  main{background:#fff;border-radius:12px;padding:32px 40px;max-width:420px;text-align:center;
+       box-shadow:0 4px 20px rgba(0,0,0,.08)}
+  h1{font-size:20px;margin:0 0 8px} p{color:#4b5563;font-size:14px;line-height:1.5}
+  a{display:inline-block;margin-top:12px;padding:8px 16px;border-radius:8px;background:#203b5c;
+    color:#fff;text-decoration:none;font-weight:600}
+</style></head>
+<body><main>
+  <h1>Reporte no encontrado</h1>
+  <p>El reporte no existe o no pertenece a tu empresa. Revisa «Reportes generados» en la aplicación.</p>
+  <a href="/">Volver a CumplimientoPRO</a>
+</main></body></html>"""
+
+
 @app.route("/reporte/<job_id>")
 @login_required
 def reporte(job_id):
     job = bus.get_job(job_id)
     if not job or not _job_es_de_empresa(job):
-        return "Reporte no encontrado", 404
+        # BUG-19: página con título, estilos y enlace para volver
+        return _PAGINA_NO_ENCONTRADO, 404, {"Content-Type": "text/html; charset=utf-8"}
     try:
         return _generar_reporte(job_id)
     except Exception:
@@ -1327,6 +1357,7 @@ def _generar_reporte(job_id):
                 break
         if not resumen_ejecutivo:
             resumen_ejecutivo = resumen[:300]
+        resumen_ejecutivo = _sin_markdown(resumen_ejecutivo)   # BUG-11: sin ** ni # literales
 
     # ── Agrupar por categoría ────────────────────────────────────
     grupos = {"internacional": [], "offshore": [], "colombia": [], "pep": [], "eeuu": []}
@@ -1431,7 +1462,8 @@ def api_planes():
 @login_required
 def api_suscripcion():
     _, empresa = get_current_user()
-    cupo = db.get_consultas_disponibles(empresa["id"])
+    cupo = dict(db.get_consultas_disponibles(empresa["id"]))
+    cupo["modo_libre"] = MODO_LIBRE   # BUG-13: mismo estado que la barra lateral
     return jsonify(cupo)
 
 

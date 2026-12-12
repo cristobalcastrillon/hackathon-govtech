@@ -196,11 +196,11 @@ def init_db():
     cnt = conn.execute("SELECT COUNT(*) as c FROM planes").fetchone()["c"]
     if cnt == 0:
         planes_default = [
-            ("Estandar", 12000, 0, 0, 12, 1, 0, 0, 0, 2, "estandar", 1),
+            ("Estándar", 12000, 0, 0, 12, 1, 0, 0, 0, 2, "estandar", 1),
             ("Cumplimiento", 100000, 10, 8000, 12, 1, 0, 0, 0, 2, "estandar", 2),
             ("Cumplimiento Pro", 350000, 100, 5000, 12, 1, 1, 1, 0, 2, "personalizado", 3),
-            ("Proteccion Integral", 425000, 200, 2100, 12, 1, 1, 1, 1, 999, "personalizado", 4),
-            ("Proteccion Integral Plus", 2050000, 1000, 2000, 18, 1, 1, 1, 1, 999, "personalizado", 5),
+            ("Protección Integral", 425000, 200, 2100, 12, 1, 1, 1, 1, 999, "personalizado", 4),
+            ("Protección Integral Plus", 2050000, 1000, 2000, 18, 1, 1, 1, 1, 999, "personalizado", 5),
         ]
         for p in planes_default:
             conn.execute(
@@ -210,6 +210,10 @@ def init_db():
                    max_usuarios, soporte, orden) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", p
             )
         conn.commit()
+    # BUG-20: tildes en los nombres de los planes ya sembrados (solo si siguen con el original)
+    for viejo, nuevo in (("Estandar", "Estándar"), ("Proteccion Integral", "Protección Integral"),
+                         ("Proteccion Integral Plus", "Protección Integral Plus")):
+        conn.execute("UPDATE planes SET nombre=? WHERE nombre=?", (nuevo, viejo))
     conn.commit()
     conn.close()
 

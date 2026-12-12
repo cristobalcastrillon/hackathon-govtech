@@ -292,9 +292,10 @@ async function cargar(){
 
     // Resumen
     document.getElementById('s-disponibles').textContent=c.tiene_plan?(c.disponibles??'—'):'—';
-    document.getElementById('s-total').textContent=c.tiene_plan?`de ${c.total} en plan`:'Sin plan activo';
+    const libre=!c.tiene_plan && d.modo_libre;   // BUG-13: igual que la barra lateral
+    document.getElementById('s-total').textContent=c.tiene_plan?`de ${c.total} en plan`:(libre?'Acceso libre · sin límite':'Sin plan activo');
     document.getElementById('s-usadas').textContent=c.tiene_plan?(c.usadas??0):'—';
-    document.getElementById('s-plan').textContent=c.plan_nombre||'Sin plan';
+    document.getElementById('s-plan').textContent=c.plan_nombre||(libre?'Acceso libre':'Sin plan');
     document.getElementById('s-adicionales').textContent=c.tiene_plan?(c.consultas_adicionales||0):'—';
     document.getElementById('s-costo').textContent=c.costo_consulta_adicional?`Costo adicional: ${money(c.costo_consulta_adicional)}`:'Incluidas en plan';
     // BUG-08: solo consultas con al menos un análisis lanzado
@@ -351,6 +352,8 @@ async function cargar(){
           </div>
           ${btnRecarga}
         </div>`;
+    } else if (libre) {
+      planBody.innerHTML=`<div class="no-plan"><div class="no-plan-icon">✅</div><p><strong>Acceso libre:</strong> consultas sin límite. Los análisis no descuentan consultas mientras este modo esté activo.</p></div>`;
     } else {
       planBody.innerHTML=`<div class="no-plan"><div class="no-plan-icon">📋</div><p>No tienes un plan activo. Adquiere un plan para comenzar a realizar consultas.</p><a href="/planes" class="btn-plan">Ver planes disponibles</a></div>`;
     }
