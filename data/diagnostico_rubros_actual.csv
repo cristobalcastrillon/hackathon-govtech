@@ -1,0 +1,7 @@
+rubro_id,nombre,macro_bloque,es_obra_civil,necesidad_pae_cop_m,peso_dano_pae_pct,peso_politica_inicial_pct,cupo_inicial_cop_m,ejecutado_secop_cop_m,comprometido_apoyos_cop_m,obligado_actual_cop_m,disponible_inicial_cop_m,brecha_pendiente_cop_m,cobertura_actual_pct,urgencia_0_100,severidad_0_100,vulnerabilidad_0_100,banda_actual
+VIVIENDA_ALBERGUE,Vivienda y Albergues,SOCIAL_INFRAESTRUCTURA_77,1,27746040,47.6,35.0,5705000,168507,700000,868507,4836493,26877533,3.13,95,98,88,P1
+EDUCACION,Educacion e Infraestructura Escolar,SOCIAL_INFRAESTRUCTURA_77,1,15155400,26.0,14.0,2282000,52157,0,52157,2229843,15103243,0.34,75,82,80,P2
+SALUD,Salud y Proteccion Social,SOCIAL_INFRAESTRUCTURA_77,0,4080300,7.0,12.0,1956000,48145,0,48145,1907855,4032155,1.18,98,85,86,P1
+AGUA_SANEAMIENTO,Agua Potable y Saneamiento Basico,SOCIAL_INFRAESTRUCTURA_77,1,3497400,6.0,10.0,1630000,56169,0,56169,1573831,3441231,1.61,96,80,90,P1
+VIAS_INFRAESTRUCTURA,"Vias, Puentes, Demolicion y Energia",SOCIAL_INFRAESTRUCTURA_77,1,3730560,6.4,6.0,978000,52157,0,52157,925843,3678403,1.4,84,78,76,P2
+REACTIVACION_PRODUCTIVA,Agro y Reactivacion Productiva Local,PRODUCTIVO_23,0,4080300,7.0,23.0,3749000,24072,0,24072,3724928,4056228,0.59,58,68,75,P3

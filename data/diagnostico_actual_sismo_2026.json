@@ -1,0 +1,386 @@
+{
+  "metadata": {
+    "evento": "Sismo 7.4 Mw del 10 de agosto de 2026 (Epicentro: San Jose del Palmar, Choco)",
+    "fuentes_oficiales": [
+      "PAE Nacional UNGRD (58,29 billones COP; 409 municipios en 16 deptos; 255.079 viviendas afectadas)",
+      "Decreto Legislativo 1379 de 2026 - Fondo Milagro (~15,3 billones; 77% social/infra + 23% productivo; bandas P1-P4)",
+      "4to Informe Transparencia Reconstruye (Transparencia por Colombia, corte 7 dic 2026: 1.871 contratos = 401.207M COP, 84% directos)",
+      "Compromisos privados y ONG estimados (>1 billon COP)"
+    ],
+    "nota_metodologica": "Cifras macroexactas de fuentes oficiales. El desglose interno de los 4 rubros menores (26.4% del PAE) y de los 401.207M contratados esta calibrado proporcionalmente para servir como semilla inicial editable del motor Fuzzy."
+  },
+  "presupuesto_actual": {
+    "moneda": "COP_MILLONES",
+    "fecha_corte": "2026-12-12",
+    "total_presupuesto_actual_cop_m": 16300000,
+    "total_necesidades_pae_cop_m": 58290000,
+    "brecha_financiacion_global_cop_m": 41990000,
+    "cobertura_presupuestal_global_pct": 27.96,
+    "actores_aportantes": [
+      {
+        "actor_id": "FONDO_MILAGRO_BASE",
+        "nombre": "Fondo Milagro (Decreto 1379/2026 - Recursos Base + Banco Mundial)",
+        "tipo": "FONDO_MILAGRO",
+        "modalidad_aporte": "GENERAL",
+        "rubro_destino": null,
+        "monto_cop_m": 11900000
+      },
+      {
+        "actor_id": "PGN_ADICION_2026",
+        "nombre": "Presupuesto General de la Nacion (Adicion 2026 - Ley 401)",
+        "tipo": "PUBLICO",
+        "modalidad_aporte": "GENERAL",
+        "rubro_destino": null,
+        "monto_cop_m": 2700000
+      },
+      {
+        "actor_id": "FONVIVIENDA_CONVENIO",
+        "nombre": "Ministerio de Vivienda / Fonvivienda (30.000 mejoramientos)",
+        "tipo": "PUBLICO",
+        "modalidad_aporte": "DIRIGIDO",
+        "rubro_destino": "VIVIENDA_ALBERGUE",
+        "monto_cop_m": 700000
+      },
+      {
+        "actor_id": "PRIVADOS_ONG_CONSOLIDADO",
+        "nombre": "Compromisos Privados, Fundaciones y ONG (fuera de SECOP)",
+        "tipo": "PRIVADO_ONG",
+        "modalidad_aporte": "GENERAL",
+        "rubro_destino": null,
+        "monto_cop_m": 1000000
+      }
+    ]
+  },
+  "rubros_diagnostico": [
+    {
+      "rubro_id": "VIVIENDA_ALBERGUE",
+      "nombre": "Vivienda y Albergues",
+      "macro_bloque_fondo_milagro": "SOCIAL_INFRAESTRUCTURA_77",
+      "es_obra_civil": true,
+      "necesidad_pae_cop_m": 27746040,
+      "peso_dano_pae_pct": 47.6,
+      "peso_politica_inicial_pct": 35.0,
+      "ejecutado_secop_actual_cop_m": 168507,
+      "comprometido_apoyos_cop_m": 700000,
+      "indicadores_diagnostico": {
+        "viviendas_afectadas_total": 255079,
+        "viviendas_averiadas": 203301,
+        "viviendas_destruidas": 51778,
+        "municipios_afectados": 403
+      },
+      "variables_fuzzy_actuales": {
+        "urgencia_humanitaria_0_100": 95,
+        "severidad_dano_0_100": 98,
+        "vulnerabilidad_territorial_0_100": 88,
+        "cobertura_actual_pct": 3.13
+      },
+      "banda_prioridad_actual": "P1",
+      "en_que_se_gasta": [
+        "Subsidios de arrendamiento y albergues temporales (Fase I)",
+        "Compra de inventario de vivienda nueva y reubicaciones",
+        "30.000 mejoramientos estructurales de vivienda averiada",
+        "Construccion definitiva en sitio propio (verificable con Dynamic World)"
+      ],
+      "obligado_actual_cop_m": 868507,
+      "brecha_pendiente_cop_m": 26877533,
+      "cupo_inicial_politica_cop_m": 5705000,
+      "disponible_inicial_cop_m": 4836493
+    },
+    {
+      "rubro_id": "EDUCACION",
+      "nombre": "Educacion e Infraestructura Escolar",
+      "macro_bloque_fondo_milagro": "SOCIAL_INFRAESTRUCTURA_77",
+      "es_obra_civil": true,
+      "necesidad_pae_cop_m": 15155400,
+      "peso_dano_pae_pct": 26.0,
+      "peso_politica_inicial_pct": 14.0,
+      "ejecutado_secop_actual_cop_m": 52157,
+      "comprometido_apoyos_cop_m": 0,
+      "indicadores_diagnostico": {
+        "estudiantes_afectados_est": 1000000,
+        "sedes_educativas_averiadas_est": 1240
+      },
+      "variables_fuzzy_actuales": {
+        "urgencia_humanitaria_0_100": 75,
+        "severidad_dano_0_100": 82,
+        "vulnerabilidad_territorial_0_100": 80,
+        "cobertura_actual_pct": 0.34
+      },
+      "banda_prioridad_actual": "P2",
+      "en_que_se_gasta": [
+        "Aulas temporales para retorno presencial",
+        "Reforzamiento sismorresistente y reconstruccion de colegios (Dynamic World)",
+        "Dotacion escolar y linea Gente Milagro ICETEX"
+      ],
+      "obligado_actual_cop_m": 52157,
+      "brecha_pendiente_cop_m": 15103243,
+      "cupo_inicial_politica_cop_m": 2282000,
+      "disponible_inicial_cop_m": 2229843
+    },
+    {
+      "rubro_id": "SALUD",
+      "nombre": "Salud y Proteccion Social",
+      "macro_bloque_fondo_milagro": "SOCIAL_INFRAESTRUCTURA_77",
+      "es_obra_civil": false,
+      "necesidad_pae_cop_m": 4080300,
+      "peso_dano_pae_pct": 7.0,
+      "peso_politica_inicial_pct": 12.0,
+      "ejecutado_secop_actual_cop_m": 48145,
+      "comprometido_apoyos_cop_m": 0,
+      "indicadores_diagnostico": {
+        "centros_salud_hospitales_afectados_est": 215
+      },
+      "variables_fuzzy_actuales": {
+        "urgencia_humanitaria_0_100": 98,
+        "severidad_dano_0_100": 85,
+        "vulnerabilidad_territorial_0_100": 86,
+        "cobertura_actual_pct": 1.18
+      },
+      "banda_prioridad_actual": "P1",
+      "en_que_se_gasta": [
+        "Habilitacion de urgencias y puestos de salud averiados",
+        "Medicamentos e insumos medicos (validacion INVIMA)",
+        "Atencion psicosocial y kits de asistencia humanitaria"
+      ],
+      "obligado_actual_cop_m": 48145,
+      "brecha_pendiente_cop_m": 4032155,
+      "cupo_inicial_politica_cop_m": 1956000,
+      "disponible_inicial_cop_m": 1907855
+    },
+    {
+      "rubro_id": "AGUA_SANEAMIENTO",
+      "nombre": "Agua Potable y Saneamiento Basico",
+      "macro_bloque_fondo_milagro": "SOCIAL_INFRAESTRUCTURA_77",
+      "es_obra_civil": true,
+      "necesidad_pae_cop_m": 3497400,
+      "peso_dano_pae_pct": 6.0,
+      "peso_politica_inicial_pct": 10.0,
+      "ejecutado_secop_actual_cop_m": 56169,
+      "comprometido_apoyos_cop_m": 0,
+      "indicadores_diagnostico": {
+        "acueductos_y_redes_afectados_est": 185
+      },
+      "variables_fuzzy_actuales": {
+        "urgencia_humanitaria_0_100": 96,
+        "severidad_dano_0_100": 80,
+        "vulnerabilidad_territorial_0_100": 90,
+        "cobertura_actual_pct": 1.61
+      },
+      "banda_prioridad_actual": "P1",
+      "en_que_se_gasta": [
+        "Suministro inmediato de agua potable y carrotanques",
+        "Reparacion de acueductos, plantas de tratamiento y alcantarillado (Dynamic World)",
+        "Tanques de almacenamiento y kits de saneamiento"
+      ],
+      "obligado_actual_cop_m": 56169,
+      "brecha_pendiente_cop_m": 3441231,
+      "cupo_inicial_politica_cop_m": 1630000,
+      "disponible_inicial_cop_m": 1573831
+    },
+    {
+      "rubro_id": "VIAS_INFRAESTRUCTURA",
+      "nombre": "Vias, Puentes, Demolicion y Energia",
+      "macro_bloque_fondo_milagro": "SOCIAL_INFRAESTRUCTURA_77",
+      "es_obra_civil": true,
+      "necesidad_pae_cop_m": 3730560,
+      "peso_dano_pae_pct": 6.4,
+      "peso_politica_inicial_pct": 6.0,
+      "ejecutado_secop_actual_cop_m": 52157,
+      "comprometido_apoyos_cop_m": 0,
+      "indicadores_diagnostico": {
+        "corredores_y_puentes_afectados_est": 140
+      },
+      "variables_fuzzy_actuales": {
+        "urgencia_humanitaria_0_100": 84,
+        "severidad_dano_0_100": 78,
+        "vulnerabilidad_territorial_0_100": 76,
+        "cobertura_actual_pct": 1.4
+      },
+      "banda_prioridad_actual": "P2",
+      "en_que_se_gasta": [
+        "Demolicion segura de estructuras colapsadas y remocion de escombros",
+        "Rehabilitacion de puentes y vias terciarias/secundarias (Dynamic World)",
+        "Restablecimiento de redes electricas y conectividad"
+      ],
+      "obligado_actual_cop_m": 52157,
+      "brecha_pendiente_cop_m": 3678403,
+      "cupo_inicial_politica_cop_m": 978000,
+      "disponible_inicial_cop_m": 925843
+    },
+    {
+      "rubro_id": "REACTIVACION_PRODUCTIVA",
+      "nombre": "Agro y Reactivacion Productiva Local",
+      "macro_bloque_fondo_milagro": "PRODUCTIVO_23",
+      "es_obra_civil": false,
+      "necesidad_pae_cop_m": 4080300,
+      "peso_dano_pae_pct": 7.0,
+      "peso_politica_inicial_pct": 23.0,
+      "ejecutado_secop_actual_cop_m": 24072,
+      "comprometido_apoyos_cop_m": 0,
+      "indicadores_diagnostico": {
+        "departamentos_camaras_comercio": [
+          "Valle del Cauca",
+          "Choco",
+          "Risaralda",
+          "Caldas",
+          "Quindio"
+        ]
+      },
+      "variables_fuzzy_actuales": {
+        "urgencia_humanitaria_0_100": 58,
+        "severidad_dano_0_100": 68,
+        "vulnerabilidad_territorial_0_100": 75,
+        "cobertura_actual_pct": 0.59
+      },
+      "banda_prioridad_actual": "P3",
+      "en_que_se_gasta": [
+        "Capital semilla y alivio para pymes y comercios locales (Camaras de Comercio)",
+        "Recuperacion de unidades productivas agropecuarias rurales",
+        "Subsidios de empleo temporal de reconstruccion"
+      ],
+      "obligado_actual_cop_m": 24072,
+      "brecha_pendiente_cop_m": 4056228,
+      "cupo_inicial_politica_cop_m": 3749000,
+      "disponible_inicial_cop_m": 3724928
+    }
+  ],
+  "territorios_prioritarios": [
+    {
+      "divipola": "27660",
+      "municipio": "San Jose del Palmar",
+      "departamento": "Choco",
+      "rol_sismo": "Epicentro (7.4 Mw)",
+      "peso_afectacion_pct": 12.0,
+      "vulnerabilidad_nbi_0_100": 95,
+      "banda": "P1"
+    },
+    {
+      "divipola": "27001",
+      "municipio": "Quibdo",
+      "departamento": "Choco",
+      "rol_sismo": "Capital departamental alta vulnerabilidad",
+      "peso_afectacion_pct": 10.0,
+      "vulnerabilidad_nbi_0_100": 92,
+      "banda": "P1"
+    },
+    {
+      "divipola": "76001",
+      "municipio": "Cali",
+      "departamento": "Valle del Cauca",
+      "rol_sismo": "Mayor volumen urbano de viviendas/demoliciones",
+      "peso_afectacion_pct": 22.0,
+      "vulnerabilidad_nbi_0_100": 55,
+      "banda": "P1"
+    },
+    {
+      "divipola": "76246",
+      "municipio": "El Cairo",
+      "departamento": "Valle del Cauca",
+      "rol_sismo": "Zona epicentral critica",
+      "peso_afectacion_pct": 8.0,
+      "vulnerabilidad_nbi_0_100": 82,
+      "banda": "P1"
+    },
+    {
+      "divipola": "76109",
+      "municipio": "Buenaventura",
+      "departamento": "Valle del Cauca",
+      "rol_sismo": "Corredor Pacifico critico",
+      "peso_afectacion_pct": 10.0,
+      "vulnerabilidad_nbi_0_100": 88,
+      "banda": "P1"
+    },
+    {
+      "divipola": "66001",
+      "municipio": "Pereira",
+      "departamento": "Risaralda",
+      "rol_sismo": "Nucleo Eje Cafetero / demoliciones",
+      "peso_afectacion_pct": 12.0,
+      "vulnerabilidad_nbi_0_100": 52,
+      "banda": "P2"
+    },
+    {
+      "divipola": "66400",
+      "municipio": "La Virginia",
+      "departamento": "Risaralda",
+      "rol_sismo": "Alta vulnerabilidad estructural",
+      "peso_afectacion_pct": 5.0,
+      "vulnerabilidad_nbi_0_100": 76,
+      "banda": "P2"
+    },
+    {
+      "divipola": "17001",
+      "municipio": "Manizales",
+      "departamento": "Caldas",
+      "rol_sismo": "Afectacion habitacional y escolar",
+      "peso_afectacion_pct": 7.0,
+      "vulnerabilidad_nbi_0_100": 48,
+      "banda": "P2"
+    },
+    {
+      "divipola": "63001",
+      "municipio": "Armenia",
+      "departamento": "Quindio",
+      "rol_sismo": "Eje Cafetero - afectacion urbana",
+      "peso_afectacion_pct": 6.0,
+      "vulnerabilidad_nbi_0_100": 54,
+      "banda": "P2"
+    },
+    {
+      "divipola": "00000",
+      "municipio": "Otros 400 municipios (11 departamentos)",
+      "departamento": "Resto declaratoria (16 deptos)",
+      "rol_sismo": "Afectacion dispersa PAE",
+      "peso_afectacion_pct": 8.0,
+      "vulnerabilidad_nbi_0_100": 70,
+      "banda": "P3"
+    }
+  ],
+  "logica_fuzzy_rebalanceo": {
+    "descripcion": "Conforme ejecutas presupuesto en un rubro, sube su cobertura_actual_pct -> baja su brecha_relativa -> el motor Fuzzy REDUCE automaticamente su porcentaje objetivo y SUBE proporcionalmente el porcentaje de los rubros con menor cobertura y mayor urgencia, aplicando Water-Filling para garantizar 0 colas.",
+    "entradas_fuzzy": [
+      {
+        "variable": "brecha_relativa",
+        "formula": "1 - (obligado_actual / necesidad_pae)",
+        "conjuntos": [
+          "Baja (<0.25)",
+          "Media (0.25-0.70)",
+          "Alta (>0.70)"
+        ]
+      },
+      {
+        "variable": "urgencia_humanitaria",
+        "rango": "0-100",
+        "conjuntos": [
+          "Baja",
+          "Media",
+          "Critica"
+        ]
+      },
+      {
+        "variable": "severidad_dano",
+        "rango": "0-100",
+        "conjuntos": [
+          "Leve",
+          "Severa",
+          "Colapso"
+        ]
+      },
+      {
+        "variable": "vulnerabilidad_territorial",
+        "rango": "0-100",
+        "conjuntos": [
+          "Baja",
+          "Media",
+          "Alta"
+        ]
+      }
+    ],
+    "mapeo_bandas_fondo_milagro": {
+      "P1": "Score Fuzzy 80-100 (Critica - atencion inmediata)",
+      "P2": "Score Fuzzy 60-79 (Alta)",
+      "P3": "Score Fuzzy 40-59 (Media)",
+      "P4": "Score Fuzzy 0-39 (Baja / casi cubierta)"
+    }
+  }
+}
