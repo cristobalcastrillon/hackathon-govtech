@@ -6,7 +6,7 @@
 <title>{{ titulo }} — Forseti</title>
 <link rel="stylesheet" href="/static/cupos.css?v=20261213j">
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/ejecucion.css?v=20261213a">
+<link rel="stylesheet" href="/static/ejecucion.css?v=20261213c">
 </head>
 <body data-modo="{{ activo }}">
 {% include "_nav.html" %}
@@ -14,9 +14,9 @@
 <main class="page">
   <h1>{{ titulo }} <span id="b-grupo" class="badge" hidden></span></h1>
   {% if activo == "portal" %}
-  <p class="sub">Los contratos que su empresa ganó: suba los soportes, reporte el avance de cada hito para que la entidad lo audite y pida el cierre al terminar. Todo queda en la actividad con su huella SHA-256.</p>
+  <p class="sub">Los contratos que su empresa ganó, en un solo lugar: el cronograma de cada uno, el estado que usted reporta, lo que lleva gastado con sus facturas, los documentos y el avance de cada hito para que la entidad lo audite. Al terminar, pida el cierre. Todo queda en la actividad con su huella SHA-256.</p>
   {% else %}
-  <p class="sub">Adjudique los procesos a las empresas que se postularon, audite el avance que reportan y pague solo lo aprobado. Por contrato: presupuesto, consumo, avance contra lo planeado y alertas.</p>
+  <p class="sub">Adjudique los procesos a las empresas que se postularon, audite el avance que reportan y pague solo lo aprobado. Por contrato: cronograma, estado que reporta la empresa, presupuesto y consumo (gastado, aprobado y pagado), documentos, alertas e historial.</p>
   {% endif %}
 
   <div id="sin-acceso" class="aviso pend" hidden></div>
@@ -31,6 +31,12 @@
   <section class="panel" id="panel-contratos" hidden>
     <h2>Contratos</h2>
     <div class="tabla-wrap"><table><thead><tr><th>Contrato</th><th id="th-quien">Empresa</th><th>Estado</th><th>PMO</th><th class="n">Valor</th><th class="n">Aprobado / planeado</th><th class="n">Pagado</th><th></th></tr></thead><tbody id="t-contratos"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="panel-gantt" hidden>
+    <h2>Cronograma de la cartera</h2>
+    <p class="muted">Un contrato por fila, de su inicio a su fin. El relleno es el avance aprobado; la marca, lo que debería llevar hoy según el plan; en rojo, el tiempo vencido sin terminar. Toque un contrato para abrir su cronograma.</p>
+    <div id="gantt-cartera"></div>
   </section>
 
   <section class="panel" id="panel-postulaciones" hidden>
@@ -55,6 +61,6 @@
 
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/ejecucion.js?v=20261213c"></script>
+<script src="/static/ejecucion.js?v=20261213d"></script>
 </body>
 </html>

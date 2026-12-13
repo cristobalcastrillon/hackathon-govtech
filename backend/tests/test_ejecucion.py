@@ -188,10 +188,15 @@ def test_aval_del_auditor(tmp_path):
     libro = _con_postulaciones(tmp_path, "PRY1", evaluacion=suave)
     base = {"proyecto_id": "PRY1", "nit": NIT}
     # Validaciones: decisión, observación con sustancia y postulación existente
-    assert _error(libro.avalar_postulacion, {**base, "decision": "TAL_VEZ", "observacion": OBS}, AUDITOR).code == "VALIDATION"
+    assert (
+        _error(libro.avalar_postulacion, {**base, "decision": "TAL_VEZ", "observacion": OBS}, AUDITOR).code
+        == "VALIDATION"
+    )
     err = _error(libro.avalar_postulacion, {**base, "decision": "APROBADA", "observacion": "ok"}, AUDITOR)
     assert err.code == "VALIDATION" and "15" in err.message
-    err = _error(libro.avalar_postulacion, {**base, "nit": "800999888", "decision": "APROBADA", "observacion": OBS}, AUDITOR)
+    err = _error(
+        libro.avalar_postulacion, {**base, "nit": "800999888", "decision": "APROBADA", "observacion": OBS}, AUDITOR
+    )
     assert err.code == "NOT_FOUND"
 
     # No avalada: no se puede adjudicar
@@ -201,7 +206,9 @@ def test_aval_del_auditor(tmp_path):
     err = _error(libro.adjudicar, base, ALCALDIA)
     assert err.code == "HARD_BLOCK" and err.details["aval"] == "RECHAZADA"
     # Repetir la misma decisión no escribe; cambiarla sí, y queda en el libro con la anterior
-    v = libro.avalar_postulacion({**base, "decision": "RECHAZADA", "observacion": "La sanción OFAC sigue vigente"}, AUDITOR)
+    v = libro.avalar_postulacion(
+        {**base, "decision": "RECHAZADA", "observacion": "La sanción OFAC sigue vigente"}, AUDITOR
+    )
     assert v["ultima_operacion"]["eventos"] == 0
     libro.avalar_postulacion({**base, "decision": "APROBADA", "observacion": OBS}, AUDITOR)
     ev = libro.eventos(tipo="POSTULACION_AVALADA")["eventos"]
@@ -355,6 +362,181 @@ def test_api_portal_y_pmo(tmp_path, monkeypatch):
     pmo_ = c.get("/api/ejecucion/contratos").get_json()
     assert pmo_["cartera"]["pagado"] == 10 * M and pmo_["por_auditar"] == [] and pmo_["por_adjudicar"] == []
 
+    # La empresa reporta estado y gasto; la entidad lo ve en el detalle, con el cronograma
+    s["usuario"] = "constructora@ejemplo.com"
+    estado = {
+        "semaforo": "EN_RIESGO",
+        "resumen": "Muro de contención en excavación; ya llegó el acero",
+        "problemas": "Lluvias fuertes toda la semana",
+        "pct_estimado": 35,
+    }
+    r = c.post("/api/ejecucion/contrato/C-0001/estado", json={**estado, "resumen": "Coordinar al 3001234567 la obra"})
+    assert r.status_code == 422 and "no escriba" in r.get_json()["error"]["message"]
+    r = c.post("/api/ejecucion/contrato/C-0001/estado", json=estado)
+    assert r.status_code == 200 and r.get_json()["estados"][0]["estado_id"] == "E-0001"
+    factura = {"archivo": (io.BytesIO(PDF + b"factura"), "factura acero.pdf"), "tipo_documento": "FACTURA"}
+    r = c.post("/api/ejecucion/contrato/C-0001/documentos", data=factura, content_type="multipart/form-data")
+    fac = r.get_json()["documentos"][0]["hash"]
+    gasto = {
+        "concepto": "MATERIALES",
+        "monto": 14 * M,
+        "descripcion": "Acero y cemento para el muro",
+        "documentos": [fac],
+    }
+    r = c.post("/api/ejecucion/contrato/C-0001/gasto", json=gasto)
+    d = r.get_json()
+    assert r.status_code == 200 and d["pmo"]["gastado"] == 14 * M and d["pmo"]["pct_gastado"] == 28
+    assert d["gastos"][0]["concepto_nombre"] == "Materiales e insumos" and "usuario" not in d["gastos"][0]
+    assert any("pasa el avance aprobado" in a for a in d["pmo"]["alertas"])
+    assert any("reporta su proyecto en riesgo" in a for a in d["pmo"]["alertas"])
+    assert (
+        d["gantt"]["hitos"][0]["situacion"] == "COMPLETO" and d["gantt"]["hitos"][1]["inicio"] == d["hitos"][0]["fecha"]
+    )
+    assert d["seguimiento"][0]["tipo"] == "GASTO_REPORTADO" and d["seguimiento"][0]["quien"] == "Empresa"
+    assert "constructora@" not in r.get_data(as_text=True)
+    s["usuario"] = ALCALDIA
+    assert c.post("/api/ejecucion/contrato/C-0001/gasto", json=gasto).status_code == 403
+    pmo_ = c.get("/api/ejecucion/contratos").get_json()
+    assert pmo_["cartera"]["gastado"] == 14 * M and pmo_["alcance"] == "Procesos territoriales"
+    assert pmo_["conceptos_gasto"]["MANO_DE_OBRA"] == "Mano de obra" and pmo_["semaforos"]["EN_RIESGO"] == "En riesgo"
+    assert pmo_["orden_semaforos"] == ["AL_DIA", "EN_RIESGO", "ATRASADO"] and pmo_["orden_conceptos"][0] == "MATERIALES"
+
+
+def test_estado_y_gasto_que_reporta_la_empresa(tmp_path):
+    libro = _con_postulaciones(tmp_path, "PRY1")
+    libro.adjudicar({"proyecto_id": "PRY1", "nit": NIT, "fecha_inicio": "2026-12-01"}, ALCALDIA)
+    _doc(libro, 1, tipo="FACTURA")
+    base = {"contrato_id": "C-0001", "nit": NIT}
+
+    # Estado del proyecto: lo reporta la empresa, con resumen y, si no va al día, sus problemas
+    estado = base | {"semaforo": "EN_RIESGO", "resumen": "Se instaló la obra y llegaron los materiales del muro"}
+    estado |= {"problemas": "Las lluvias atrasan la excavación", "pct_estimado": 40, "documentos": [_h(1)]}
+    assert _error(libro.reportar_estado, estado | {"nit": None}, ALCALDIA).code == "FORBIDDEN"
+    assert _error(libro.reportar_estado, estado | {"semaforo": "VERDE"}, EMPRESA).code == "VALIDATION"
+    assert _error(libro.reportar_estado, estado | {"resumen": "Bien"}, EMPRESA).code == "VALIDATION"
+    assert "problemas" in _error(libro.reportar_estado, estado | {"problemas": ""}, EMPRESA).message
+    assert (
+        "no escriba" in _error(libro.reportar_estado, estado | {"logros": "Escribir a ana@correo.co"}, EMPRESA).message
+    )
+    assert _error(libro.reportar_estado, estado | {"pct_estimado": 120}, EMPRESA).code == "VALIDATION"
+    assert _error(libro.reportar_estado, estado | {"corte": "2030-01-01"}, EMPRESA).code == "VALIDATION"
+    libro.reportar_estado(estado, EMPRESA)
+    c = libro.estado()["contratos"]["C-0001"]
+    assert c["estados"][0]["estado_id"] == "E-0001" and c["estados"][0]["semaforo"] == "EN_RIESGO"
+    assert c["estados"][0]["documentos"] == [_h(1)] and c["estados"][0]["corte"] == pmo.hoy_colombia().isoformat()
+
+    # Gasto: por concepto, con factura o soporte ya cargado; nunca en el futuro ni mayor que el contrato
+    gasto = base | {"concepto": "MATERIALES", "monto": 12 * M, "descripcion": "Cemento y acero", "documentos": [_h(1)]}
+    assert _error(libro.reportar_gasto, gasto | {"nit": None}, ALCALDIA).code == "FORBIDDEN"
+    assert _error(libro.reportar_gasto, gasto | {"concepto": "VIAJES"}, EMPRESA).code == "VALIDATION"
+    assert _error(libro.reportar_gasto, gasto | {"documentos": []}, EMPRESA).code == "VALIDATION"
+    assert _error(libro.reportar_gasto, gasto | {"monto": 51 * M}, EMPRESA).details == {
+        "valor": 50 * M,
+        "pedido": 51 * M,
+    }
+    assert _error(libro.reportar_gasto, gasto | {"fecha": "2030-01-01"}, EMPRESA).code == "VALIDATION"
+    assert _error(libro.reportar_gasto, gasto | {"hito_id": "H9"}, EMPRESA).code == "NOT_FOUND"
+    libro.reportar_gasto(gasto | {"hito_id": "H1"}, EMPRESA)
+    libro.reportar_gasto(
+        gasto | {"concepto": "MANO_DE_OBRA", "monto": 8 * M, "descripcion": "Cuadrilla de obra"}, EMPRESA
+    )
+    c = libro.estado()["contratos"]["C-0001"]
+    assert [g["gasto_id"] for g in c["gastos"]] == ["G-0001", "G-0002"] and c["gastado"] == 20 * M
+    eventos = libro.eventos(entidad="contrato:C-0001")["eventos"]
+    nuevos = [e for e in eventos if e["tipo"] in ("ESTADO_REPORTADO", "GASTO_REPORTADO")]
+    assert len(nuevos) == 3 and {e["tipo_ledger"] for e in nuevos} == {"RECEIPT_GEE"}
+    assert nuevos[0]["payload"]["gastado_despues"] == 20 * M
+
+    # La PMO lo compara con lo aprobado y lo pagado
+    i = pmo.indicadores(c, date(2026, 12, 20))
+    assert i["gastado"] == 20 * M and i["pct_gastado"] == 40
+    assert i["gasto_por_concepto"] == {"MATERIALES": 12 * M, "MANO_DE_OBRA": 8 * M}
+    assert i["ultimo_estado"] == {
+        "estado_id": "E-0001",
+        "corte": c["estados"][0]["corte"],
+        "semaforo": "EN_RIESGO",
+        "pct_estimado": 40,
+    }
+    texto = " ".join(i["alertas"])
+    assert "pasa el avance aprobado" in texto and "en riesgo (E-0001)" in texto and "estima 40 %" in texto
+    assert pmo.cartera([c], date(2026, 12, 20))["gastado"] == 20 * M
+
+    # Con el contrato finalizado ya no se reporta nada
+    libro.finalizar_contrato(
+        {"contrato_id": "C-0001", "observacion": "Terminación anticipada por mutuo acuerdo"}, ALCALDIA
+    )
+    assert "finalizado" in _error(libro.reportar_gasto, gasto, EMPRESA).message
+
+
+def test_gantt_y_alertas_de_gasto():
+    c = _contrato()
+    g = pmo.gantt(c, date(2027, 1, 30))
+    h1, h2, h3 = g["hitos"]
+    assert (h1["inicio"], h1["fin"], h1["situacion"]) == ("2026-12-01", "2026-12-19", "COMPLETO")
+    assert h1["cumplido"] == "2026-12-20" and h1["dias_tarde"] == 1
+    assert (h2["inicio"], h2["situacion"], h2["atraso_dias"], h2["en_revision"]) == ("2026-12-19", "VENCIDO", 6, 50)
+    assert h3["situacion"] == "EN_CURSO" and g["corte"] == "2027-01-30"
+    temprano = pmo.gantt(c, date(2026, 12, 10))["hitos"]
+    assert [h["situacion"] for h in temprano] == ["COMPLETO", "PENDIENTE", "PENDIENTE"]
+
+    # Gasto reportado frente a lo pagado (15 M), lo aprobado (20 M) y el valor (100 M)
+    def alertas(gastado):
+        return " ".join(pmo.indicadores(_contrato(gastado=gastado), date(2026, 12, 25))["alertas"])
+
+    assert "va financiando $3.000.000" in alertas(18 * M)
+    assert "pasa el avance aprobado ($20.000.000)" in alertas(25 * M)
+    assert "más que el valor del contrato" in alertas(120 * M)
+    assert "financiando" not in alertas(10 * M)
+
+    # Sin reporte de estado por más de 15 días, se avisa
+    estados = [{"estado_id": "E-0001", "corte": "2026-12-20", "semaforo": "AL_DIA", "pct_estimado": None}]
+    i = pmo.indicadores(_contrato(estados=estados), date(2027, 1, 10))
+    assert i["dias_sin_estado"] == 21 and any("hace 21 días" in a for a in i["alertas"])
+    assert not any("hace" in a for a in pmo.indicadores(_contrato(estados=estados), date(2026, 12, 30))["alertas"])
+
+
+def test_gobierno_no_gestiona_contratos_nacionales(tmp_path):
+    import json
+
+    from backend.services.cupos_libro import Libro
+    from backend.tests.test_macheo import PROYECTOS, RAIZ
+
+    comun = {"relacion_sismo": "DIRECTA", "entidad_orden": "Territorial", "municipio_divipola": "66001"}
+    nacional = {"PRY2": {"entidad_orden": "Nacional"}}
+    ruta = tmp_path / "procesos.json"
+    proyectos = [{**comun, **p, **nacional.get(p["proyecto_id"], {})} for p in PROYECTOS]
+    ruta.write_text(json.dumps({"simulado": True, "fuente": {"dataset": "prueba"}, "proyectos": proyectos}))
+    datos = RAIZ / "data"
+    libro = Libro(
+        tmp_path / "cupos.db",
+        datos / "diagnostico_actual_sismo_2026.json",
+        datos / "demo" / "cupos_escenario_demo.json",
+        ruta_proyectos=ruta,
+    )
+    libro.vista()
+    nacion = "ungrd@ejemplo.com"
+    libro.asignar_grupo(ALCALDIA, "GOBIERNO", "admin@ejemplo.com")
+    libro.asignar_grupo(nacion, "NACION", "admin@ejemplo.com")
+    libro.evaluar_proveedor({**EVAL, "financiero": FIN}, "sistema")
+    for pid in ("PRY1", "PRY2"):
+        libro.postular({"nit": NIT, "proyecto_id": pid, "puntaje": 80, "version_reglas": "x"}, EMPRESA)
+
+    assert _error(libro.adjudicar, {"proyecto_id": "PRY2", "nit": NIT}, ALCALDIA).code == "FORBIDDEN"
+    libro.adjudicar({"proyecto_id": "PRY2", "nit": NIT, "fecha_inicio": "2026-12-01"}, nacion)
+    _doc(libro, 1, hito="H1")
+    libro.reportar_avance(
+        {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA
+    )
+    auditar = {"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}
+    err = _error(libro.auditar_avance, auditar, ALCALDIA)
+    assert err.code == "FORBIDDEN" and "Nación" in err.message
+    libro.auditar_avance(auditar, nacion)
+    assert _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": M}, ALCALDIA).code == "FORBIDDEN"
+    libro.registrar_pago({"contrato_id": "C-0001", "monto": M}, nacion)
+    # El proceso territorial sí lo adjudica Gobierno
+    libro.adjudicar({"proyecto_id": "PRY1", "nit": NIT, "fecha_inicio": "2026-12-01"}, ALCALDIA)
+    assert sorted(libro.estado()["contratos"]) == ["C-0001", "C-0002"]
+
 
 def test_api_aval_del_auditor(tmp_path, monkeypatch):
     from backend.tests import test_macheo as tm
@@ -392,7 +574,9 @@ def test_api_aval_del_auditor(tmp_path, monkeypatch):
     assert r.status_code == 200 and r.get_json()["aval"]["decision"] == "RECHAZADA"
     s["usuario"] = "constructora@ejemplo.com"
     yo = c.get("/api/ejecucion/yo")
-    assert yo.get_json()["postulaciones"][0]["situacion"] == "NO_AVALADA" and "OFAC sin aclarar" not in yo.get_data(as_text=True)
+    assert yo.get_json()["postulaciones"][0]["situacion"] == "NO_AVALADA" and "OFAC sin aclarar" not in yo.get_data(
+        as_text=True
+    )
 
     # Lo reconsidera y la avala: la alcaldía ya puede adjudicar, y el contrato guarda el aval
     s["usuario"] = AUDITOR
