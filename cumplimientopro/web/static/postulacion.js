@@ -31,9 +31,35 @@ async function api(url, { method = 'GET', json, form } = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
-function errorGeneral(msg) {
+// Nombre legible de cada campo que el servidor puede marcar con error
+const ETIQUETAS_CUENTA = { razon_social: 'Razón social', nit: 'NIT', nombre: 'Tu nombre', email: 'Correo electrónico',
+  password: 'Contraseña', password2: 'Repetir contraseña' };
+function etiquetaCampo(clave) {
+  let m;
+  if ((m = clave.match(/^rep\.(\d+)\.(\w+)$/))) return `Representante ${Number(m[1]) + 1} · ${ETIQUETAS[m[2]] || m[2]}`;
+  if ((m = clave.match(/^documentos\.(\w+)$/))) return m[1] === 'rut' ? 'RUT (PDF)' : 'Cámara de Comercio (PDF)';
+  if ((m = clave.match(/^datos\.(\w+)$/))) return ETIQUETAS[m[1]] || m[1];
+  if (clave === 'representantes') return 'Representantes legales';
+  return ETIQUETAS_CUENTA[clave] || clave;
+}
+
+// Mensaje general y, debajo, la lista de lo que falta o está mal. Así se ve qué corregir
+// aunque el campo esté en otro paso o la página no tenga dónde marcarlo.
+function errorGeneral(msg, campos) {
   const el = $('#error-general');
   el.textContent = msg || '';
+  const lista = Object.entries(campos || {});
+  if (msg && lista.length) {
+    const ul = document.createElement('ul');
+    lista.forEach(([clave, texto]) => {
+      const li = document.createElement('li');
+      const b = document.createElement('strong');
+      b.textContent = `${etiquetaCampo(clave)}: `;
+      li.append(b, texto);
+      ul.appendChild(li);
+    });
+    el.appendChild(ul);
+  }
   el.hidden = !msg;
   if (msg) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
@@ -76,15 +102,32 @@ function mostrarErroresCampos(campos) {
   return paso;
 }
 
-function irA(paso) {
+// Pasos a los que se puede ir mientras la postulación es un borrador (la cuenta ya está creada)
+const PASOS_EDITABLES = ['empresa', 'representantes', 'enviar'];
+
+function irA(paso, { historial = true } = {}) {
   PASOS.forEach(p => { $(`#paso-${p}`).hidden = p !== paso; });
   $('#cargando').hidden = true;
   const idx = PASOS.indexOf(paso);
+  const anterior = state.paso;
+  state.paso = paso;
+  state.maxPaso = Math.max(state.maxPaso || 0, idx);
+  const editable = state.estado === 'borrador';
   $$('#pasos li').forEach((li, i) => {
     li.classList.toggle('actual', i === idx);
     li.classList.toggle('hecho', i < idx || paso === 'estado');
-    if (i === idx) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    const btn = $('button', li);
+    // Se puede volver a cualquier paso ya visitado y avanzar hasta el más lejano alcanzado
+    btn.disabled = !(editable && PASOS_EDITABLES.includes(li.dataset.paso) && i <= state.maxPaso && i !== idx);
+    if (i === idx) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current');
   });
+  // El botón «Atrás» del navegador también cambia de paso (#empresa, #representantes, #enviar)
+  if (historial && anterior !== paso && PASOS_EDITABLES.includes(paso) && editable) {
+    const metodo = anterior && PASOS_EDITABLES.includes(anterior) ? 'pushState' : 'replaceState';
+    history[metodo]({ paso }, '', `#${paso}`);
+  } else if (historial && !PASOS_EDITABLES.includes(paso) && location.hash) {
+    history.replaceState(null, '', location.pathname);
+  }
   if (paso === 'enviar') pintarResumen($('#resumen'));
   const primero = $(`#paso-${paso} input:not([readonly]), #paso-${paso} button`);
   window.scrollTo({ top: 0 });
@@ -187,7 +230,7 @@ async function guardarBorrador() {
   if (status === 401) { location.href = '/login'; return false; }
   if (!ok) {
     const paso = mostrarErroresCampos(data.campos);
-    errorGeneral(data.error);
+    errorGeneral(data.error, data.campos);
     if (status === 409) return cargar();
     if (paso) irA(paso);
     return false;
@@ -223,11 +266,11 @@ function pintarDocumentos() {
     caja.classList.toggle('listo', !!d);
     $('.zona-carga strong', caja).textContent = d ? 'Reemplazar PDF'
       : `Subir ${caja.dataset.doc === 'rut' ? 'RUT' : 'certificado'} (PDF)`;
-    estado.className = 'doc-estado' + (d ? ' ok' : '');
-    estado.textContent = '';
+    estado.className = 'doc-estado' + (d ? ' ok' : ' falta');
+    estado.textContent = d ? '✓ Subido: ' : 'Falta';
     if (d) {
-      estado.append('· ');
       estado.appendChild(enlaceDocumento(d));
+      if (d.subido) estado.append(` · ${new Date(d.subido).toLocaleString('es-CO')}`);
     }
   });
 }
@@ -367,7 +410,12 @@ async function cargar() {
     pintarEmpresa();
     pintarDocumentos();
     pintarReps();
-    irA('empresa');
+    // Al recargar se vuelve al paso de la URL; con representantes guardados se puede llegar a la revisión
+    const enUrl = location.hash.slice(1);
+    state.maxPaso = Math.max(state.maxPaso || 0, PASOS.indexOf(state.reps.length ? 'enviar' : 'empresa'));
+    const destino = PASOS_EDITABLES.includes(enUrl) && PASOS.indexOf(enUrl) <= state.maxPaso ? enUrl : 'empresa';
+    state.paso = null;
+    irA(destino);
   } else {
     irA('estado');
     pintarEstado();
@@ -391,7 +439,7 @@ $('#form-cuenta').addEventListener('submit', async e => {
     razon_social: val('razon_social').trim(), nit: val('nit').trim(), nombre: val('nombre').trim(),
     email: val('email').trim(), password: val('password') } });
   btn.disabled = false;
-  if (!ok) { mostrarErroresCampos(data.campos); errorGeneral(data.error); return; }
+  if (!ok) { mostrarErroresCampos(data.campos); errorGeneral(data.error, data.campos); return; }
   await cargar();
 });
 
@@ -415,7 +463,39 @@ $('#btn-reps-continuar').addEventListener('click', async () => {
   }
 });
 
-$$('[data-ir]').forEach(b => b.addEventListener('click', () => irA(b.dataset.ir)));
+// Guarda lo escrito sin mostrar errores: al volver atrás no se pierde nada y nada lo impide
+async function guardarEnSilencio() {
+  const datos = leerEmpresa();
+  const reps = leerReps().filter(r => Object.keys(r).length);
+  const { ok, data } = await api('/api/postulacion', { method: 'PUT', json: { datos, representantes: reps } });
+  if (ok) { state.datos = data.datos || {}; state.reps = data.representantes || []; }
+  else { state.datos = datos; state.reps = reps; }
+}
+
+// Cambio de paso desde los pasos de arriba, «← Volver» o el botón «Atrás» del navegador.
+// Hacia atrás siempre se puede; hacia adelante se guarda y valida como con «Guardar y continuar».
+async function navegar(destino, opciones = {}) {
+  if (state.estado !== 'borrador' || !PASOS_EDITABLES.includes(destino) || destino === state.paso) return;
+  const desde = PASOS.indexOf(state.paso);
+  const hasta = PASOS.indexOf(destino);
+  limpiarErrores();
+  if (hasta < desde) {
+    if (state.paso !== 'enviar') await guardarEnSilencio();
+  } else if (!(await guardarBorrador())) {
+    // guardarBorrador ya llevó al paso con el error: se corrige la URL para que coincida
+    if (opciones.historial === false) history.replaceState({ paso: state.paso }, '', `#${state.paso}`);
+    return;
+  }
+  if (destino === 'representantes') pintarReps();
+  irA(destino, opciones);
+}
+
+$$('[data-ir]').forEach(b => b.addEventListener('click', () => navegar(b.dataset.ir)));
+$$('#pasos li').forEach(li => $('button', li).addEventListener('click', () => navegar(li.dataset.paso)));
+window.addEventListener('popstate', e => {
+  const paso = (e.state && e.state.paso) || location.hash.slice(1);
+  if (PASOS_EDITABLES.includes(paso)) navegar(paso, { historial: false });
+});
 
 $('#acepto').addEventListener('change', e => { $('#btn-enviar').disabled = !e.target.checked; });
 
@@ -432,7 +512,7 @@ $('#btn-enviar').addEventListener('click', async () => {
     pintarReps();
     const paso = mostrarErroresCampos(data.campos);
     if (paso) irA(paso);
-    errorGeneral(data.error);
+    errorGeneral(data.error, data.campos);
     return;
   }
   state.estado = 'enviada';

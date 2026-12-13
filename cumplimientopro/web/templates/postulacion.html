@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CumplimientoPRO — Postulación de proveedores</title>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213a">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213b">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213d">
 </head>
 <body>
 <header class="barra">
@@ -18,10 +18,10 @@
 
 <main class="contenedor">
   <ol class="pasos" id="pasos" aria-label="Pasos de la postulación">
-    <li data-paso="cuenta">Cuenta</li>
-    <li data-paso="empresa">Empresa</li>
-    <li data-paso="representantes">Representantes</li>
-    <li data-paso="enviar">Revisión y envío</li>
+    <li data-paso="cuenta"><button type="button" disabled>Cuenta</button></li>
+    <li data-paso="empresa"><button type="button" disabled>Empresa</button></li>
+    <li data-paso="representantes"><button type="button" disabled>Representantes</button></li>
+    <li data-paso="enviar"><button type="button" disabled>Revisión y envío</button></li>
   </ol>
 
   <div class="aviso error" id="error-general" role="alert" hidden></div>
@@ -226,6 +226,6 @@
   </fieldset>
 </template>
 
-<script src="/static/postulacion.js?v=20261213b"></script>
+<script src="/static/postulacion.js?v=20261213d"></script>
 </body>
 </html>
