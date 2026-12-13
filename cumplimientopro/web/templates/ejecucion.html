@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ titulo }} — Forseti</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213j">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
+<link rel="stylesheet" href="/static/ejecucion.css?v=20261213a">
+</head>
+<body data-modo="{{ activo }}">
+{% include "_nav.html" %}
+
+<main class="page">
+  <h1>{{ titulo }} <span id="b-grupo" class="badge" hidden></span></h1>
+  {% if activo == "portal" %}
+  <p class="sub">Los contratos que su empresa ganó: suba los soportes, reporte el avance de cada hito para que la entidad lo audite y pida el cierre al terminar. Todo queda en la actividad con su huella SHA-256.</p>
+  {% else %}
+  <p class="sub">Adjudique los procesos a las empresas que se postularon, audite el avance que reportan y pague solo lo aprobado. Por contrato: presupuesto, consumo, avance contra lo planeado y alertas.</p>
+  {% endif %}
+
+  <div id="sin-acceso" class="aviso pend" hidden></div>
+  <section id="resumen" hidden></section>
+
+  <section class="panel" id="panel-auditar" hidden>
+    <h2>Por auditar <span class="muted" id="n-auditar"></span></h2>
+    <div class="tabla-wrap"><table><thead><tr><th>Contrato</th><th>Empresa</th><th>Hito</th><th class="n">Reporta</th><th class="n">Aprobado</th><th class="n">Soportes</th><th>Fecha</th><th></th></tr></thead><tbody id="t-auditar"></tbody></table></div>
+    <div id="cierres"></div>
+  </section>
+
+  <section class="panel" id="panel-contratos" hidden>
+    <h2>Contratos</h2>
+    <div class="tabla-wrap"><table><thead><tr><th>Contrato</th><th id="th-quien">Empresa</th><th>Estado</th><th>PMO</th><th class="n">Valor</th><th class="n">Aprobado / planeado</th><th class="n">Pagado</th><th></th></tr></thead><tbody id="t-contratos"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="panel-postulaciones" hidden>
+    <h2>Mis postulaciones</h2>
+    <div class="tabla-wrap"><table><thead><tr><th>Proceso</th><th>Entidad</th><th class="n">Precio base</th><th class="n">Puntaje</th><th>Situación</th></tr></thead><tbody id="t-postulaciones"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="panel-adjudicar" hidden>
+    <h2>Por adjudicar <span class="muted" id="n-adjudicar"></span></h2>
+    <p class="muted">Procesos con empresas postuladas y sin contrato. Adjudicar reserva el cupo del rubro del proceso; el sistema vuelve a revisar la debida diligencia y la capacidad financiera de la empresa.</p>
+    <div id="adjudicar"></div>
+  </section>
+
+  <div id="detalle" hidden></div>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213f"></script>
+<script src="/static/ejecucion.js?v=20261213a"></script>
+</body>
+</html>

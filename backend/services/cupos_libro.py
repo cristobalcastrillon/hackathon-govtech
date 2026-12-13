@@ -39,12 +39,13 @@ import sqlite3
 import threading
 import unicodedata
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import ClassVar
 from urllib.parse import urlparse
 
 from backend.services import budget_engine as be
+from backend.services import pmo
 from backend.services import proyectos as pr
 
 MILLON = 1_000_000
@@ -79,6 +80,16 @@ TIPO_LEDGER = {
     # Debida diligencia del proveedor y su postulación a un proyecto (macheo).
     "PROVEEDOR_EVALUADO": "VENDOR_VET",
     "PROVEEDOR_POSTULADO": "VENDOR_VET",
+    # Ejecución: el contrato compromete cupo (ALLOCATION); documentos, avances auditados y la
+    # solicitud de cierre son lo recibido (RECEIPT_GEE); los pagos son DISBURSEMENT.
+    "CONTRATO_ADJUDICADO": "ALLOCATION",
+    "DOCUMENTO_CARGADO": "RECEIPT_GEE",
+    "AVANCE_REPORTADO": "RECEIPT_GEE",
+    "AVANCE_AUDITADO": "RECEIPT_GEE",
+    "CIERRE_SOLICITADO": "RECEIPT_GEE",
+    "CIERRE_DEVUELTO": "RECEIPT_GEE",
+    "PAGO_REGISTRADO": "DISBURSEMENT",
+    "CONTRATO_FINALIZADO": "ALLOCATION",
 }
 # Eventos que cambian la propuesta y justifican pedir una nueva aprobación
 MOTIVO_RECALCULO = {
@@ -94,7 +105,7 @@ GRUPOS = {
     GOBIERNO: {
         "nombre": "Gobierno territorial",
         "quienes": "Alcaldías y gobernaciones",
-        "hace": "Publica proyectos, reporta necesidades y propone el rubro de sus proyectos",
+        "hace": "Publica proyectos, reporta necesidades, adjudica sus procesos y audita el avance de los contratos",
     },
     NACION: {
         "nombre": "Nación",
@@ -104,7 +115,7 @@ GRUPOS = {
     PROVEEDOR: {
         "nombre": "Proveedores",
         "quienes": "Empresas que contratan con el Estado",
-        "hace": "Pasan la debida diligencia, ven los proyectos que les encajan y se postulan",
+        "hace": "Pasan la debida diligencia, se postulan y, si ganan, reportan el avance de sus contratos",
     },
 }
 # Qué operación del libro puede hacer cada grupo. Lo que no está aquí lo hace solo un administrador.
@@ -123,6 +134,13 @@ PERMISOS: dict[str, set[str]] = {
     "asignar_grupo": {NACION},
     "evaluar_proveedor": {NACION},
     "postular": {PROVEEDOR},
+    "adjudicar": {GOBIERNO, NACION},
+    "cargar_documento": {PROVEEDOR, GOBIERNO, NACION},
+    "reportar_avance": {PROVEEDOR},
+    "solicitar_cierre": {PROVEEDOR},
+    "auditar_avance": {GOBIERNO, NACION},
+    "registrar_pago": {GOBIERNO, NACION},
+    "finalizar_contrato": {GOBIERNO, NACION},
 }
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,120}\.[^@\s]{2,}$")
 
@@ -168,6 +186,36 @@ CAMPOS_EVALUACION = (
     "financiero",  # capacidad financiera (RUES); las evaluaciones anteriores no lo traen
 )
 SEMAFOROS_PROVEEDOR = ("PASS", "SOFT_ALERT_AUDIT", "HARD_BLOCK", "PENDIENTE")
+
+# Ejecución de contratos (portal del proveedor y PMO). El estado del contrato usa el vocabulario
+# canónico de asignaciones (AGENTS §7): RESERVED sin pagos, PARTIAL con pagos, CLOSED y CANCELLED.
+TIPOS_DOCUMENTO = {
+    "ACTA_INICIO": "Acta de inicio",
+    "PLAN_TRABAJO": "Plan de trabajo y cronograma",
+    "INFORME_AVANCE": "Informe de avance",
+    "REGISTRO_FOTOGRAFICO": "Registro fotográfico",
+    "FACTURA": "Factura",
+    "POLIZA": "Póliza",
+    "ACTA_RECIBO": "Acta de recibo a satisfacción",
+    "INFORME_FINAL": "Informe final",
+    "OTRO": "Otro soporte",
+}
+MIME_DOCUMENTO = (
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+)
+DOCUMENTO_MAX_BYTES = 15 * 1024 * 1024
+PLAZO_POR_DEFECTO = 90
+# Hitos si quien adjudica no define otros: nombre, peso (%) y en qué parte del plazo vence.
+HITOS_POR_DEFECTO = (
+    ("Acta de inicio y plan de trabajo", 20, 0.2),
+    ("Avance intermedio", 40, 0.6),
+    ("Entrega final y recibo a satisfacción", 40, 1.0),
+)
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 RIESGOS_PROVEEDOR = ("BAJO", "MEDIO", "ALTO")
 
 
@@ -401,6 +449,7 @@ def _estado_vacio() -> dict:
         "simulado": False,
         "proyectos": {},
         "proveedores": {},
+        "contratos": {},
         "fuente_proyectos": None,
         "ultima_sincronizacion": None,
     }
@@ -572,6 +621,8 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
         estado["proyectos"][p["proyecto_id"]].setdefault("postulantes", []).append(
             {"nit": p["nit"], "razon_social": p["razon_social"], "puntaje": p["puntaje"], "seq": ev["seq"]}
         )
+    elif tipo in EVENTOS_CONTRATO:
+        _aplicar_contrato(estado, ev)
     else:
         raise ValueError(f"Tipo de evento desconocido: {tipo}")
 
@@ -580,6 +631,76 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
     estado["libro"] = ev["libro"]
     estado["seq"] = ev["seq"]
     estado["hash"] = ev["hash"]
+
+
+EVENTOS_CONTRATO = (
+    "CONTRATO_ADJUDICADO",
+    "DOCUMENTO_CARGADO",
+    "AVANCE_REPORTADO",
+    "AVANCE_AUDITADO",
+    "PAGO_REGISTRADO",
+    "CIERRE_SOLICITADO",
+    "CIERRE_DEVUELTO",
+    "CONTRATO_FINALIZADO",
+)
+
+
+def _aplicar_contrato(estado: dict, ev: dict) -> None:
+    tipo, p = ev["tipo"], ev["payload"]
+    quien = {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]}
+    if tipo == "CONTRATO_ADJUDICADO":
+        campos = ("contrato_id", "proyecto_id", "nit", "razon_social", "valor", "plazo_dias", "fecha_inicio")
+        estado["contratos"][p["contrato_id"]] = {
+            **{k: p[k] for k in campos},
+            "fecha_fin": p["fecha_fin"],
+            "asignacion_id": p["asignacion_id"],
+            "aval": p.get("aval"),
+            "hitos": [{**h, "pct_aprobado": 0} for h in p["hitos"]],
+            "estado": "RESERVED",
+            "documentos": [],
+            "avances": {},
+            "pagos": [],
+            "pagado": 0,
+            "cierre": None,
+            "finalizado": None,
+            "adjudicado": quien,
+        }
+        estado["proyectos"][p["proyecto_id"]]["contrato_id"] = p["contrato_id"]
+        return
+    c = estado["contratos"][p["contrato_id"]]
+    if tipo == "DOCUMENTO_CARGADO":
+        c["documentos"].append(
+            {k: p.get(k) for k in ("hash", "tipo_documento", "bytes", "mime", "hito_id", "autor")} | quien
+        )
+    elif tipo == "AVANCE_REPORTADO":
+        c["avances"][p["avance_id"]] = {
+            **{k: p.get(k) for k in ("avance_id", "hito_id", "pct", "documentos", "nota")},
+            "estado": "EN_REVISION",
+            "auditoria": None,
+            **quien,
+        }
+    elif tipo == "AVANCE_AUDITADO":
+        av = c["avances"][p["avance_id"]]
+        av["estado"] = p["decision"]
+        av["auditoria"] = {"pct_aprobado": p["pct_aprobado"], "observacion": p.get("observacion")} | quien
+        if p["decision"] == "APROBADO":
+            hito = next(h for h in c["hitos"] if h["hito_id"] == av["hito_id"])
+            hito["pct_aprobado"] = max(hito["pct_aprobado"], p["pct_aprobado"])
+    elif tipo == "PAGO_REGISTRADO":
+        c["pagos"].append({k: p.get(k) for k in ("pago_id", "monto", "documento", "nota")} | quien)
+        c["pagado"] += p["monto"]
+        c["estado"] = "PARTIAL"
+    elif tipo == "CIERRE_SOLICITADO":
+        c["cierre"] = {"estado": "SOLICITADO", "documentos": p["documentos"], "nota": p.get("nota"), **quien}
+    elif tipo == "CIERRE_DEVUELTO":
+        c["cierre"] = {**c["cierre"], "estado": "DEVUELTO", "observacion": p["observacion"], "devuelto": quien}
+    elif tipo == "CONTRATO_FINALIZADO":
+        c["estado"] = p["estado"]
+        c["finalizado"] = {
+            k: p.get(k) for k in ("pagado", "liberado", "anticipado", "observacion", "pct_fisico")
+        } | quien
+        if c["cierre"]:
+            c["cierre"]["estado"] = "APROBADO"
 
 
 def entidades_de(ev: dict, grupo_proyecto: dict[str, str | None] | None = None) -> set[str]:
@@ -595,6 +716,7 @@ def entidades_de(ev: dict, grupo_proyecto: dict[str, str | None] | None = None) 
         ("necesidad", "necesidad_id"),
         ("actor", "actor_id"),
         ("proveedor", "nit"),
+        ("contrato", "contrato_id"),
     )
     refs = {f"{nombre}:{p[campo]}" for nombre, campo in claves if p.get(campo)}
     if ev["tipo"] == "PROYECTO_RECLASIFICADO" and p.get("antes"):
@@ -907,6 +1029,12 @@ CREATE TABLE IF NOT EXISTS cupos_grupos (
     creado       TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS cupos_grupos_email ON cupos_grupos (email, id);
+-- Nombre original de los documentos de los contratos. En el libro solo va su hash.
+CREATE TABLE IF NOT EXISTS cupos_archivos (
+    hash   TEXT PRIMARY KEY,
+    nombre TEXT NOT NULL,
+    creado TEXT NOT NULL
+);
 """
 
 
@@ -1362,6 +1490,50 @@ class Libro:
     def proveedor(self, nit: str) -> dict | None:
         return self.estado()["proveedores"].get(str(nit))
 
+    # -- ejecución de contratos (portal del proveedor y PMO)
+    def adjudicar(self, datos: dict, usuario: str) -> dict:
+        """Adjudica un proceso a un proveedor que se postuló: reserva el cupo y abre el contrato."""
+        return self._transaccion("adjudicar", datos, usuario)
+
+    def cargar_documento(self, datos: dict, usuario: str, nombre: str | None = None) -> dict:
+        """Registra un documento del contrato. En el libro va su hash; el nombre queda aparte."""
+        vista = self._transaccion("cargar_documento", datos, usuario)
+        if nombre:
+            limpio = re.sub(r"[\x00-\x1f/\\]+", " ", str(nombre)).strip()[:150] or None
+            if limpio:
+                with contextlib.closing(self._conectar()) as conn:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO cupos_archivos (hash, nombre, creado) VALUES (?, ?, ?)",
+                        (datos["hash"], limpio, _ahora()),
+                    )
+                    conn.commit()
+        return vista
+
+    def nombres_archivos(self, hashes) -> dict[str, str]:
+        hashes = [h for h in hashes if isinstance(h, str) and _SHA256.match(h)]
+        if not hashes:
+            return {}
+        with contextlib.closing(self._conectar()) as conn:
+            filas = conn.execute(
+                f"SELECT hash, nombre FROM cupos_archivos WHERE hash IN ({','.join('?' * len(hashes))})", hashes
+            ).fetchall()
+        return {f[0]: f[1] for f in filas}
+
+    def reportar_avance(self, datos: dict, usuario: str) -> dict:
+        return self._transaccion("reportar_avance", datos, usuario)
+
+    def auditar_avance(self, datos: dict, usuario: str) -> dict:
+        return self._transaccion("auditar_avance", datos, usuario)
+
+    def registrar_pago(self, datos: dict, usuario: str) -> dict:
+        return self._transaccion("registrar_pago", datos, usuario)
+
+    def solicitar_cierre(self, datos: dict, usuario: str) -> dict:
+        return self._transaccion("solicitar_cierre", datos, usuario)
+
+    def finalizar_contrato(self, datos: dict, usuario: str) -> dict:
+        return self._transaccion("finalizar_contrato", datos, usuario)
+
     def nuevo_libro(self, escenario: str, usuario: str) -> dict:
         if escenario not in ("base", "demo"):
             raise ErrorCupo("VALIDATION", "El escenario debe ser 'base' o 'demo'")
@@ -1597,6 +1769,13 @@ class Libro:
             raise ErrorCupo("NOT_FOUND", f"Asignación desconocida: {aid}")
         if a["estado"] != "RESERVED":
             raise ErrorCupo("VALIDATION", f"La asignación {aid} ya está {a['estado']}")
+        contrato = next((c for c in estado["contratos"].values() if c["asignacion_id"] == aid), None)
+        if contrato:
+            raise ErrorCupo(
+                "VALIDATION",
+                f"Esta reserva es del contrato {contrato['contrato_id']}: se cierra al finalizar el contrato",
+                {"contrato_id": contrato["contrato_id"]},
+            )
         if "pct_final" in datos and datos["pct_final"] is not None:  # solo para guiones de demostración
             pct_final = _entero(datos["pct_final"], "pct_final", permitir_cero=True)
             if not 0 <= pct_final <= 100:
@@ -1897,6 +2076,381 @@ class Libro:
             "grupo_actor": PROVEEDOR,
         }
         return [("PROVEEDOR_POSTULADO", payload)]
+
+    # -- ejecución de contratos -------------------------------------------------------------
+    @staticmethod
+    def _contrato(estado: dict, contrato_id, abierto: bool = True) -> dict:
+        c = estado["contratos"].get(contrato_id) if isinstance(contrato_id, str) else None
+        if c is None:
+            raise ErrorCupo("NOT_FOUND", f"Contrato desconocido: {contrato_id}")
+        if abierto and c["estado"] in ("CLOSED", "CANCELLED"):
+            raise ErrorCupo("VALIDATION", f"El contrato {c['contrato_id']} ya está finalizado")
+        return c
+
+    @staticmethod
+    def _empresa(c: dict, datos: dict) -> str | None:
+        """NIT de la empresa que actúa (lo pone la app según la sesión); None si actúa una entidad."""
+        nit = _nit(datos.get("nit"))
+        if nit is not None and nit != c["nit"]:
+            raise ErrorCupo("FORBIDDEN", "Este contrato es de otra empresa")
+        return nit
+
+    @staticmethod
+    def _hito(c: dict, hito_id) -> dict:
+        hito = next((h for h in c["hitos"] if h["hito_id"] == hito_id), None)
+        if hito is None:
+            raise ErrorCupo("NOT_FOUND", f"Hito desconocido: {hito_id}", {"hitos": [h["hito_id"] for h in c["hitos"]]})
+        return hito
+
+    @staticmethod
+    def _documentos_de(c: dict, hashes, minimo: int = 1) -> list[str]:
+        if not isinstance(hashes, list) or not minimo <= len(hashes) <= 10:
+            raise ErrorCupo("VALIDATION", f"Adjunte entre {minimo} y 10 documentos ya cargados al contrato")
+        cargados = {d["hash"] for d in c["documentos"]}
+        unicos: list[str] = []
+        for h in hashes:
+            if not isinstance(h, str) or h not in cargados:
+                raise ErrorCupo("VALIDATION", "Ese documento no está cargado en el contrato", {"hash": str(h)[:64]})
+            if h not in unicos:
+                unicos.append(h)
+        return unicos
+
+    @staticmethod
+    def _fecha(valor, campo: str) -> date:
+        try:
+            f = date.fromisoformat(str(valor)[:10])
+        except ValueError:
+            raise ErrorCupo("VALIDATION", f"{campo} debe ser una fecha AAAA-MM-DD") from None
+        if not date(2026, 1, 1) <= f <= date(2030, 12, 31):
+            raise ErrorCupo("VALIDATION", f"{campo} debe estar entre 2026 y 2030")
+        return f
+
+    @classmethod
+    def _hitos(cls, hitos, inicio: date, fin: date) -> list[dict]:
+        dias = (fin - inicio).days
+        if hitos in (None, []):
+            return [
+                {
+                    "hito_id": f"H{i}",
+                    "nombre": nombre,
+                    "peso": peso,
+                    "fecha": (inicio + timedelta(days=max(1, round(dias * parte)))).isoformat(),
+                }
+                for i, (nombre, peso, parte) in enumerate(HITOS_POR_DEFECTO, 1)
+            ]
+        if not isinstance(hitos, list) or not 1 <= len(hitos) <= 12:
+            raise ErrorCupo("VALIDATION", "Defina entre 1 y 12 hitos")
+        out, previa = [], inicio
+        for i, h in enumerate(hitos, 1):
+            if not isinstance(h, dict):
+                raise ErrorCupo("VALIDATION", f"Hito {i} debe ser un objeto JSON")
+            peso = _entero(h.get("peso"), f"hito {i}: peso")
+            if not 1 <= peso <= 100:
+                raise ErrorCupo("VALIDATION", f"Hito {i}: el peso debe estar entre 1 y 100")
+            if h.get("fecha"):
+                f = cls._fecha(h["fecha"], f"hito {i}: fecha")
+            else:
+                f = inicio + timedelta(days=max(1, round(dias * i / len(hitos))))
+            if not previa <= f <= fin:
+                raise ErrorCupo("VALIDATION", f"Hito {i}: la fecha debe estar entre {previa} y {fin}")
+            previa = f
+            nombre = _texto(h.get("nombre"), f"hito {i}: nombre", minimo=3, maximo=120)
+            out.append({"hito_id": f"H{i}", "nombre": nombre, "peso": peso, "fecha": f.isoformat()})
+        suma = sum(h["peso"] for h in out)
+        if suma != 100:
+            raise ErrorCupo("VALIDATION", f"Los pesos de los hitos deben sumar 100 (suman {suma})")
+        return out
+
+    @staticmethod
+    def _nota(valor, campo: str = "nota", minimo: int = 0, mensaje: str | None = None) -> str | None:
+        texto = re.sub(r"\s+", " ", str(valor or "")).strip()[:500]
+        if len(texto) < minimo:
+            raise ErrorCupo("VALIDATION", mensaje or f"{campo} debe tener al menos {minimo} caracteres")
+        return texto or None
+
+    @staticmethod
+    def _base_contrato(c: dict) -> dict:
+        return {"contrato_id": c["contrato_id"], "proyecto_id": c["proyecto_id"], "nit": c["nit"]}
+
+    def _op_adjudicar(self, estado, datos, usuario):
+        proyecto = self._proyecto(estado, datos.get("proyecto_id"))
+        actual = estado["contratos"].get(proyecto.get("contrato_id") or "")
+        if actual and actual["estado"] != "CANCELLED":
+            raise ErrorCupo(
+                "CONFLICT",
+                f"El proceso ya tiene el contrato {actual['contrato_id']}",
+                {"contrato_id": actual["contrato_id"]},
+            )
+        if self._grupo_actual == GOBIERNO and grupo_de_orden(proyecto.get("entidad_orden")) == NACION:
+            raise ErrorCupo("FORBIDDEN", "Este proceso es de una entidad nacional: lo adjudica la Nación")
+        nit = _nit(datos.get("nit"))
+        prov = estado["proveedores"].get(nit or "")
+        if prov is None:
+            raise ErrorCupo("NOT_FOUND", f"El proveedor {nit} no está evaluado en el libro")
+        if not any(x["nit"] == nit for x in proyecto.get("postulantes", [])):
+            raise ErrorCupo("VALIDATION", "El proveedor no se postuló a este proceso")
+        if not prov.get("habilitado") or prov.get("semaforo") in ("HARD_BLOCK", "PENDIENTE"):
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "El proveedor no está habilitado en la debida diligencia",
+                {"semaforo": prov.get("semaforo"), "hallazgos": prov.get("hallazgos", [])},
+            )
+        aval = None
+        if prov.get("semaforo") == "SOFT_ALERT_AUDIT":
+            aval = self._nota(
+                datos.get("aval"),
+                minimo=15,
+                mensaje="El proveedor tiene alertas (SOFT_ALERT_AUDIT): escriba el aval, por qué se adjudica igual",
+            )
+        precio = int(proyecto.get("precio_base") or 0)
+        valor = _entero(datos["valor"], "valor") if datos.get("valor") not in (None, "") else precio
+        if valor <= 0:
+            raise ErrorCupo("VALIDATION", "Indique el valor del contrato: el proceso no tiene precio base")
+        fin = prov.get("financiero")
+        if fin is not None and (not fin["apto"] or valor > fin["capacidad"]):
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "El valor del contrato supera la capacidad financiera del proveedor",
+                {"valor": valor, "capacidad_financiera": fin["capacidad"]},
+            )
+        plazo = _entero(datos.get("plazo_dias") or PLAZO_POR_DEFECTO, "plazo_dias")
+        if not 1 <= plazo <= 1095:
+            raise ErrorCupo("VALIDATION", "El plazo debe estar entre 1 y 1.095 días")
+        inicio = self._fecha(datos.get("fecha_inicio") or _ahora()[:10], "fecha_inicio")
+        fin_fecha = inicio + timedelta(days=plazo)
+        hitos = self._hitos(datos.get("hitos"), inicio, fin_fecha)
+        cid = f"C-{len(estado['contratos']) + 1:04d}"
+        texto = f"Contrato {cid} · {proyecto.get('referencia') or proyecto['proyecto_id']}: {proyecto['descripcion']}"
+        reserva = self._op_reservar(
+            estado,
+            {"proyecto_id": proyecto["proyecto_id"], "monto": valor, "proveedor_nit": nit, "descripcion": texto[:300]},
+            usuario,
+        )[0]
+        contrato = {
+            "contrato_id": cid,
+            "proyecto_id": proyecto["proyecto_id"],
+            "nit": nit,
+            "razon_social": prov.get("razon_social"),
+            "valor": valor,
+            "plazo_dias": plazo,
+            "fecha_inicio": inicio.isoformat(),
+            "fecha_fin": fin_fecha.isoformat(),
+            "hitos": hitos,
+            "asignacion_id": reserva[1]["asignacion_id"],
+            "aval": aval,
+            "semaforo_proveedor": prov.get("semaforo"),
+        }
+        return [reserva, ("CONTRATO_ADJUDICADO", contrato)]
+
+    def _op_cargar_documento(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        nit = self._empresa(c, datos)
+        h = str(datos.get("hash") or "")
+        if not _SHA256.match(h):
+            raise ErrorCupo("VALIDATION", "hash debe ser SHA-256 en hex minúscula")
+        if any(d["hash"] == h for d in c["documentos"]):
+            raise ErrorCupo("CONFLICT", "Ese archivo ya está cargado en el contrato")
+        tipo = str(datos.get("tipo_documento") or "").upper()
+        if tipo not in TIPOS_DOCUMENTO:
+            raise ErrorCupo("VALIDATION", "Tipo de documento desconocido", {"tipos": list(TIPOS_DOCUMENTO)})
+        if datos.get("mime") not in MIME_DOCUMENTO:
+            raise ErrorCupo("VALIDATION", "Solo se aceptan PDF, JPG, PNG, XLSX o DOCX")
+        tam = _entero(datos.get("bytes"), "bytes")
+        if tam > DOCUMENTO_MAX_BYTES:
+            raise ErrorCupo("VALIDATION", "El archivo pasa de 15 MB")
+        hito_id = datos.get("hito_id") or None
+        if hito_id:
+            self._hito(c, hito_id)
+        return [
+            (
+                "DOCUMENTO_CARGADO",
+                {
+                    **self._base_contrato(c),
+                    "hash": h,
+                    "tipo_documento": tipo,
+                    "bytes": tam,
+                    "mime": datos["mime"],
+                    "hito_id": hito_id,
+                    "autor": "PROVEEDOR" if nit else "ENTIDAD",
+                },
+            )
+        ]
+
+    def _op_reportar_avance(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        if not self._empresa(c, datos):
+            raise ErrorCupo("FORBIDDEN", "Solo la empresa del contrato reporta avances")
+        if (c["cierre"] or {}).get("estado") == "SOLICITADO":
+            raise ErrorCupo("VALIDATION", "El cierre del contrato está en revisión")
+        hito = self._hito(c, datos.get("hito_id"))
+        pct = _entero(datos.get("pct"), "pct")
+        if not 1 <= pct <= 100:
+            raise ErrorCupo("VALIDATION", "El avance del hito va de 1 a 100 %")
+        if pct <= hito["pct_aprobado"]:
+            raise ErrorCupo(
+                "VALIDATION", f"El hito ya tiene {hito['pct_aprobado']} % aprobado: reporte un avance mayor"
+            )
+        if any(a["hito_id"] == hito["hito_id"] and a["estado"] == "EN_REVISION" for a in c["avances"].values()):
+            raise ErrorCupo("CONFLICT", "Ya hay un avance de este hito esperando la auditoría")
+        documentos = self._documentos_de(c, datos.get("documentos"))
+        n = sum(len(x["avances"]) for x in estado["contratos"].values()) + 1
+        return [
+            (
+                "AVANCE_REPORTADO",
+                {
+                    **self._base_contrato(c),
+                    "avance_id": f"V-{n:04d}",
+                    "hito_id": hito["hito_id"],
+                    "pct": pct,
+                    "documentos": documentos,
+                    "nota": self._nota(datos.get("nota")),
+                },
+            )
+        ]
+
+    def _op_auditar_avance(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        av = c["avances"].get(datos.get("avance_id")) if isinstance(datos.get("avance_id"), str) else None
+        if av is None:
+            raise ErrorCupo("NOT_FOUND", f"Avance desconocido: {datos.get('avance_id')}")
+        if av["estado"] != "EN_REVISION":
+            raise ErrorCupo("VALIDATION", "Ese avance ya fue auditado")
+        if av["usuario"] == usuario:
+            raise ErrorCupo("FORBIDDEN", "Quien reporta un avance no puede auditarlo")
+        decision = str(datos.get("decision") or "").upper()
+        if decision not in ("APROBADO", "RECHAZADO"):
+            raise ErrorCupo("VALIDATION", "decision debe ser APROBADO o RECHAZADO")
+        hito = self._hito(c, av["hito_id"])
+        pct_aprobado = 0
+        if decision == "APROBADO":
+            pedido = datos.get("pct_aprobado")
+            pct_aprobado = _entero(pedido, "pct_aprobado") if pedido not in (None, "") else av["pct"]
+            if not hito["pct_aprobado"] < pct_aprobado <= av["pct"]:
+                raise ErrorCupo("VALIDATION", f"Apruebe entre {hito['pct_aprobado'] + 1} y {av['pct']} % del hito")
+        explicar = decision == "RECHAZADO" or pct_aprobado < av["pct"]
+        observacion = self._nota(
+            datos.get("observacion"),
+            minimo=10 if explicar else 0,
+            mensaje="Explique la decisión en la observación (al menos 10 caracteres)",
+        )
+        return [
+            (
+                "AVANCE_AUDITADO",
+                {
+                    **self._base_contrato(c),
+                    "avance_id": av["avance_id"],
+                    "hito_id": hito["hito_id"],
+                    "decision": decision,
+                    "pct_reportado": av["pct"],
+                    "pct_aprobado": pct_aprobado,
+                    "observacion": observacion,
+                },
+            )
+        ]
+
+    def _op_registrar_pago(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        monto = _entero(datos.get("monto"), "monto")
+        aprobado = pmo.valor_aprobado(c)
+        if c["pagado"] + monto > aprobado:
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "No se paga lo que no está auditado: el pago supera el avance aprobado",
+                {
+                    "valor": c["valor"],
+                    "aprobado": aprobado,
+                    "pagado": c["pagado"],
+                    "pedido": monto,
+                    "maximo": aprobado - c["pagado"],
+                },
+            )
+        documento = datos.get("documento") or None
+        if documento:
+            self._documentos_de(c, [documento])
+        n = sum(len(x["pagos"]) for x in estado["contratos"].values()) + 1
+        return [
+            (
+                "PAGO_REGISTRADO",
+                {
+                    **self._base_contrato(c),
+                    "pago_id": f"P-{n:04d}",
+                    "monto": monto,
+                    "documento": documento,
+                    "nota": self._nota(datos.get("nota")),
+                    "pagado_despues": c["pagado"] + monto,
+                },
+            )
+        ]
+
+    def _op_solicitar_cierre(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        if not self._empresa(c, datos):
+            raise ErrorCupo("FORBIDDEN", "Solo la empresa del contrato pide el cierre")
+        if (c["cierre"] or {}).get("estado") == "SOLICITADO":
+            raise ErrorCupo("CONFLICT", "El cierre ya está pedido y en revisión")
+        faltan = [h for h in c["hitos"] if h["pct_aprobado"] < 100]
+        if faltan:
+            raise ErrorCupo(
+                "VALIDATION",
+                "Faltan hitos por aprobar al 100 %: "
+                + ", ".join(f"{h['nombre']} ({h['pct_aprobado']} %)" for h in faltan),
+                {"hitos": [h["hito_id"] for h in faltan]},
+            )
+        documentos = self._documentos_de(c, datos.get("documentos"))
+        return [
+            (
+                "CIERRE_SOLICITADO",
+                {**self._base_contrato(c), "documentos": documentos, "nota": self._nota(datos.get("nota"))},
+            )
+        ]
+
+    def _op_finalizar_contrato(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        decision = str(datos.get("decision") or "APROBADO").upper()
+        pedido = (c["cierre"] or {}).get("estado") == "SOLICITADO"
+        if decision == "RECHAZADO":
+            if not pedido:
+                raise ErrorCupo("VALIDATION", "No hay una solicitud de cierre que devolver")
+            observacion = self._nota(
+                datos.get("observacion"), minimo=10, mensaje="Explique qué falta para cerrar (al menos 10 caracteres)"
+            )
+            return [("CIERRE_DEVUELTO", {**self._base_contrato(c), "observacion": observacion})]
+        if decision != "APROBADO":
+            raise ErrorCupo("VALIDATION", "decision debe ser APROBADO o RECHAZADO")
+        if any(a["estado"] == "EN_REVISION" for a in c["avances"].values()):
+            raise ErrorCupo("VALIDATION", "Hay avances sin auditar: audítelos antes de finalizar")
+        observacion = self._nota(
+            datos.get("observacion"),
+            minimo=0 if pedido else 15,
+            mensaje="Sin solicitud de cierre de la empresa es una terminación anticipada: "
+            "explique el motivo (al menos 15 caracteres)",
+        )
+        aprobado = pmo.valor_aprobado(c)
+        if c["pagado"] < aprobado:
+            raise ErrorCupo(
+                "VALIDATION",
+                "Pague lo aprobado antes de liquidar el contrato",
+                {"aprobado": aprobado, "pagado": c["pagado"], "falta": aprobado - c["pagado"]},
+            )
+        a = estado["asignaciones"][c["asignacion_id"]]
+        pagado = c["pagado"]
+        cierre_reserva = {
+            "asignacion_id": a["asignacion_id"],
+            "monto_final": pagado,
+            "remanente": a["monto"] - pagado,
+            "estado": "CLOSED" if pagado > 0 else "CANCELLED",
+            "barrido": "AUTO_SWEEP" if pagado < a["monto"] else None,
+        }
+        final = {
+            **self._base_contrato(c),
+            "estado": "CLOSED" if pagado > 0 else "CANCELLED",
+            "pagado": pagado,
+            "liberado": c["valor"] - pagado,
+            "anticipado": not pedido,
+            "observacion": observacion,
+            "pct_fisico": pmo.pct_fisico(c),
+        }
+        return [("CIERRE_ASIGNACION", cierre_reserva), ("CONTRATO_FINALIZADO", final)]
 
     def _op_reclasificar_proyecto(self, estado, datos, usuario):
         proyecto = self._proyecto(estado, datos.get("proyecto_id"))

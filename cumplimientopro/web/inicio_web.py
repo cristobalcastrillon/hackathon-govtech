@@ -34,11 +34,13 @@ MODULOS: dict[str, dict] = {
             ("inicio", "/proveedores", "Inicio"),
             ("postulacion", "/postulacion", "Mi postulación"),
             ("macheo", "/macheo", "Proyectos con Match"),
+            ("portal", "/portal", "Mis contratos"),
         ],
         "hace": [
             "Postular la empresa con su RUT y su Cámara de Comercio",
             "Pasar la debida diligencia (listas restrictivas, RUES y SECOP II)",
             "Ver los proyectos con Match y postularse",
+            "Si gana: subir documentos, reportar el avance por hito y pedir el cierre",
         ],
     },
     "gobierno": {
@@ -51,11 +53,12 @@ MODULOS: dict[str, dict] = {
             ("inicio", "/gobierno", "Inicio"),
             ("cupos", "/cupos", "Necesidades y rubros"),
             ("libro", "/libro", "Procesos y actividad"),
+            ("ejecucion", "/ejecucion", "Contratos y PMO"),
         ],
         "hace": [
             "Reportar las necesidades de su territorio por rubro",
             "Proponer el rubro de sus procesos de SECOP II",
-            "Ver qué proveedores encajan en cada proceso",
+            "Adjudicar sus procesos, auditar el avance y pagar lo aprobado",
         ],
     },
     "nacion": {
@@ -69,16 +72,18 @@ MODULOS: dict[str, dict] = {
             ("cupos", "/cupos", "Topes por rubro"),
             ("libro", "/libro", "Actividad"),
             ("macheo", "/macheo", "Proveedores postulados"),
+            ("ejecucion", "/ejecucion", "Contratos y PMO"),
         ],
         "hace": [
             "Registrar aportes y aprobar los topes por rubro",
             "Verificar las necesidades que reportan los territorios",
             "Revisar la debida diligencia de los proveedores",
+            "Seguir la ejecución de los contratos: avance, pagos y alertas",
         ],
     },
 }
 DE_GRUPO = {m["grupo"]: k for k, m in MODULOS.items()}
-PAGINAS_COMPARTIDAS = ("cupos", "libro", "macheo")
+PAGINAS_COMPARTIDAS = ("cupos", "libro", "macheo", "ejecucion")
 
 
 def _tiene(clave: str | None, pagina: str) -> bool:
@@ -95,6 +100,8 @@ def modulo_para(pagina: str, grupo: str | None, admin: bool, pedido: str | None,
             return clave
     if pagina == "macheo" and not admin and grupo != "NACION":
         return "proveedores"
+    if not _tiene("nacion", pagina):
+        return next(clave for clave in MODULOS if _tiene(clave, pagina))
     return "nacion"
 
 
