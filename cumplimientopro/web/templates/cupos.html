@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cupos por rubro — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213f">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213h">
 </head>
 <body>
-{% set activo = "cupos" %}{% set seccion = "Cupos por rubro" %}{% include "_nav.html" %}
+{% include "_nav.html" %}
 
 <main class="page">
-  <h1>Cupos por rubro <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
+  <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
   <p class="sub" id="subtitulo">Cargando…</p>
 
   <section class="cards" id="tarjetas" aria-label="Totales"></section>

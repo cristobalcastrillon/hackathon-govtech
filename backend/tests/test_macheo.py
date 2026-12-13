@@ -420,3 +420,33 @@ def test_inicio_publico_solo_cifras_agregadas(tmp_path, monkeypatch):
     assert json.loads(texto)["proveedores"]["evaluados"] == 1
     for prohibido in ("@", "900111222", "Constructora", "Ana"):  # ni correos, ni NIT, ni nombres
         assert prohibido not in texto
+
+
+def test_modulos_por_grupo_y_entrada(tmp_path, monkeypatch):
+    c = _cliente_macheo(tmp_path, monkeypatch)
+    import inicio_web  # ya en sys.path por _cliente_macheo
+
+    for ruta, nombre in (("/proveedores", "Proveedores"), ("/gobierno", "Gobierno territorial"), ("/nacion", "Nación")):
+        html = c.get(ruta).get_data(as_text=True)  # públicas, como /api/inicio
+        assert f"<span>{nombre}</span>" in html and 'href="/login"' in html
+    assert c.get("/entrar").headers["Location"].endswith("/")
+
+    c.sesion["usuario"] = "constructora@ejemplo.com"  # empresa con la postulación enviada
+    assert c.get("/entrar").headers["Location"].endswith("/proveedores")
+    r = c.get("/macheo")
+    html = r.get_data(as_text=True)
+    assert "<span>Proveedores</span>" in html and "Proyectos que le encajan" in html and "/logout" in html
+    assert "cumpi_modulo=proveedores" in r.headers["Set-Cookie"]
+    html = c.get("/cupos?m=gobierno").get_data(as_text=True)  # se pide el módulo: barra y título de Gobierno
+    assert "<span>Gobierno territorial</span>" in html and "<h1>Necesidades y rubros" in html
+    assert "<span>Gobierno territorial</span>" in c.get("/libro").get_data(as_text=True)  # recuerda el módulo
+    assert "<span>Proveedores</span>" in c.get("/macheo").get_data(as_text=True)  # Gobierno no tiene /macheo
+
+    c.sesion.update(usuario="admin@ejemplo.gov.co", admin=True)
+    assert c.post("/api/grupos", json={"email": "ungrd@ejemplo.gov.co", "grupo": "NACION"}).status_code == 200
+    c.sesion.update(usuario="ungrd@ejemplo.gov.co", admin=False)
+    assert c.get("/entrar").headers["Location"].endswith("/nacion")
+
+    assert inicio_web.modulo_para("macheo", "NACION", False, None, None) == "nacion"
+    assert inicio_web.modulo_para("macheo", None, False, None, None) == "proveedores"
+    assert inicio_web.modulo_para("cupos", "PROVEEDOR", False, "x", None) == "nacion"  # valor raro: el de la página

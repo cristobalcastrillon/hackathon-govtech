@@ -1,30 +1,26 @@
-/* Panel de inicio: elegir cómo ver la información (Gobierno, Nación o Proveedores) y ver el flujo completo. */
+/* Entrada (elegir el módulo y ver cómo va el flujo) y página de inicio de cada módulo:
+   Proveedores, Gobierno territorial y Nación. Las cifras vienen de /api/inicio (públicas y agregadas). */
 let D = null;
-let VISTA = null;
 
-const CLAVE = { GOBIERNO: "gobierno", NACION: "nacion", PROVEEDOR: "proveedores" };
-const DE_CLAVE = { gobierno: "GOBIERNO", nacion: "NACION", proveedores: "PROVEEDOR" };
-const ICONO = {
-  GOBIERNO: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V9.5l7-5 7 5V21"/><path d="M9.5 21v-5h5v5"/><path d="M9 11.5h.01M15 11.5h.01"/></svg>',
-  NACION: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M4 9.5h16"/><path d="M12 3l8.5 4.5h-17L12 3z"/><path d="M6 9.5v8M10 9.5v8M14 9.5v8M18 9.5v8"/><path d="M4 17.5h16"/></svg>',
-  PROVEEDOR: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M3 12.5h18"/><path d="M11 12.5v2h2v-2"/></svg>',
+const MOD = { GOBIERNO: "gobierno", NACION: "nacion", PROVEEDOR: "proveedores" };
+const GRUPO_DE = { gobierno: "GOBIERNO", nacion: "NACION", proveedores: "PROVEEDOR" };
+const CORTO = { GOBIERNO: "Gobierno", NACION: "Nación", PROVEEDOR: "Proveedores" };
+const COMPARTIDAS = ["cupos", "libro", "macheo"];
+const ICO = {
+  nota: '<path d="M12 5v14M5 12h14"/>',
+  etiqueta: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/>',
+  gente: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
+  libro: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  balanza: '<path d="M12 3v18M7 21h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0L5 7zM19 7l-3 7a3 3 0 0 0 6 0l-3-7z"/>',
+  check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  nube: '<path d="M8 17l4 4 4-4M12 12v9"/><path d="M20.9 18.4A5 5 0 0 0 18 9h-1.3A8 8 0 1 0 3 16.3"/>',
+  estrella: '<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1L12 2z"/>',
+  doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
 };
-const ICO_ACCION = {
-  nota: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
-  etiqueta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/></svg>',
-  gente: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></svg>',
-  libro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>',
-  balanza: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M7 21h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0L5 7zM19 7l-3 7a3 3 0 0 0 6 0l-3-7z"/></svg>',
-  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
-  nube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 17l4 4 4-4M12 12v9"/><path d="M20.9 18.4A5 5 0 0 0 18 9h-1.3A8 8 0 1 0 3 16.3"/></svg>',
-  escudo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z"/></svg>',
-  estrella: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1L12 2z"/></svg>',
-};
-const COLOR_LEDGER = { NEED_UPDATE: "#38bdf8", CAP_CHANGE: "#fbbf24", VENDOR_VET: "#a78bfa", ALLOCATION: "#4ade80", RECEIPT_GEE: "#f472b6", DISBURSEMENT: "#fb923c" };
-const NOMBRE_LEDGER = { NEED_UPDATE: "necesidades y proyectos", CAP_CHANGE: "topes", VENDOR_VET: "proveedores", ALLOCATION: "reservas", RECEIPT_GEE: "recibidos", DISBURSEMENT: "giros" };
+const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ""}</svg>`;
 const NOMBRE_ACTOR = { FONDO_MILAGRO: "Fondo Milagro", PUBLICO: "Público", PRIVADO: "Privado", ONG: "ONG" };
-const COLOR_ACTOR = { FONDO_MILAGRO: "#b45309", PUBLICO: "#203b5c", PRIVADO: "#0369a1", ONG: "#15803d" };
-const COLOR_COMP = { actividad: "#2d5080", experiencia: "#15803d", texto: "#b45309", cercania: "#7c3aed" };
+const COLOR_ACTOR = { FONDO_MILAGRO: "#635bff", PUBLICO: "#0a2540", PRIVADO: "#0098b8", ONG: "#15803d" };
+const COLOR_COMP = { actividad: "#635bff", experiencia: "#0a2540", texto: "#0098b8", cercania: "#8792a2" };
 const NOMBRE_COMP = { actividad: "Actividad CIIU", experiencia: "Experiencia", texto: "Objeto social", cercania: "Cercanía" };
 
 /* "$16,3 billones", "$463 mil millones", "$612 millones" */
@@ -43,7 +39,6 @@ function corta(pesos) {
   if (Math.abs(x) >= 1e9) return "$" + NUM(0).format(x / 1e9) + " mil M";
   return "$" + NUM(0).format(x / 1e6) + " M";
 }
-
 function hace(iso) {
   if (!iso) return "—";
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -52,93 +47,55 @@ function hace(iso) {
   if (min < 48 * 60) return `hace ${Math.round(min / 60)} h`;
   return `hace ${Math.round(min / 1440)} días`;
 }
+const chipG = (g) => `<span class="chip g-${esc(g)}">${esc(CORTO[g] || g)}</span>`;
 
-function chipGrupoCorto(g) {
-  return `<span class="chip g-${esc(g)}">${esc({ GOBIERNO: "Gobierno", NACION: "Nación", PROVEEDOR: "Proveedores" }[g] || g)}</span>`;
+/* Enlace a una pantalla (cupos, libro, macheo, postulacion o inicio) dentro del módulo de un grupo. */
+function enlace(grupo, pag) {
+  const m = MOD[grupo];
+  if (pag === "postulacion") return "/postulacion";
+  if (COMPARTIDAS.includes(pag)) return `/${pag}?m=${m}`;
+  return "/" + m;
 }
 
-/* ── Héroe ─────────────────────────────────────────────────────── */
-function pintarHeroe() {
-  const s = D.sesion;
-  $("nav-entrar").hidden = s.autenticado;
-  $("nav-salir").hidden = !s.autenticado;
-  if (!s.autenticado) {
-    $("hero-sesion").innerHTML = `<a class="btn-hero" href="/login">Ingresar</a><a class="btn-hero sec" href="/postulacion">Postular mi empresa</a>`;
-  } else {
-    const grupo = s.grupo ? chipGrupoCorto(s.grupo) : s.admin ? '<span class="chip g-ADMIN">Administrador</span>' : '<span class="chip g-NA">Sin grupo: solo consulta</span>';
-    $("hero-sesion").innerHTML = `<span class="yo">${esc(s.usuario)} ${grupo}</span>
-      ${s.empresa ? `<a class="btn-hero sec" href="/postulacion">Mi postulación · ${esc(s.empresa.estado || "borrador")}</a>` : ""}
-      ${s.admin ? '<a class="btn-hero sec" href="/admin">Revisar postulaciones</a>' : ""}`;
-  }
-  const L = D.libro;
-  const tot = Object.values(L.por_ledger).reduce((a, b) => a + b, 0) || 1;
-  const tipos = Object.entries(L.por_ledger).sort((a, b) => b[1] - a[1]);
-  $("libro-vivo").innerHTML = `
-    <div class="lv-cab"><span class="pulso${L.cadena_ok ? "" : " mal"}"></span> Registro en vivo · ${L.cadena_ok ? "cadena íntegra" : "cadena rota"}</div>
-    <div class="lv-num">${n0(L.eventos)} <small>decisiones registradas, imposibles de alterar</small></div>
-    <div class="lv-hash">cabeza ${esc(L.hash_cabeza)}… · último evento ${esc(hace(L.ultimo_evento))}</div>
-    <div class="lv-tipos">${tipos.map(([t, n]) => `<span style="width:${Math.max(1.5, (100 * n) / tot)}%;background:${COLOR_LEDGER[t] || "#94a3b8"}" title="${esc(t)}: ${n0(n)}"></span>`).join("")}</div>
-    <div class="lv-ley">${tipos.map(([t, n]) => `<span><i style="background:${COLOR_LEDGER[t] || "#94a3b8"}"></i>${esc(NOMBRE_LEDGER[t] || t)} ${n0(n)}</span>`).join("")}</div>`;
-  const P = D.presupuesto;
-  $("hero-kpis").innerHTML = [
-    [cifra(P.total), "recursos de la emergencia"],
-    [cifra(P.necesidad), "de necesidad reportada"],
-    [n0(D.proyectos.n), "proyectos en SECOP II"],
-    [n0(D.proveedores.evaluados), "empresas verificadas"],
-  ]
-    .map(([b, t]) => `<div class="hk"><b>${b}</b><span>${esc(t)}</span></div>`)
-    .join("");
-}
-
-/* ── Elegir vista ──────────────────────────────────────────────── */
-function pintarRoles() {
-  const s = D.sesion;
-  const G = D.grupos;
-  const pg = D.proyectos.por_grupo;
-  const cifras = {
-    GOBIERNO: [[n0(pg.GOBIERNO.n), "procesos publicados"], [cifra(pg.GOBIERNO.precio_base), "precio base"]],
-    NACION: [[cifra(D.presupuesto.total), "en topes por rubro"], [n0(D.rubros.length), "rubros priorizados"]],
-    PROVEEDOR: [[n0(D.proyectos.abiertos), "procesos abiertos"], [n0(D.grupos_proyectos.length), "grupos de proyectos"]],
-  };
-  $("roles").innerHTML = ["GOBIERNO", "NACION", "PROVEEDOR"]
-    .map(
-      (g) => `<button type="button" role="tab" class="rol v-${g}${VISTA === g ? " activo" : ""}" data-vista="${g}" aria-selected="${VISTA === g}">
-        ${s.grupo === g ? '<span class="tuyo">Su grupo</span>' : ""}
-        <div class="ico">${ICONO[g]}</div>
-        <h3>${esc(G[g].nombre)}</h3>
-        <div class="quienes">${esc(G[g].quienes)}</div>
-        <p>${esc(G[g].hace)}.</p>
-        <div class="cifra">${cifras[g].map(([b, t]) => `<div><b>${b}</b><span>${esc(t)}</span></div>`).join("")}</div>
-        <div class="ir">${VISTA === g ? "Viendo esta vista ↓" : "Ver como " + esc(G[g].nombre.toLowerCase()) + " →"}</div>
-      </button>`,
-    )
-    .join("");
-  document.querySelectorAll("#roles .rol").forEach((b) => {
-    b.onclick = () => elegir(b.dataset.vista, true);
-  });
-}
-
-function elegir(g, desplazar) {
-  VISTA = g;
-  try {
-    localStorage.setItem("cumpi_vista", g);
-  } catch (e) {
-    /* sin almacenamiento local: solo vale para esta visita */
-  }
-  history.replaceState(null, "", "#" + CLAVE[g]);
-  pintarRoles();
-  pintarFlujo();
-  pintarVista();
-  if (desplazar) $("vista").scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-/* ── Flujo ─────────────────────────────────────────────────────── */
+/* ── Flujo: ocho etapas; cada una dice qué grupo la hace y en qué pantalla ── */
 function etapas() {
+  const P = D.presupuesto, R = D.proyectos, V = D.proveedores, N = D.necesidades;
+  const p1 = D.rubros.filter((r) => r.banda === "P1").length;
+  const sinc = R.ultima_sincronizacion;
+  return [
+    { n: 1, t: "Aportes", q: ["NACION"], pag: { NACION: "cupos" }, est: P.total > 0 ? "listo" : "marcha", dato: `${cifra(P.total)} de ${P.actores} aportantes` },
+    { n: 2, t: "Necesidades", q: ["GOBIERNO", "NACION"], pag: { GOBIERNO: "cupos", NACION: "cupos" }, est: N.pendientes ? "marcha" : "listo", dato: `${D.rubros.length} rubros · ${cifra(P.necesidad)}${N.total ? ` · ${n0(N.pendientes)} por verificar` : ""}` },
+    { n: 3, t: "Topes por rubro", q: ["NACION"], pag: { NACION: "cupos" }, est: D.recalculo.sugerido ? "marcha" : "listo", estTxt: D.recalculo.sugerido ? "Recálculo sugerido" : null, dato: `${p1} rubros en prioridad P1 · motor difuso` },
+    { n: 4, t: "Procesos SECOP II", q: ["GOBIERNO", "NACION"], pag: { GOBIERNO: "libro", NACION: "libro" }, est: R.n ? "listo" : "marcha", dato: `${n0(R.n)} procesos · ${n0(R.abiertos)} abiertos${sinc ? ` · ${hace(sinc.creado)}` : ""}` },
+    { n: 5, t: "Debida diligencia", q: ["PROVEEDOR", "NACION"], pag: { PROVEEDOR: "postulacion", NACION: "macheo" }, est: V.evaluados ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas", dato: `${n0(V.evaluados)} empresas · ${n0(V.habilitados)} habilitadas` },
+    { n: 6, t: "Macheo y postulación", q: ["PROVEEDOR", "GOBIERNO"], pag: { PROVEEDOR: "macheo", GOBIERNO: "libro" }, est: V.postulaciones ? "listo" : "marcha", dato: `${D.grupos_proyectos.length} grupos de proyectos · ${n0(V.postulaciones)} postulaciones` },
+    { n: 7, t: "Reserva de cupo", q: ["NACION"], pag: { NACION: "cupos" }, est: D.reservas.n ? "listo" : "marcha", dato: `${n0(D.reservas.n)} reservas · ${cifra(D.reservas.monto)}` },
+    { n: 8, t: "Factura, recibido y satélite", q: [], pag: {}, est: "proximo", dato: "Próximos bloques: precios, factura DIAN, Dynamic World y blockchain" },
+  ];
+}
+const EST = { listo: "Listo", marcha: "En marcha", proximo: "Próximo bloque" };
+
+function pasos(lista, grupo) {
+  return lista
+    .map((e) => {
+      const g = grupo && e.q.includes(grupo) ? grupo : e.q[0];
+      const href = g ? enlace(g, e.pag[g]) : null;
+      const dentro = `<span class="num">${e.est === "listo" ? "✓" : e.n}</span>
+        <b>${esc(e.t)}</b>
+        <span class="quien">${e.q.map(chipG).join("") || '<span class="chip g-NA">Siguiente</span>'}</span>
+        <span class="dato">${esc(e.dato)}</span>
+        <span class="est">${esc(e.estTxt || EST[e.est])}</span>`;
+      return `<li class="${e.est}">${href ? `<a href="${href}">${dentro}</a>` : `<div>${dentro}</div>`}</li>`;
+    })
+    .join("");
+}
+
+/* ── Entrada (landing): cuatro pasos que agrupan las ocho etapas ── */
+function etapas4() {
   const P = D.presupuesto, R = D.proyectos, V = D.proveedores;
-  const peor = (...e) => (e.includes("marcha") ? "marcha" : "listo");
   return [
     { n: 1, t: "Priorizar", d: "Aportes, necesidades y topes por rubro", q: ["NACION", "GOBIERNO"], href: "/cupos",
-      est: peor(P.total > 0 ? "listo" : "marcha", D.recalculo.sugerido ? "marcha" : "listo"), estTxt: D.recalculo.sugerido ? "Recálculo sugerido" : null,
+      est: P.total > 0 && !D.recalculo.sugerido ? "listo" : "marcha", estTxt: D.recalculo.sugerido ? "Recálculo sugerido" : null,
       dato: `${cifra(P.total)} en ${D.rubros.length} rubros` },
     { n: 2, t: "Publicar proyectos", d: "Procesos del sismo en SECOP II", q: ["GOBIERNO", "NACION"], href: "/libro",
       est: R.n ? "listo" : "marcha", dato: `${n0(R.n)} procesos · ${n0(R.abiertos)} abiertos` },
@@ -150,99 +107,131 @@ function etapas() {
   ];
 }
 
-function pintarFlujo() {
-  const EST = { listo: "Listo", marcha: "En marcha" };
-  const lista = etapas();
-  const f = $("flujo");
-  f.className = "flujo" + (VISTA ? ` filtrado v-${VISTA}` : "");
-  f.innerHTML = lista
-    .map((e) => {
-      const dentro = `<div class="nodo">${e.est === "listo" ? "✓" : e.n}</div>
-        <div class="txt"><h4>${esc(e.t)}</h4>
-        <div class="desc">${esc(e.d)}</div>
-        <div class="dato">${esc(e.dato)}</div>
-        <div class="quien">${e.q.map(chipGrupoCorto).join("")}<span class="est">${esc(e.estTxt || EST[e.est])}</span></div></div>`;
-      return `<li class="paso-f ${e.est}${VISTA && e.q.includes(VISTA) ? " mio" : ""}"><a href="${e.href}">${dentro}</a></li>`;
-    })
+function pintarSelector() {
+  const P = D.presupuesto, L = D.libro;
+  const C = {
+    proveedores: `${n0(D.proyectos.abiertos)} procesos abiertos · ${n0(D.grupos_proyectos.length)} grupos de proyectos`,
+    gobierno: `${n0(D.proyectos.por_grupo.GOBIERNO.n)} procesos de alcaldías y gobernaciones`,
+    nacion: `${cifra(P.total)} en topes · ${n0(D.rubros.length)} rubros`,
+  };
+  document.querySelectorAll("[data-cifra]").forEach((el) => {
+    el.textContent = C[el.dataset.cifra] || "";
+  });
+  $("cifras").innerHTML = [
+    [cifra(P.total), "recursos de la emergencia"],
+    [cifra(P.necesidad), "de necesidad reportada"],
+    [n0(D.proyectos.n), "proyectos en SECOP II"],
+    [n0(D.proveedores.evaluados), "empresas verificadas"],
+  ].map(([b, t]) => `<div class="aparece"><b>${b}</b><span>${esc(t)}</span></div>`).join("");
+  const lista = etapas4();
+  $("flujo").innerHTML = lista
+    .map((e) => `<li class="${e.est} aparece"><a href="${e.href}">
+      <span class="l-num">0${e.n}</span><h3>${esc(e.t)}</h3><p>${esc(e.d)}</p>
+      <span class="l-dato">${esc(e.dato)}</span>
+      <span class="l-quien">${e.q.map(chipG).join("")}</span>
+      <span class="l-est"><i></i>${esc(e.estTxt || EST[e.est])}</span></a></li>`)
     .join("");
   const listos = lista.filter((e) => e.est === "listo").length;
-  $("flujo-nota").textContent = `· ${listos} de ${lista.length} pasos andando`;
-  const L = D.libro;
-  $("riel").innerHTML = `${ICO_ACCION.escudo}<span>Todo queda en el <b>libro mayor</b>: ${n0(L.eventos)} registros encadenados.</span>
-    <span>Cadena <span class="${L.cadena_ok ? "ok" : "mal"}">${L.cadena_ok ? "íntegra ✓" : "rota ✗"}</span></span>
-    <a href="/libro" style="color:var(--amarillo);font-weight:700;margin-left:auto">Comprobarlo →</a>`;
+  $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>${listos} de ${lista.length} pasos andando · cada uno deja su huella en el libro mayor`;
+  $("consola").innerHTML = [
+    `<span class="c-g">$</span> forseti libro verificar`,
+    `<span class="c-m">eventos</span>   ${n0(L.eventos)}`,
+    `<span class="c-m">cabeza</span>    ${esc(L.hash_cabeza)}…`,
+    `<span class="c-m">último</span>    ${esc(hace(L.ultimo_evento))}`,
+    L.cadena_ok ? `<span class="c-g">✓ cadena íntegra</span>: ningún registro fue alterado` : `<span class="c-r">✗ cadena rota</span>: revise el libro mayor`,
+  ].join("\n");
+  $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en el libro). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
+  animarAlVer();
 }
 
-/* ── Piezas de las vistas ──────────────────────────────────────── */
+/* Aparición suave al hacer scroll (se omite si el sistema pide menos movimiento). */
+function animarAlVer() {
+  const els = document.querySelectorAll(".aparece:not(.visto)");
+  if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    els.forEach((e) => e.classList.add("visto"));
+    return;
+  }
+  document.body.classList.add("anima");
+  const io = new IntersectionObserver((ents) => ents.forEach((en) => {
+    if (en.isIntersecting) { en.target.classList.add("visto"); io.unobserve(en.target); }
+  }), { rootMargin: "0px 0px -8% 0px" });
+  els.forEach((e, i) => { e.style.transitionDelay = `${(i % 4) * 70}ms`; io.observe(e); });
+}
+
+/* ── Piezas de las páginas de módulo ────────────────────────────── */
 function kpis(lista) {
-  return `<div class="kpis-v">${lista.map(([l, v, n]) => `<div class="kv"><div class="l">${esc(l)}</div><div class="v">${v}</div><div class="n">${n || ""}</div></div>`).join("")}</div>`;
+  return `<div class="kpis-m">${lista.map(([l, v, n]) => `<div class="card"><div class="lbl">${esc(l)}</div><div class="val">${v}</div><div class="nota">${n || ""}</div></div>`).join("")}</div>`;
 }
 
-function acciones(lista) {
+function tareas(grupo, lista) {
   const s = D.sesion;
-  return `<div class="acciones-v">${lista
+  return `<div class="tareas">${lista
     .map((a) => {
       const puede = !a.quien || s.admin || a.quien.includes(s.grupo);
-      const etiqueta = a.quien && !puede ? `<span class="quien-hace">Lo hace ${a.quien.map(chipGrupoCorto).join(" ")}</span>` : "";
-      return `<a class="accion" href="${a.href}"><span class="ai">${ICO_ACCION[a.ico] || ""}</span><span><b>${esc(a.t)}</b><span>${esc(a.d)}</span>${etiqueta}</span><span class="flecha">→</span></a>`;
+      const etiqueta = a.quien && !puede ? `<span class="lo-hace">Lo hace ${a.quien.map(chipG).join(" ")}</span>` : "";
+      return `<a class="tarea" href="${a.href || enlace(grupo, a.pag)}"><span class="ti">${svg(a.ico)}</span><span class="tt"><b>${esc(a.t)}</b><span>${esc(a.d)}</span>${etiqueta}</span><span class="fl" aria-hidden="true">→</span></a>`;
     })
     .join("")}</div>`;
 }
 
-function cabecera(g, nota) {
-  const G = D.grupos[g];
-  return `<div class="vista-cab"><div class="t"><div class="ico">${ICONO[g]}</div><div><h2>Vista ${esc(G.nombre)}</h2><div class="q">${esc(G.quienes)}</div></div></div>
-    <div class="nota">${nota}</div></div>`;
+function suParte(grupo) {
+  const lista = etapas().filter((e) => e.q.includes(grupo));
+  return `<section class="tarjeta-s"><div class="cab-flujo"><h2>Su parte del flujo</h2><a class="ver-todo" href="/">Ver el flujo completo →</a></div>
+    <ol class="pasos-f corto">${pasos(lista, grupo)}</ol></section>`;
 }
 
-function notaGrupo(g) {
+function notaSesion(grupo) {
   const s = D.sesion;
-  if (!s.autenticado) return `Está viendo cifras públicas. <a href="/login">Ingrese</a> para actuar según su grupo.`;
-  if (s.admin) return "Usted es administrador: puede hacer todo lo de este grupo.";
-  if (s.grupo === g) return "Está en este grupo: puede hacer lo que se muestra abajo.";
-  return `Puede consultar esta vista. Actuar aquí le toca al grupo ${esc(D.grupos[g].nombre)} (${esc(D.grupos[g].quienes)}).`;
+  if (!s.autenticado) return `Está viendo cifras públicas. <a href="/login">Ingrese</a> para actuar en este módulo.`;
+  if (s.admin) return "Usted es administrador: puede hacer todo lo de este módulo.";
+  if (s.grupo === grupo) return `Usted está en este grupo ${chipG(grupo)}`;
+  if (!s.grupo) return "Su usuario aún no tiene grupo: puede consultar. Un administrador lo asigna en el libro mayor.";
+  return `Usted está en ${chipG(s.grupo)}: aquí puede consultar; actuar le toca a ${esc(D.grupos[grupo].nombre)}. <a href="/${MOD[s.grupo]}">Ir a su módulo</a>`;
 }
 
-/* ── Vista Gobierno territorial ────────────────────────────────── */
-function vistaGobierno() {
+/* ── Módulo Gobierno territorial ────────────────────────────────── */
+function moduloGobierno() {
   const pg = D.proyectos.por_grupo.GOBIERNO;
   const deptos = D.proyectos.por_departamento.filter((d) => !/^(no definido|sin dato)$/i.test(d.departamento));
   const maxD = Math.max(1, ...deptos.map((d) => d.n));
   const rubros = [...D.rubros].sort((a, b) => b.proyectos.precio_base - a.proyectos.precio_base);
   const maxR = Math.max(1, ...rubros.map((r) => r.proyectos.precio_base));
-  return `${cabecera("GOBIERNO", notaGrupo("GOBIERNO"))}<div class="vista-cuerpo">
+  return `
+    <h2 class="sec">Qué hace en este módulo</h2>
+    ${tareas("GOBIERNO", [
+      { t: "Reportar una necesidad", d: "Lo que falta en su municipio, por rubro", pag: "cupos", ico: "nota", quien: ["GOBIERNO", "NACION"] },
+      { t: "Proponer el rubro de un proceso", d: "Para que cuente en el tope correcto", pag: "libro", ico: "etiqueta", quien: ["GOBIERNO", "NACION"] },
+      { t: "Ver proveedores que encajan", d: "En el detalle de cada proceso, con su puntaje", pag: "libro", ico: "gente" },
+      { t: "Seguir sus procesos en el libro", d: "Historia y reservas de cada proceso", pag: "libro", ico: "libro" },
+    ])}
+    ${suParte("GOBIERNO")}
+    <h2 class="sec">Sus procesos en cifras</h2>
     ${kpis([
       ["Procesos de alcaldías y gobernaciones", n0(pg.n), `${n0(pg.abiertos)} abiertos en SECOP II`],
       ["Precio base publicado", cifra(pg.precio_base), "suma de sus procesos"],
       ["Departamentos con procesos", n0(deptos.filter((d) => d.GOBIERNO).length), "con al menos un proceso territorial"],
       ["Procesos sin rubro", n0(D.proyectos.sin_clasificar), "proponga el rubro para que cuenten en el tope"],
     ])}
-    <div class="dos">
-      <div class="caja"><h3>Procesos por departamento</h3><div class="ayuda">Publicados desde el sismo. Azul: alcaldías y gobernaciones; ámbar: entidades nacionales.</div>
+    <div class="dos-m">
+      <section class="tarjeta-s"><h3>Procesos por departamento</h3><p class="ayuda">Publicados desde el sismo. <i class="ley-c" style="background:#635bff"></i>Alcaldías y gobernaciones <i class="ley-c" style="background:#0a2540"></i>Entidades nacionales</p>
         <div class="barras">${deptos
           .slice(0, 8)
           .map((d) => `<div class="fb"><span class="nom" title="${esc(d.departamento)}">${esc(d.departamento)}</span>
-            <div class="pista" style="width:${(100 * d.n) / maxD}%"><span style="width:${(100 * d.GOBIERNO) / d.n}%;background:var(--gob)"></span><span style="width:${(100 * d.NACION) / d.n}%;background:#f59e0b"></span></div>
+            <div class="pista" style="width:${(100 * d.n) / maxD}%"><span style="width:${(100 * d.GOBIERNO) / d.n}%;background:#635bff"></span><span style="width:${(100 * d.NACION) / d.n}%;background:#0a2540"></span></div>
             <span class="val">${n0(d.n)}</span></div>`)
-          .join("")}</div></div>
-      <div class="caja"><h3>A qué rubro van los procesos</h3><div class="ayuda">Precio base publicado por rubro (todas las entidades).</div>
+          .join("")}</div></section>
+      <section class="tarjeta-s"><h3>A qué rubro van los procesos</h3><p class="ayuda">Precio base publicado por rubro (todas las entidades).</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)}">${esc(r.nombre)}</span>
-            <div class="pista"><span style="width:${(100 * r.proyectos.precio_base) / maxR}%;background:var(--gob)"></span></div>
+            <div class="pista"><span style="width:${(100 * r.proyectos.precio_base) / maxR}%;background:#635bff"></span></div>
             <span class="val">${corta(r.proyectos.precio_base)}</span></div>`)
           .join("")}</div>
-        <p class="ayuda" style="margin-top:8px">${n0(D.proyectos.sin_clasificar)} procesos aún sin rubro.</p></div>
-    </div>
-    ${acciones([
-      { t: "Reportar una necesidad", d: "Lo que falta en su municipio, por rubro", href: "/cupos", ico: "nota", quien: ["GOBIERNO", "NACION"] },
-      { t: "Proponer el rubro de un proceso", d: "Para que cuente en el tope correcto", href: "/libro", ico: "etiqueta", quien: ["GOBIERNO", "NACION"] },
-      { t: "Ver proveedores que encajan", d: "En el detalle de cada proceso, con su puntaje", href: "/libro", ico: "gente" },
-      { t: "Seguir sus procesos en el libro", d: "Historia y reservas de cada proceso", href: "/libro", ico: "libro" },
-    ])}</div>`;
+        <p class="ayuda" style="margin-top:10px">${n0(D.proyectos.sin_clasificar)} procesos aún sin rubro.</p></section>
+    </div>`;
 }
 
-/* ── Vista Nación ──────────────────────────────────────────────── */
-function vistaNacion() {
+/* ── Módulo Nación ──────────────────────────────────────────────── */
+function moduloNacion() {
   const P = D.presupuesto;
   const alerta = D.rubros.filter((r) => r.estado === "BLOCKED_CAP" || r.estado === "FROZEN_DEFICIT");
   const rubros = [...D.rubros].sort((a, b) => b.puntaje - a.puntaje);
@@ -250,86 +239,83 @@ function vistaNacion() {
   const actores = Object.entries(P.por_tipo_actor).sort((a, b) => b[1] - a[1]);
   const totA = actores.reduce((s, [, v]) => s + v, 0) || 1;
   const sem = D.proveedores.por_semaforo || {};
-  return `${cabecera("NACION", notaGrupo("NACION"))}<div class="vista-cuerpo">
+  return `
+    ${D.recalculo.sugerido ? `<div class="aviso pend"><h3>Hay un recálculo de topes sugerido</h3><ul>${D.recalculo.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><a class="btn-l" href="/cupos?m=nacion">Revisar los topes →</a></div>` : ""}
+    <h2 class="sec">Qué hace en este módulo</h2>
+    ${tareas("NACION", [
+      { t: "Aprobar topes y recalcular", d: "La propuesta difusa solo cambia con su aprobación", pag: "cupos", ico: "balanza", quien: ["NACION"] },
+      { t: "Verificar necesidades", d: "Lo que reportan alcaldías y gobernaciones", pag: "cupos", ico: "check", quien: ["NACION"] },
+      { t: "Revisar proveedores", d: "Debida diligencia y re-evaluación", pag: "macheo", ico: "gente", quien: ["NACION"] },
+      { t: "Traer procesos de SECOP II", d: "Sincroniza con datos.gov.co", pag: "libro", ico: "nube", quien: ["NACION"] },
+    ])}
+    ${suParte("NACION")}
+    <h2 class="sec">La plata de la emergencia</h2>
     ${kpis([
       ["Presupuesto de la emergencia", cifra(P.total), `${P.actores} aportantes · ${cifra(P.dirigido)} dirigido`],
       ["Comprometido", cifra(P.obligado), `${pct(P.cobertura_pct)} de la necesidad`],
       ["Disponible en topes", cifra(P.disponible), P.deficit ? `déficit ${cifra(P.deficit)}` : "sin déficit"],
       ["Rubros en alerta", n0(alerta.length), D.recalculo.sugerido ? "hay un recálculo sugerido" : "sin recálculo pendiente"],
     ])}
-    <div class="dos">
-      <div class="caja"><h3>Tope y comprometido por rubro</h3><div class="ayuda">Ordenados por prioridad difusa (P1 = más urgente). La barra es el tope; lo oscuro, lo ya comprometido.</div>
+    <div class="dos-m">
+      <section class="tarjeta-s"><h3>Tope y comprometido por rubro</h3><p class="ayuda">Por prioridad difusa (P1 = más urgente). La barra es el tope; lo oscuro, lo ya comprometido.</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)} · puntaje ${r.puntaje}"><span class="banda ${esc(r.banda)}">${esc(r.banda)}</span>${esc(r.nombre)}</span>
-            <div class="pista" style="width:${Math.max(4, (100 * r.tope) / maxT)}%;background:#fde68a"><span style="width:${r.tope ? Math.min(100, (100 * r.obligado) / r.tope) : 0}%;background:var(--nac)"></span></div>
+            <div class="pista" style="width:${Math.max(4, (100 * r.tope) / maxT)}%;background:#dcdaff"><span style="width:${r.tope ? Math.min(100, (100 * r.obligado) / r.tope) : 0}%;background:#0a2540"></span></div>
             <span class="val">${corta(r.tope)}</span></div>`)
           .join("")}</div>
-        ${alerta.length ? `<p class="ayuda" style="margin-top:8px;color:var(--rojo)">En alerta: ${alerta.map((r) => esc(r.nombre) + " (" + esc(r.estado) + ")").join(", ")}</p>` : ""}</div>
-      <div class="caja"><h3>De dónde viene la plata</h3><div class="ayuda">Aportes por tipo de actor.</div>
-        <div class="apila">${actores.map(([t, v]) => `<span style="width:${(100 * v) / totA}%;background:${COLOR_ACTOR[t] || "#64748b"}" title="${esc(NOMBRE_ACTOR[t] || t)}: ${cifra(v)}">${(100 * v) / totA > 12 ? esc(NOMBRE_ACTOR[t] || t) : ""}</span>`).join("")}</div>
-        <div class="ley">${actores.map(([t, v]) => `<span><i style="background:${COLOR_ACTOR[t] || "#64748b"}"></i>${esc(NOMBRE_ACTOR[t] || t)} ${cifra(v)}</span>`).join("")}</div>
-        <h3 style="margin-top:18px">Proveedores y reservas</h3>
+        ${alerta.length ? `<p class="ayuda" style="margin-top:10px;color:var(--rojo)">En alerta: ${alerta.map((r) => esc(r.nombre) + " (" + esc(r.estado) + ")").join(", ")}</p>` : ""}</section>
+      <section class="tarjeta-s"><h3>De dónde viene la plata</h3><p class="ayuda">Aportes por tipo de actor.</p>
+        <div class="apila">${actores.map(([t, v]) => `<span style="width:${(100 * v) / totA}%;background:${COLOR_ACTOR[t] || "#8792a2"}" title="${esc(NOMBRE_ACTOR[t] || t)}: ${cifra(v)}">${(100 * v) / totA > 14 ? esc(NOMBRE_ACTOR[t] || t) : ""}</span>`).join("")}</div>
+        <div class="ley">${actores.map(([t, v]) => `<span><i style="background:${COLOR_ACTOR[t] || "#8792a2"}"></i>${esc(NOMBRE_ACTOR[t] || t)} ${cifra(v)}</span>`).join("")}</div>
+        <h3 style="margin-top:20px">Proveedores y reservas</h3>
         <div class="mini">
           <div><b>${n0(D.proveedores.evaluados)}</b>evaluados</div>
           <div><b style="color:var(--verde)">${n0(sem.PASS || 0)}</b>habilitados</div>
           <div><b style="color:var(--ambar)">${n0(sem.SOFT_ALERT_AUDIT || 0)}</b>con aval</div>
           <div><b style="color:var(--rojo)">${n0(sem.HARD_BLOCK || 0)}</b>bloqueados</div>
-          <div><b>${n0(D.reservas.n)}</b>reservas · ${cifra(D.reservas.monto)}</div>
-        </div>
-        ${D.recalculo.sugerido ? `<div class="aviso pend" style="margin:14px 0 0"><h3>Recálculo sugerido</h3><ul>${D.recalculo.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></div>` : ""}
-      </div>
-    </div>
-    ${acciones([
-      { t: "Aprobar topes y recalcular", d: "La propuesta difusa solo cambia con su aprobación", href: "/cupos", ico: "balanza", quien: ["NACION"] },
-      { t: "Verificar necesidades", d: "Lo que reportan alcaldías y gobernaciones", href: "/cupos", ico: "check", quien: ["NACION"] },
-      { t: "Revisar proveedores", d: "Debida diligencia y re-evaluación", href: "/macheo", ico: "gente", quien: ["NACION"] },
-      { t: "Traer procesos de SECOP II", d: "Sincroniza con datos.gov.co", href: "/libro", ico: "nube", quien: ["NACION"] },
-    ])}</div>`;
+          <div><b>${n0(D.reservas.n)}</b>reservas</div>
+        </div></section>
+    </div>`;
 }
 
-/* ── Vista Proveedores ─────────────────────────────────────────── */
-function vistaProveedor() {
+/* ── Módulo Proveedores ─────────────────────────────────────────── */
+function moduloProveedores() {
   const s = D.sesion;
   const M = D.macheo;
   const tiles = [...D.grupos_proyectos].sort((a, b) => b.abiertos - a.abiertos);
   let empresa;
   if (s.empresa) {
-    empresa = `<div class="empresa" id="mi-empresa"><h3>${esc(s.empresa.razon_social)}</h3><p class="muted">Consultando su debida diligencia y sus proyectos…</p></div>`;
+    empresa = `<section class="tarjeta-s empresa" id="mi-empresa"><h2>${esc(s.empresa.razon_social)}</h2><p class="ayuda">Consultando su debida diligencia y sus proyectos…</p></section>`;
   } else if (!s.autenticado) {
-    empresa = `<div class="empresa"><h3>¿Su empresa quiere trabajar en la reconstrucción?</h3>
-      <p class="muted" style="margin-top:4px">Postúlela con su RUT y su Cámara de Comercio. Si pasa la debida diligencia, verá aquí los procesos que le encajan y podrá postularse.</p>
-      <div class="botones"><a class="btn-c" href="/postulacion">Postular mi empresa</a><a class="btn-c sec" href="/login">Ya tengo cuenta</a></div></div>`;
+    empresa = `<section class="tarjeta-s empresa"><h2>¿Su empresa quiere trabajar en la reconstrucción?</h2>
+      <p class="ayuda">Postúlela con su RUT y su Cámara de Comercio. Si pasa la debida diligencia, verá aquí los procesos que le encajan y podrá postularse.</p>
+      <div class="botones"><a class="btn-l" href="/postulacion">Postular mi empresa</a><a class="btn-l sec" href="/login">Ya tengo cuenta</a></div></section>`;
   } else {
-    empresa = `<div class="empresa"><h3>Las empresas postuladas</h3><p class="muted" style="margin-top:4px">Su usuario no tiene una empresa postulada. Desde «Proyectos para proveedores» la Nación ve cada empresa, su debida diligencia y lo que le encaja.</p>
-      <div class="botones"><a class="btn-c" href="/macheo">Ver empresas</a></div></div>`;
+    empresa = `<section class="tarjeta-s empresa"><h2>Su usuario no tiene una empresa postulada</h2>
+      <p class="ayuda">Postule su empresa para ver los procesos que le encajan.${s.grupo === "NACION" || s.admin ? " La Nación revisa las empresas desde su módulo." : ""}</p>
+      <div class="botones"><a class="btn-l" href="/postulacion">Postular una empresa</a>${s.grupo === "NACION" || s.admin ? '<a class="btn-l sec" href="/macheo?m=nacion">Proveedores postulados</a>' : ""}</div></section>`;
   }
-  return `${cabecera("PROVEEDOR", notaGrupo("PROVEEDOR"))}<div class="vista-cuerpo">
+  return `
     ${empresa}
-    ${kpis([
-      ["Procesos abiertos", n0(D.proyectos.abiertos), `de ${n0(D.proyectos.n)} del sismo en SECOP II`],
-      ["Grupos de proyectos", n0(D.grupos_proyectos.length), "por tema, con k-means"],
-      ["Empresas habilitadas", n0(D.proveedores.habilitados), `de ${n0(D.proveedores.evaluados)} evaluadas`],
-      ["Postulaciones", n0(D.proveedores.postulaciones), "registradas en el libro"],
+    <h2 class="sec">Qué hace en este módulo</h2>
+    ${tareas("PROVEEDOR", [
+      { t: s.empresa ? "Continuar mi postulación" : "Postular mi empresa", d: "RUT, Cámara de Comercio y representantes", pag: "postulacion", ico: "doc" },
+      { t: "Ver mis proyectos recomendados", d: "Con el porqué de cada puntaje", pag: "macheo", ico: "estrella", quien: ["PROVEEDOR"] },
     ])}
-    <div class="dos">
-      <div class="caja"><h3>Cómo se le recomiendan proyectos</h3><div class="ayuda">Tres pasos, y cada recomendación dice por qué.</div>
-        <div class="pasos3">
-          <div class="p3"><b>1 · Debida diligencia</b>Listas vinculantes (ONU, Procuraduría, Contraloría) y matrícula RUES inactiva o sin renovar bloquean. Otras listas o multas piden aval.</div>
-          <div class="p3"><b>2 · Reglas</b>Proceso abierto, precio dentro de su capacidad probada (3 veces su mayor contrato, mínimo $200 millones) y RUP en obras desde $1.000 millones.</div>
-          <div class="p3"><b>3 · Puntaje 0–100</b>Similitud entre su actividad y el proceso. Se recomienda desde ${M.umbral}.</div>
-        </div>
-        <div class="pesos">${["actividad", "experiencia", "texto", "cercania"].filter((k) => M.pesos[k]).map((k) => [k, M.pesos[k]]).map(([k, w]) => `<span style="width:${w * 100}%;background:${COLOR_COMP[k]}">${esc(NOMBRE_COMP[k])} ${Math.round(w * 100)} %</span>`).join("")}</div>
-        <p class="ayuda">Actividad: qué compran en la práctica a las empresas de su CIIU (aprendido de contratos reales de SECOP II y RUES). Experiencia: sus propios contratos. Objeto social: palabras en común. Cercanía: mismo municipio o departamento.</p>
-      </div>
-      <div class="caja"><h3>Grupos de proyectos con procesos abiertos</h3><div class="ayuda">Los procesos del sismo agrupados por tema y tipo de bien o servicio.</div>
-        <div class="tiles">${tiles.map((g) => `<div class="tile"><b>${n0(g.abiertos)}</b>${esc(g.nombre)}<small>${esc(g.familia_nombre || "")}</small></div>`).join("") || '<p class="muted">Sin procesos cargados.</p>'}</div>
-      </div>
-    </div>
-    ${acciones([
-      { t: s.empresa ? "Continuar mi postulación" : "Postular mi empresa", d: "RUT, Cámara de Comercio y representantes", href: "/postulacion", ico: "nota" },
-      { t: "Ver mis proyectos recomendados", d: "Con el porqué de cada puntaje", href: "/macheo", ico: "estrella", quien: ["PROVEEDOR"] },
-      { t: "Seguir mis postulaciones", d: "Quedan en el libro mayor", href: "/libro", ico: "libro" },
-    ])}</div>`;
+    ${suParte("PROVEEDOR")}
+    <div class="dos-m">
+      <section class="tarjeta-s"><h3>Cómo se le recomiendan proyectos</h3><p class="ayuda">Tres pasos, y cada recomendación dice por qué.</p>
+        <ol class="tres">
+          <li><b>Debida diligencia.</b> Listas vinculantes (ONU, Procuraduría, Contraloría) y matrícula RUES inactiva o sin renovar bloquean. Otras listas o multas piden aval.</li>
+          <li><b>Reglas.</b> Proceso abierto, precio dentro de su capacidad probada (3 veces su mayor contrato, mínimo $200 millones) y RUP en obras desde $1.000 millones.</li>
+          <li><b>Puntaje de 0 a 100.</b> Similitud entre su actividad y el proceso. Se recomienda desde ${M.umbral}.</li>
+        </ol>
+        <div class="pesos">${["actividad", "experiencia", "texto", "cercania"].filter((k) => M.pesos[k]).map((k) => `<span style="width:${M.pesos[k] * 100}%;background:${COLOR_COMP[k]}">${esc(NOMBRE_COMP[k])} ${Math.round(M.pesos[k] * 100)} %</span>`).join("")}</div>
+        <p class="ayuda">Actividad: qué compran en la práctica a las empresas de su CIIU (aprendido de contratos reales de SECOP II y RUES). Experiencia: sus propios contratos. Objeto social: palabras en común. Cercanía: mismo municipio o departamento.</p></section>
+      <section class="tarjeta-s"><h3>Grupos de proyectos con procesos abiertos</h3><p class="ayuda">${n0(D.proyectos.abiertos)} procesos abiertos del sismo, agrupados por tema y tipo de bien o servicio.</p>
+        <div class="tiles">${tiles.slice(0, 9).map((g) => `<div class="tile"><b>${n0(g.abiertos)}</b>${esc(g.nombre)}<small>${esc(g.familia_nombre || "")}</small></div>`).join("") || '<p class="ayuda">Sin procesos cargados.</p>'}</div>
+        ${tiles.length > 9 ? `<p class="ayuda" style="margin:10px 0 0">Y ${tiles.length - 9} grupos más en «Proyectos que le encajan».</p>` : ""}</section>
+    </div>`;
 }
 
 async function cargarEmpresa() {
@@ -338,53 +324,39 @@ async function cargarEmpresa() {
   try {
     const d = await api("GET", "/api/macheo/yo");
     const top = d.recomendados.slice(0, 3);
-    caja.innerHTML = `<div class="fila" style="justify-content:space-between"><h3>${esc(d.proveedor.razon_social)}</h3><div>${chipSemaforo(d.puerta.semaforo)}${d.puerta.riesgo ? ` <span class="chip r-${esc(d.puerta.riesgo)}">Riesgo ${esc(d.puerta.riesgo.toLowerCase())}</span>` : ""}</div></div>
-      <p class="muted" style="margin-top:4px">${d.habilitado ? `${n0(d.total_recomendados)} procesos abiertos le encajan con ${d.parametros.umbral_recomendacion} puntos o más. Los mejores:` : esc((d.puerta.hallazgos[0] || {}).mensaje || "Se recomiendan proyectos cuando pase la debida diligencia.")}</p>
-      ${top.length ? `<div class="top">${top.map((r) => `<div class="rec"><div class="pt">${r.puntaje}</div><div><b>${esc(r.referencia || r.proyecto_id)}</b> · ${esc(r.entidad)}<div class="muted">${esc(corto(r.descripcion, 110))} · ${esc(r.municipio_nombre || r.departamento || "")}</div></div></div>`).join("")}</div>` : ""}
-      <div class="botones"><a class="btn-c" href="/macheo">Ver todos mis proyectos</a><a class="btn-c sec" href="/postulacion">Mi postulación</a></div>`;
+    caja.innerHTML = `<div class="fila" style="justify-content:space-between"><h2>${esc(d.proveedor.razon_social)}</h2><div>${chipSemaforo(d.puerta.semaforo)}${d.puerta.riesgo ? ` <span class="chip r-${esc(d.puerta.riesgo)}">Riesgo ${esc(d.puerta.riesgo.toLowerCase())}</span>` : ""}</div></div>
+      <p class="ayuda">Postulación: ${esc(D.sesion.empresa.estado || "borrador")}. ${d.habilitado ? `${n0(d.total_recomendados)} procesos abiertos le encajan con ${d.parametros.umbral_recomendacion} puntos o más. Los mejores:` : esc((d.puerta.hallazgos[0] || {}).mensaje || "Se recomiendan proyectos cuando pase la debida diligencia.")}</p>
+      ${top.length ? `<div class="top">${top.map((r) => `<div class="rec"><div class="pt">${r.puntaje}</div><div><b>${esc(r.referencia || r.proyecto_id)}</b> · ${esc(r.entidad)}<div class="ayuda">${esc(corto(r.descripcion, 110))} · ${esc(r.municipio_nombre || r.departamento || "")}</div></div></div>`).join("")}</div>` : ""}
+      <div class="botones"><a class="btn-l" href="/macheo?m=proveedores">Ver todos mis proyectos</a><a class="btn-l sec" href="/postulacion">Mi postulación</a></div>`;
   } catch (e) {
-    caja.innerHTML = `<h3>${esc(D.sesion.empresa.razon_social)}</h3><p class="muted">${esc(textoError(e))}</p><div class="botones"><a class="btn-c" href="/postulacion">Mi postulación</a></div>`;
+    caja.innerHTML = `<h2>${esc(D.sesion.empresa.razon_social)}</h2><p class="ayuda">Postulación: ${esc(D.sesion.empresa.estado || "borrador")}. ${e.code === "NOT_FOUND" ? "Cuando la envíe y pase la debida diligencia, aquí verá los procesos que le encajan." : esc(textoError(e))}</p><div class="botones"><a class="btn-l" href="/postulacion">Mi postulación</a></div>`;
   }
 }
 
-function pintarVista() {
-  const v = $("vista");
-  if (!VISTA) {
-    v.hidden = false;
-    v.className = "elige";
-    v.innerHTML = "Elija arriba su rol para ver sus cifras y lo que puede hacer.";
-    return;
-  }
-  v.hidden = false;
-  v.className = `vista v-${VISTA}`;
-  v.innerHTML = { GOBIERNO: vistaGobierno, NACION: vistaNacion, PROVEEDOR: vistaProveedor }[VISTA]();
-  if (VISTA === "PROVEEDOR") cargarEmpresa();
+function pintarModulo(clave) {
+  const g = GRUPO_DE[clave];
+  $("nota-mod").innerHTML = notaSesion(g);
+  $("contenido").innerHTML = { GOBIERNO: moduloGobierno, NACION: moduloNacion, PROVEEDOR: moduloProveedores }[g]();
+  if (g === "PROVEEDOR") cargarEmpresa();
 }
 
 async function iniciar() {
+  const vieja = { "#gobierno": "/gobierno", "#nacion": "/nacion", "#proveedores": "/proveedores" }[location.hash];
+  if (vieja && $("modulos")) {
+    location.replace(vieja); // enlaces del panel anterior
+    return;
+  }
   try {
     D = await api("GET", "/api/inicio");
   } catch (e) {
-    $("roles").innerHTML = `<div class="aviso pend"><h3>No se pudieron cargar las cifras</h3><p>${esc(textoError(e))}</p></div>`;
+    const caja = $("contenido") || $("flujo");
+    animarAlVer();
+    caja.innerHTML = `<div class="aviso pend"><h3>No se pudieron cargar las cifras</h3><p>${esc(textoError(e))}</p></div>`;
     return;
   }
-  let guardada = null;
-  try {
-    guardada = localStorage.getItem("cumpi_vista");
-  } catch (e) {
-    /* sin almacenamiento local */
-  }
-  VISTA = DE_CLAVE[location.hash.slice(1)] || D.sesion.grupo || (D.grupos[guardada] ? guardada : null);
-  pintarHeroe();
-  pintarRoles();
-  pintarFlujo();
-  pintarVista();
-  $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en el libro). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
+  const clave = document.body.dataset.modulo;
+  if (clave) pintarModulo(clave);
+  else pintarSelector();
 }
-
-window.addEventListener("hashchange", () => {
-  const g = DE_CLAVE[location.hash.slice(1)];
-  if (D && g && g !== VISTA) elegir(g, false);
-});
 
 iniciar();

@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Libro mayor — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213f">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213h">
 </head>
 <body>
-{% set activo = "libro" %}{% set seccion = "Libro mayor" %}{% include "_nav.html" %}
+{% include "_nav.html" %}
 
 <main class="page">
-  <h1>Libro mayor de la emergencia <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
+  <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
   <p class="sub">Un solo registro encadenado con SHA-256 para todo el flujo: prioridades y topes, proyectos de SECOP II, validación de proveedores, reservas, recibido y giros. Nada se borra: cada cambio es un evento nuevo con quién y cuándo. <span id="cadena"></span></p>
 
   <section class="flujo" id="flujo" aria-label="Eventos por etapa del flujo"></section>

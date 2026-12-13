@@ -4,53 +4,127 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti · Control previo del gasto de la emergencia</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213f">
-<link rel="stylesheet" href="/static/inicio.css?v=20261213h">
+<link rel="stylesheet" href="/static/landing.css?v=20261213b">
 </head>
-<body class="inicio">
-{% set activo = "inicio" %}{% set seccion = "Control previo del gasto" %}{% include "_nav.html" %}
+<body class="inicio landing">
+{% set s = nav_sesion() %}
+{% set ESCUDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>' %}
 
-<section class="hero">
-  <div class="hero-in">
-    <div>
-      <div class="eyebrow">Sismo del 10 de agosto de 2026</div>
-      <h1>Cada peso de la emergencia llega a donde se necesita.</h1>
-      <p>Forseti revisa el gasto <b>antes</b> de pagar: prioriza lo urgente, verifica a quién se contrata y deja cada decisión en un registro que nadie puede alterar.</p>
-      <div class="hero-acciones" id="hero-sesion"><a class="btn-hero" href="/login">Ingresar</a><a class="btn-hero sec" href="/postulacion">Postular mi empresa</a></div>
+<header class="l-nav">
+  <div class="l-in l-nav-in">
+    <a class="l-marca" href="/">{{ ESCUDO|safe }}Forseti</a>
+    <nav class="l-links" aria-label="Secciones">
+      <a href="#como">Cómo funciona</a>
+      <a href="#modulos-s">Módulos</a>
+      <a href="/libro">Libro mayor</a>
+      <a href="/postulacion">Proveedores</a>
+    </nav>
+    <div class="l-sesion">
+      {% if s.autenticado %}
+      <span class="l-yo">{{ s.usuario }}</span>
+      <form method="POST" action="/logout"><button type="submit" class="l-btn sec chico">Cerrar sesión</button></form>
+      {% else %}
+      <a class="l-btn sec chico" href="/login">Ingresar</a>
+      <a class="l-btn chico" href="#modulos-s">Empezar</a>
+      {% endif %}
     </div>
-    <aside class="libro-vivo" id="libro-vivo" aria-live="polite">
-      <div class="lv-cab"><span class="pulso"></span> Libro mayor en vivo</div>
-      <div class="lv-num">…</div>
-    </aside>
   </div>
-  <div class="hero-kpis" id="hero-kpis"></div>
-</section>
+</header>
 
-<main class="page">
-  <section class="valor" aria-label="Qué hace Forseti">
-    <div class="pilar"><b>Prioriza</b><span>La plata va primero a lo más urgente, con topes por rubro.</span></div>
-    <div class="pilar"><b>Verifica</b><span>Solo contratan empresas que pasan listas, RUES y capacidad.</span></div>
-    <div class="pilar"><b>Rinde cuentas</b><span>Cada paso queda registrado y cualquiera puede comprobarlo.</span></div>
+<main>
+  <section class="l-hero">
+    <div class="l-barras" aria-hidden="true"></div>
+    <div class="l-in">
+      <p class="l-tag">Sismo del 10 de agosto de 2026</p>
+      <h1>Cada peso de la emergencia, <span>donde se necesita</span>.</h1>
+      <p class="l-lead">Forseti revisa el gasto <b>antes</b> de pagar: prioriza lo urgente, verifica a quién se contrata y deja cada decisión en un registro que nadie puede alterar.</p>
+      <div class="l-ctas">
+        <a class="l-btn" href="#modulos-s">Entrar a mi módulo</a>
+        <a class="l-btn sec" href="/postulacion">Postular mi empresa</a>
+      </div>
+      <div class="l-consola" aria-live="polite">
+        <div class="l-consola-cab"><i></i><i></i><i></i><span>libro mayor · en vivo</span></div>
+        <pre id="consola">Cargando el registro…</pre>
+      </div>
+    </div>
   </section>
 
-  <section class="bloque-flujo">
-    <h2 class="titulo">Cómo funciona <span class="muted" id="flujo-nota"></span></h2>
-    <ol class="flujo" id="flujo"></ol>
-    <div class="riel" id="riel"></div>
+  <section class="l-cifras" aria-label="Cifras de la emergencia">
+    <div class="l-in l-cifras-in" id="cifras">
+      <div><b>—</b><span>recursos de la emergencia</span></div>
+      <div><b>—</b><span>de necesidad reportada</span></div>
+      <div><b>—</b><span>proyectos en SECOP II</span></div>
+      <div><b>—</b><span>empresas verificadas</span></div>
+    </div>
   </section>
 
-  <section class="bloque-roles">
-    <h2 class="titulo">Entre según su rol</h2>
-    <p class="sub">Los tres ven los mismos datos; cada uno puede actuar en lo suyo.</p>
-    <div class="roles" id="roles" role="tablist" aria-label="Vistas por rol"></div>
+  <section class="l-sec" aria-labelledby="t-valor">
+    <div class="l-in">
+      <p class="l-tag">Qué hace</p>
+      <h2 id="t-valor" class="l-h2">Control previo, no auditoría tardía.</h2>
+      <div class="l-pilares">
+        <article class="l-pilar aparece"><span class="l-num">01</span><h3>Prioriza</h3><p>La plata va primero a lo más urgente, con topes por rubro que se recalculan cuando cambian los aportes.</p></article>
+        <article class="l-pilar aparece"><span class="l-num">02</span><h3>Verifica</h3><p>Solo contratan empresas que pasan listas restrictivas, RUES y capacidad probada en SECOP II.</p></article>
+        <article class="l-pilar aparece"><span class="l-num">03</span><h3>Rinde cuentas</h3><p>Cada paso queda encadenado en el libro mayor. Cualquiera puede comprobar que nada se borró.</p></article>
+      </div>
+    </div>
   </section>
 
-  <section id="vista" class="vista" hidden></section>
-  <p class="muted pie" id="pie"></p>
+  <section class="l-sec" id="como" aria-labelledby="t-como">
+    <div class="l-in">
+      <p class="l-tag">Cómo funciona</p>
+      <h2 id="t-como" class="l-h2">Cuatro pasos, del aporte al pago.</h2>
+      <p class="l-sub" id="libro-linea"></p>
+      <ol class="l-pasos" id="flujo"><li class="cargando">Cargando…</li></ol>
+    </div>
+  </section>
+
+  <section class="l-sec" id="modulos-s" aria-labelledby="t-mod">
+    <div class="l-in">
+      <p class="l-tag">Módulos</p>
+      <h2 id="t-mod" class="l-h2">Entre según su rol.</h2>
+      <p class="l-sub">Los tres ven los mismos datos; cada uno actúa en lo suyo.</p>
+      <div class="l-modulos" id="modulos">
+        {% for clave, m in MODULOS.items() %}
+        <a class="l-mod aparece{{ ' tuyo' if s.grupo == m.grupo else '' }}" href="{{ m.inicio }}" data-modulo="{{ clave }}">
+          {% if s.grupo == m.grupo %}<span class="l-tuyo">Su grupo</span>{% endif %}
+          <span class="l-num">{{ m.nombre }}</span>
+          <h3>{{ m.quienes }}</h3>
+          <ul>{% for h in m.hace %}<li>{{ h }}</li>{% endfor %}</ul>
+          <p class="l-mod-cifra" data-cifra="{{ clave }}"></p>
+          <span class="l-ir">Entrar <span aria-hidden="true">→</span></span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="l-cierre">
+    <div class="l-barras suave" aria-hidden="true"></div>
+    <div class="l-in">
+      <h2>Nada se borra.<br>Todo se puede comprobar.</h2>
+      <div class="l-ctas centro">
+        <a class="l-btn" href="/libro">Ver el libro mayor</a>
+        <a class="l-btn sec" href="/postulacion">Postular mi empresa</a>
+      </div>
+    </div>
+  </section>
 </main>
 
-<div id="toast" role="status"></div>
+<footer class="l-pie">
+  <div class="l-in l-pie-in">
+    <div>
+      <a class="l-marca" href="/">{{ ESCUDO|safe }}Forseti</a>
+      <p>Control previo del gasto en emergencias.</p>
+    </div>
+    <div><h4>Módulos</h4>{% for clave, m in MODULOS.items() %}<a href="{{ m.inicio }}">{{ m.nombre }}</a>{% endfor %}</div>
+    <div><h4>Plataforma</h4><a href="/libro">Libro mayor</a><a href="/cupos">Cupos por rubro</a><a href="/macheo">Proyectos para proveedores</a></div>
+    <div><h4>Empresas</h4><a href="/postulacion">Postulación</a>{% if not s.autenticado %}<a href="/login">Ingresar</a>{% endif %}</div>
+  </div>
+  <div class="l-in"><p class="l-fuente" id="pie"></p></div>
+</footer>
+
 <script src="/static/cupos_comun.js?v=20261213f"></script>
-<script src="/static/inicio.js?v=20261213h"></script>
+<script src="/static/inicio.js?v=20261213i"></script>
 </body>
 </html>

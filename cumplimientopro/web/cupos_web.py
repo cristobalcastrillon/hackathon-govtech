@@ -28,7 +28,7 @@ import sys
 import threading
 from pathlib import Path
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, jsonify, request
 
 RAIZ_REPO = Path(__file__).resolve().parents[2]
 if str(RAIZ_REPO) not in sys.path:
@@ -137,7 +137,7 @@ def crear_blueprint(
     @bp.route("/cupos")
     @login_required
     def pagina():
-        return render_template("cupos.html")
+        return inicio_web.pagina("cupos.html", "cupos", yo)
 
     @bp.route("/api/caps")
     @login_required
@@ -147,7 +147,7 @@ def crear_blueprint(
     @bp.route("/libro")
     @login_required
     def pagina_libro():
-        return render_template("libro.html")
+        return inicio_web.pagina("libro.html", "libro", yo)
 
     @bp.route("/api/caps/eventos")
     @login_required
