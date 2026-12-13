@@ -56,6 +56,14 @@ NOMBRE_EVENTO = {
     "CONTRATO_FINALIZADO": "Contrato finalizado",
     "ESTADO_REPORTADO": "Estado reportado",
     "GASTO_REPORTADO": "Gasto reportado",
+    "PRECIOS_REVISADOS": "Precios de factura revisados",
+    "PRECIOS_AVALADOS": "Decisión sobre el precio",
+}
+SEMAFORO_PRECIO = {
+    "PASS": "precio normal",
+    "SOFT_ALERT_AUDIT": "alerta: pide aval",
+    "HARD_BLOCK": "sobrecosto: bloqueado",
+    "SIN_REFERENCIA": "sin precio de referencia",
 }
 NOMBRE_SEMAFORO = {"AL_DIA": "Al día", "EN_RIESGO": "En riesgo", "ATRASADO": "Atrasado"}
 CAMPOS_PROYECTO = (
@@ -149,6 +157,15 @@ def _resumen_evento(c: dict, ev: dict) -> tuple[str, str]:
         return "Empresa", f"Pide el cierre con {len(p['documentos'])} documento(s)"
     if t == "CIERRE_DEVUELTO":
         return entidad, f"Devuelve el cierre: {p['observacion']}"
+    if t == "PRECIOS_REVISADOS":
+        quien = "Empresa" if p.get("grupo_actor") == "PROVEEDOR" else entidad
+        texto = f"{p['revision_id']}: factura de {_pesos(p['valor_total'])}, {SEMAFORO_PRECIO.get(p['semaforo'], p['semaforo'])}"
+        if p.get("sobrecosto_estimado"):
+            texto += f" · sobrecosto estimado {_pesos(p['sobrecosto_estimado'])}"
+        return quien, texto
+    if t == "PRECIOS_AVALADOS":
+        verbo = "avala" if p["decision"] == "APROBADA" else "rechaza"
+        return entidad, f"{p['revision_id']}: el auditor {verbo} el precio. {p['observacion']}"
     if t == "CONTRATO_FINALIZADO":
         texto = (
             f"Finaliza el contrato: pagado {_pesos(p['pagado'])}, devuelve {_pesos(p['liberado'])} al cupo del rubro"
@@ -207,6 +224,11 @@ def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
         "cierre_detalle": {k: v for k, v in (c.get("cierre") or {}).items() if k not in ("usuario", "devuelto")}
         or None,
         "finalizado": {k: v for k, v in (c.get("finalizado") or {}).items() if k != "usuario"} or None,
+        "revisiones_precio": [
+            {k: v for k, v in r.items() if k != "usuario"}
+            | {"aval": {k: v for k, v in (r.get("aval") or {}).items() if k != "usuario"} or None}
+            for r in sorted((c.get("revisiones_precio") or {}).values(), key=lambda r: r["seq"], reverse=True)
+        ],
         "curva": pmo.curva(c),
         "seguimiento": [
             {
@@ -424,6 +446,16 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                 ],
                 "por_adjudicar": por_adjudicar,
                 "por_avalar": por_avalar,
+                "precios_por_avalar": [
+                    {
+                        "contrato_id": c["contrato_id"],
+                        "razon_social": c["razon_social"],
+                        **{k: r[k] for k in ("revision_id", "semaforo", "valor_total", "sobrecosto_estimado", "creado")},
+                    }
+                    for c in contratos
+                    for r in (c.get("revisiones_precio") or {}).values()
+                    if r["semaforo"] in ("SOFT_ALERT_AUDIT", "HARD_BLOCK") and not r["aval"]
+                ],
                 "plazo_por_defecto": PLAZO_POR_DEFECTO,
                 "hitos_por_defecto": [{"nombre": n, "peso": w} for n, w, _ in HITOS_POR_DEFECTO],
                 "alcance": "Procesos territoriales" if solo_territorial else "Todos los procesos",
@@ -552,6 +584,24 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         exigir("reportar_gasto")
         datos = {**cuerpo(), "contrato_id": contrato_id, "nit": nit_que_actua()}
         obtener().reportar_gasto(datos, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/precios", methods=["POST"])
+    @login_required
+    def ejecucion_precios(contrato_id):
+        exigir("revisar_precios")
+        d = cuerpo()
+        datos = {"contrato_id": contrato_id, "nit": nit_que_actua(), "documento": d.get("documento"), "items": d.get("items")}
+        obtener().revisar_precios(datos, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/precios/aval", methods=["POST"])
+    @login_required
+    def ejecucion_precios_aval(contrato_id):
+        exigir("avalar_precios")
+        d = cuerpo()
+        datos = {"contrato_id": contrato_id, **{k: d.get(k) for k in ("revision_id", "decision", "observacion")}}
+        obtener().avalar_precios(datos, usuario_actual())
         return responder_contrato(contrato_id)
 
     @bp.route("/api/ejecucion/contrato/<contrato_id>/cierre", methods=["POST"])

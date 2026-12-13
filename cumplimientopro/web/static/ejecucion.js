@@ -139,7 +139,7 @@ function pintarLista() {
     return;
   }
   $("panel-auditar").hidden = false;
-  $("n-auditar").textContent = `· ${d.por_auditar.length} avance(s) y ${d.cierres.length} cierre(s)`;
+  $("n-auditar").textContent = `· ${d.por_auditar.length} avance(s), ${d.cierres.length} cierre(s) y ${(d.precios_por_avalar || []).length} factura(s) con alerta de precio`;
   $("t-auditar").innerHTML =
     d.por_auditar
       .map(
@@ -152,9 +152,13 @@ function pintarLista() {
     </tr>`,
       )
       .join("") || '<tr><td colspan="8" class="muted">Nada por auditar.</td></tr>';
-  $("cierres").innerHTML = d.cierres.length
-    ? `<h3 style="margin-top:14px">Cierres pedidos</h3><ul>${d.cierres.map((c) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}" data-ir="cierre">${esc(c.contrato_id)}</button> ${esc(c.razon_social || "")} · ${esc(plata(c.valor))}</li>`).join("")}</ul>`
-    : "";
+  $("cierres").innerHTML =
+    (d.cierres.length
+      ? `<h3 style="margin-top:14px">Cierres pedidos</h3><ul>${d.cierres.map((c) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}" data-ir="cierre">${esc(c.contrato_id)}</button> ${esc(c.razon_social || "")} · ${esc(plata(c.valor))}</li>`).join("")}</ul>`
+      : "") +
+    ((d.precios_por_avalar || []).length
+      ? `<h3 style="margin-top:14px">Facturas con alerta de precio</h3><ul>${d.precios_por_avalar.map((x) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}" data-ir="precios">${esc(x.contrato_id)} · ${esc(x.revision_id)}</button> ${esc(x.razon_social || "")} · ${chipVeredicto(x.semaforo)} sobrecosto estimado ${esc(pesos(x.sobrecosto_estimado))}</li>`).join("")}</ul>`
+      : "");
   $("panel-avalar").hidden = false;
   $("n-avalar").textContent = `· ${d.por_avalar.length} postulación(es)`;
   $("avalar").innerHTML = d.por_avalar.map(htmlAvalar).join("") || '<p class="muted">Ninguna postulación espera aval.</p>';
@@ -226,7 +230,7 @@ const PESTANAS = [
   ["documentos", "Documentos"],
   ["historial", "Historial"],
 ];
-const DESTINO = { hitos: "cronograma", cierre: "resumen" };
+const DESTINO = { hitos: "cronograma", cierre: "resumen", precios: "finanzas" };
 let PESTANA = "resumen";
 const hoyISO = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
 const fechaCorta = (iso) => {
@@ -302,7 +306,7 @@ function htmlDetalle(d) {
   const cuenta = {
     cronograma: d.hitos.filter((h) => h.en_revision).length,
     estado: d.estados.length,
-    finanzas: d.gastos.length + d.pagos.length,
+    finanzas: d.gastos.length + d.pagos.length + d.revisiones_precio.filter(pendientePrecio).length,
     documentos: d.documentos.length,
   };
   const tabs = PESTANAS.map(
@@ -624,6 +628,7 @@ function htmlFinanzas(d, vivo) {
     <div class="tabla-wrap"><table><thead><tr><th>Gasto</th><th>Fecha</th><th>Concepto</th><th>Qué</th><th>Hito</th><th class="n">Monto</th><th>Soporte</th></tr></thead>
     <tbody>${gastos || '<tr><td colspan="7" class="muted">Sin gastos reportados.</td></tr>'}</tbody></table></div>
   </section>
+  ${htmlPrecios(d, vivo)}
   ${htmlPagos(d, vivo)}`;
 }
 
@@ -716,6 +721,70 @@ function htmlDocumentos(d, vivo) {
   </section>`;
 }
 
+/* ── Precios de las facturas (bloque B4) ───────────────────────────── */
+const pendientePrecio = (r) => ["SOFT_ALERT_AUDIT", "HARD_BLOCK"].includes(r.semaforo) && !r.aval;
+
+function filaItemFactura() {
+  return `<div class="ej-item-f">
+    <label>Descripción<input name="i_desc" required minlength="3" maxlength="300" placeholder="Ej.: carpa 3x3 con paredes"></label>
+    <label>Unidad<select name="i_unidad"><option>Unidad</option><option>Kit</option><option>Caja</option><option>Paquete</option><option>Kilogramo</option><option>Litro</option><option>Galón</option><option>Metro</option><option>Metro cuadrado</option></select></label>
+    <label>Cantidad<input name="i_cant" type="number" min="0.01" step="any" required></label>
+    <label>Precio unitario<input name="i_precio" type="number" min="1" step="1" required></label>
+  </div>`;
+}
+
+function htmlPrecios(d, vivo) {
+  const revisadas = new Set(d.revisiones_precio.map((r) => r.documento));
+  const sinRevisar = d.documentos.filter((x) => x.tipo_documento === "FACTURA" && !revisadas.has(x.hash));
+  const form =
+    vivo && sinRevisar.length
+      ? `<form class="ej-form" data-accion="precios">
+      <label class="ej-ancho">Factura<select name="documento">${sinRevisar.map((x) => `<option value="${esc(x.hash)}">${esc(x.nombre || x.hash.slice(0, 12))} · ${esc(dia(x.creado))}</option>`).join("")}</select></label>
+      <fieldset class="ej-ancho"><legend>Ítems de la factura</legend><div class="ej-items-f">${filaItemFactura()}</div>
+        <button type="button" class="btn-sec btn-pq" data-mas-item>+ Otro ítem</button></fieldset>
+      <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="revisar_precios">Revisar precios</button>
+        <span class="muted">Cada precio unitario se compara con compras parecidas de la Tienda Virtual del Estado, en pesos de hoy. La revisión queda en la actividad y decide si la factura se puede pagar.</span></div>
+    </form>`
+      : vivo
+        ? `<p class="muted">Cargue la factura en «Documentos» (tipo Factura) para revisar sus precios antes del pago. ${IR_DOCUMENTOS}</p>`
+        : "";
+  const revisiones = d.revisiones_precio
+    .map((r) => {
+      const aval = r.aval
+        ? `<p class="muted">Auditor: <b>${r.aval.decision === "APROBADA" ? "avaló" : "rechazó"}</b> el ${esc(fecha(r.aval.creado))}. ${esc(r.aval.observacion)}</p>`
+        : "";
+      const decidir =
+        !EMPRESA && vivo && pendientePrecio(r)
+          ? `<form class="ej-form" data-accion="aval-precio" data-r="${esc(r.revision_id)}">
+        <label class="ej-ancho">Observación del auditor (al menos 15 caracteres)<textarea name="observacion" rows="2" maxlength="500" required></textarea></label>
+        <div class="ej-botones ej-ancho">
+          ${r.semaforo === "SOFT_ALERT_AUDIT" ? '<button class="btn btn-pq" name="decision" value="APROBADA" data-permiso="avalar_precios">Avalar el precio</button>' : '<span class="muted">Un precio por encima del límite de bloqueo no se puede avalar.</span>'}
+          <button class="btn-sec btn-pq" name="decision" value="RECHAZADA" data-permiso="avalar_precios">Rechazar la factura</button>
+        </div></form>`
+          : pendientePrecio(r)
+            ? '<p class="aviso pend">Esperando la decisión del auditor (Nación). Mientras tanto no se registran pagos en este contrato.</p>'
+            : "";
+      const items = r.items
+        .map(
+          (x) => `<tr><td>${esc(x.descripcion)}<br><span class="muted">${esc(x.explicacion)}</span></td><td class="n">${NUM(0).format(x.cantidad)}</td><td class="n">${esc(pesos(x.precio_unitario))}</td>
+          <td class="n">${x.referencia && x.referencia.cl ? esc(pesos(x.referencia.cl)) : "—"}</td><td>${barraControl(x)}</td><td>${chipVeredicto(x.veredicto)}</td><td class="n">${x.sobrecosto_estimado ? esc(pesos(x.sobrecosto_estimado)) : "—"}</td></tr>`,
+        )
+        .join("");
+      return `<article class="ej-revision">
+        <div class="ej-cab"><div><b>${esc(r.revision_id)}</b> · ${enlaceDoc(d, r.documento)} · ${esc(fecha(r.creado))}<br><span class="muted">Valor ${esc(pesos(r.valor_total))}${r.sobrecosto_estimado ? ` · sobrecosto estimado <b>${esc(pesos(r.sobrecosto_estimado))}</b>` : ""}${r.puntaje !== null && r.puntaje !== undefined ? ` · puntaje ${r.puntaje}/100` : ""}</span></div>${chipVeredicto(r.aval ? (r.aval.decision === "APROBADA" ? "PASS" : "HARD_BLOCK") : r.semaforo)}</div>
+        <div class="tabla-wrap"><table><thead><tr><th>Ítem</th><th class="n">Cantidad</th><th class="n">Precio</th><th class="n">Mediana</th><th>Gráfico de control</th><th>Semáforo</th><th class="n">Sobrecosto</th></tr></thead><tbody>${items}</tbody></table></div>
+        ${aval}${decidir}
+      </article>`;
+    })
+    .join("");
+  return `<section class="panel" data-seccion="precios">
+    <h2>Precios de las facturas <span class="muted">· ${d.revisiones_precio.length} revisión(es)</span></h2>
+    ${form}
+    ${revisiones || '<p class="muted">Ninguna factura revisada todavía.</p>'}
+    <p class="muted">En el gráfico: verde hasta el límite de alerta, ámbar hasta el de bloqueo y rojo después; la raya es la mediana y el punto es el precio facturado. Detalle y gráfico completo en <a href="/precios">Precios de referencia</a>.</p>
+  </section>`;
+}
+
 function htmlPagos(d, vivo) {
   const i = d.pmo;
   const facturas = d.documentos
@@ -730,6 +799,7 @@ function htmlPagos(d, vivo) {
       <label>Nota (opcional)<input name="nota" maxlength="500"></label>
       <div class="ej-botones"><button class="btn btn-pq" data-permiso="registrar_pago" ${i.saldo_por_pagar ? "" : "disabled"}>Registrar el pago</button></div>
       <p class="muted ej-ancho">Puede pagar hasta ${esc(pesos(i.saldo_por_pagar))}: lo aprobado (${esc(pesos(i.ganado))}) menos lo pagado (${esc(pesos(i.pagado))}).</p>
+      ${d.revisiones_precio.some(pendientePrecio) ? '<p class="aviso pend ej-ancho">Hay una factura con alerta de sobrecosto sin resolver: no se gira hasta que el auditor la avale o la rechace.</p>' : ""}
     </form>`
       : "";
   const filas = d.pagos
@@ -883,6 +953,30 @@ async function accion(form, boton) {
       );
       aviso("Gasto reportado con su soporte");
       break;
+    case "precios": {
+      const items = [...form.querySelectorAll(".ej-item-f")].map((x) => ({
+        descripcion: x.querySelector('[name="i_desc"]').value,
+        unidad: x.querySelector('[name="i_unidad"]').value,
+        cantidad: x.querySelector('[name="i_cant"]').value,
+        precio_unitario: x.querySelector('[name="i_precio"]').value,
+      }));
+      r = await enviar(`${base}/precios`, { documento: f.get("documento"), items }, boton);
+      const rev = r.revisiones_precio[0];
+      aviso(
+        rev.semaforo === "HARD_BLOCK" ? "Sobrecosto: la factura queda bloqueada para pago" : rev.semaforo === "SOFT_ALERT_AUDIT" ? "Precio en alerta: necesita el aval del auditor" : "Precios revisados",
+        rev.semaforo === "HARD_BLOCK" ? "err" : "ok",
+      );
+      PESTANA = "finanzas";
+      mostrarDetalle(r, false);
+      return recargarLista();
+    }
+    case "aval-precio": {
+      const decision = boton.value;
+      if (decision === "RECHAZADA" && !confirm("¿Rechazar esta factura? No se podrá pagar.")) return;
+      r = await enviar(`${base}/precios/aval`, { revision_id: form.dataset.r, decision, observacion: f.get("observacion") }, boton);
+      aviso(decision === "APROBADA" ? "Precio avalado: la factura se puede pagar" : "Factura rechazada por sobrecosto");
+      break;
+    }
     case "cierre":
       r = await enviar(`${base}/cierre`, { documentos: docs, nota: f.get("nota") }, boton);
       aviso("Cierre pedido: la entidad lo revisará");
@@ -920,6 +1014,8 @@ document.addEventListener("click", (ev) => {
   if (ver) return abrir(ver.dataset.ver, true, ver.dataset.ir || null);
   const fila = ev.target.closest("tr[data-c]");
   if (fila && !ev.target.closest("a,button,input")) return abrir(fila.dataset.c);
+  const mas = ev.target.closest("[data-mas-item]");
+  if (mas) return mas.previousElementSibling.insertAdjacentHTML("beforeend", filaItemFactura());
   const abre = ev.target.closest("[data-abre]");
   if (abre) {
     const f = $(abre.dataset.abre);
