@@ -6,7 +6,7 @@
 <title>Forseti — Control previo del gasto de la emergencia</title>
 <link rel="stylesheet" href="/static/landing.css?v=20261213i">
 <link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
-<link rel="stylesheet" href="/static/mapa-plano.css?v=20261213a">
+<link rel="stylesheet" href="/static/mapa-plano.css?v=20261213b">
 <link rel="stylesheet" href="/static/actividad-publica.css?v=20261213a">
 <style>
   /* Anclas viejas (#acceso, #modulos-s) llevan a la sección de actores. */
@@ -90,27 +90,12 @@
       <p class="l-nota-cta" data-reveal="fade-up">Las empresas se registran solas. Alcaldías, gobernaciones y entidades nacionales entran con la cuenta que les asigna la Nación.</p>
       </div>
       <figure class="l-mapa-plano" data-reveal="fade-left">
-        <div class="mp-shell" id="mapa-plano" role="region" aria-label="Mapa de Colombia por departamentos con los procesos de SECOP II del sismo">
-          <div class="mp-cab">
-            <span class="mp-tag">Procesos del sismo por municipio</span>
-            <span class="mp-meta" id="mp-cuenta">Cargando…</span>
-          </div>
-          <div class="mp-lienzo">
-            <svg id="mp-svg" class="mp-svg" role="img" aria-labelledby="mp-titulo"><title id="mp-titulo">Mapa político de Colombia con los municipios que tienen procesos del sismo</title></svg>
-            <div class="mp-zoom" role="toolbar" aria-label="Acercar o alejar el mapa">
-              <button type="button" data-mp="mas" aria-label="Acercar">+</button>
-              <button type="button" data-mp="menos" aria-label="Alejar">−</button>
-              <button type="button" data-mp="todo" aria-label="Ver toda Colombia">Colombia</button>
-            </div>
-            <aside class="mp-ficha" id="mp-ficha" hidden aria-live="polite"></aside>
-            <div class="mp-tip" id="mp-tip" hidden></div>
-          </div>
-          <div class="mp-filas">
-            <div class="mp-fila" id="mp-regiones" role="group" aria-label="Ir a una región"></div>
-            <div class="mp-fila" id="mp-rubros" role="group" aria-label="Filtrar por rubro"></div>
-          </div>
+        <div class="mp-lienzo" id="mapa-plano">
+          <svg id="mp-svg" class="mp-svg" role="img" aria-labelledby="mp-titulo"><title id="mp-titulo">Mapa político de Colombia con los municipios que tienen procesos del sismo</title></svg>
+          <aside class="mp-ficha" id="mp-ficha" hidden aria-live="polite"></aside>
+          <div class="mp-tip" id="mp-tip" hidden></div>
         </div>
-        <figcaption class="mp-pie" id="mp-pie">Límites departamentales: IGAC (geoBoundaries, CC BY 4.0). Procesos: SECOP II.</figcaption>
+        <figcaption class="mp-pie">Límites departamentales: IGAC (geoBoundaries, CC BY 4.0). Procesos: SECOP II.</figcaption>
       </figure>
     </div>
   </section>
@@ -219,7 +204,7 @@
 
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/inicio.js?v=20261213q"></script>
-<script defer src="/static/mapa-plano.js?v=20261213a"></script>
+<script src="/static/inicio.js?v=20261213r"></script>
+<script defer src="/static/mapa-plano.js?v=20261213b"></script>
 </body>
 </html>

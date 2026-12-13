@@ -23,7 +23,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from flask import jsonify, make_response, redirect, render_template, request
+from flask import g, jsonify, make_response, redirect, render_template, request
 
 from backend.services import macheo as mc
 from backend.services import proyectos as pr
@@ -197,6 +197,13 @@ def pagina(plantilla: str, clave_pagina: str, yo):
 
 
 _SOBRAN = {"S.A.S", "SAS", "S.A.S.", "S.A.", "SA", "LTDA", "LTDA.", "E.U.", "DE", "DEL", "LA", "LAS", "LOS", "Y", "&"}
+
+
+def contratos_del_libro(estado: dict, nit: str | None) -> int:
+    """Contratos adjudicados a la empresa: «Mis contratos» solo aparece si hay alguno."""
+    if not nit:
+        return 0
+    return sum(1 for c in (estado.get("contratos") or {}).values() if c.get("nit") == nit)
 
 
 def _iniciales(nombre: str) -> str:
@@ -628,6 +635,14 @@ def agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio) -
             base = dict(cache_mapa["datos"])
         return base
 
+    def contratos_de(nit: str | None) -> int:
+        if not nit:
+            return 0
+        try:
+            return contratos_del_libro(obtener().estado(), nit)
+        except Exception:  # noqa: BLE001 - la barra nunca debe tumbar la página
+            return 0
+
     @bp.app_context_processor
     def _sesion_en_plantillas():
         """`nav_sesion()` en las plantillas de la barra: quién entró y su grupo (se calcula solo si se usa)."""
@@ -636,11 +651,15 @@ def agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio) -
             email = usuario_actual()
             if email in ANONIMO:
                 return {"autenticado": False, "usuario": None, "grupo": None, "admin": False}
+            if "_nav_sesion" in g:  # se pide varias veces por página (barra, chip de la cuenta)
+                return g._nav_sesion
             q = yo()
             post = proveedor_actual()  # la empresa del usuario: nombre e iniciales del chip de la cuenta
             empresa = (post.get("razon_social") or "").strip() if post else ""
-            return {"autenticado": True, "usuario": q["usuario"], "grupo": q["grupo"], "admin": q["admin"],
-                    "empresa": empresa or None, "iniciales": _iniciales(empresa or q["usuario"] or "")}
+            g._nav_sesion = {"autenticado": True, "usuario": q["usuario"], "grupo": q["grupo"], "admin": q["admin"],
+                             "empresa": empresa or None, "iniciales": _iniciales(empresa or q["usuario"] or ""),
+                             "contratos": contratos_de(post.get("nit") if post else None)}
+            return g._nav_sesion
 
         return {"nav_sesion": nav_sesion, "MODULOS": MODULOS, "PAGINAS_COMPARTIDAS": PAGINAS_COMPARTIDAS}
 

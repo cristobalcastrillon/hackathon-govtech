@@ -157,6 +157,11 @@ El motor de cupos solo usa la librería estándar. El macheo usa `numpy` (ya est
 En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupos** de la barra inferior del menú lateral. El libro mayor está en `/libro`, con enlace desde `/cupos`. En cada rubro de `/cupos`, el enlace «N procesos SECOP II» abre el libro filtrado por ese rubro. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — **Barra única por módulo y mapa sin controles** (juan, pedido de Daniel). ⚠️ Cambio de comportamiento: `/portal` de una empresa sin contratos redirige a `/proveedores` (antes 200; ajustado en `test_ejecucion`).
+  - `_barra_modulo.html`: la barra de la intranet (marca, módulo, pestañas y chip de la cuenta) en todas las pantallas del módulo: intranet, `/postulacion` (con sesión), `/macheo`, `/portal`, `/ejecucion`, `/cupos`, `/libro`… Reemplaza la `topbar` de `_nav.html` y la barra propia de la postulación.
+  - «Mis contratos» (pestaña, chip, cifra y panel de la intranet) solo aparece si la empresa tiene un contrato asignado: `nav_sesion()` suma `contratos` (se calcula una vez por petición).
+  - Mapa del hero: vista completa de Colombia sin contenedor, sin filtros de región o rubro y sin zoom; se interactúa con los departamentos y municipios (resumen al pasar, ficha al hacer clic). Se mantiene la fuente.
+  - Postulación enviada: la tarjeta de estado ya no es `sticky` (se montaba sobre las demás secciones).
 - 2026-12-13 — **Página de inicio como landing y cuenta en un chip** (juan, pedido de Daniel). ⚠️ Cambio de comportamiento: `/libro` sin sesión redirige a `/#actividad` (antes 401); con sesión sigue siendo la pantalla de trabajo.
   - Actividad pública como sección `#actividad` de `/`: las 6 etapas del libro, los 3 grupos (proyectos, precio base y eventos) y la tabla de rubros. `/api/inicio` suma `libro.por_grupo`.
   - Mapa plano en SVG en lugar del mapa 3D de Antigravity: límites departamentales (geoBoundaries/IGAC, ver `data/SOURCES.md`, generado con `scripts/mapa_colombia.py`) y los municipios de `GET /api/inicio/mapa`, con filtros por región y rubro, zoom, arrastre y ficha del municipio. Se quitan `google_maps` de la respuesta y la CSP de Google Maps (no hay servicio externo); `test_mapa_3d.py` pasa a `test_mapa.py`.

@@ -44,7 +44,7 @@
       <a href="/proveedores"{% if _actual == 'proveedores' %} aria-current="page"{% endif %}>Mi empresa</a>
       <a href="/postulacion"{% if _actual == 'postulacion' %} aria-current="page"{% endif %}>Mi postulación</a>
       <a href="/macheo?m=proveedores"{% if _actual == 'match' %} aria-current="page"{% endif %}>Proyectos con Match</a>
-      <a href="/portal"{% if _actual == 'portal' %} aria-current="page"{% endif %}>Mis contratos</a>
+      {% if _s.contratos or _s.admin %}<a href="/portal"{% if _actual == 'portal' %} aria-current="page"{% endif %}>Mis contratos</a>{% endif %}
       {% else %}
       <a href="/entrar">Mi bandeja</a>
       {% endif %}

@@ -10,7 +10,7 @@
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 <!-- Al terminar la verificación: validación y todos los procesos del sismo (macheo, Daniel) -->
-<link rel="stylesheet" href="/static/proyectos_postulacion.css?v=20261213c">
+<link rel="stylesheet" href="/static/proyectos_postulacion.css?v=20261213d">
 <script src="/static/proyectos_postulacion.js?v=20261213d" defer></script>
 <style>
   .croma-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px;
@@ -64,20 +64,21 @@
 </style>
 </head>
 {% from "_logo.html" import isotipo %}<body>
+{% set s = nav_sesion() %}
+{% if s.autenticado %}
+{# Con sesión, la misma barra de la intranet del proveedor. postulacion.js sigue escribiendo en
+   #sesion y #sesion-nombre: aquí quedan ocultos y la cuenta va en el chip. #}
+<span id="sesion-nombre" hidden></span><span id="sesion" hidden></span>
+{% set modulo = MODULOS.proveedores %}{% set activo = 'postulacion' %}{% include "_barra_modulo.html" %}
+{% else %}
 <header class="barra">
   <div class="marca">{{ isotipo("iso-marca") }}Forseti <span>Postulación de proveedores</span></div>
   <div class="sesion">
-    {% set s = nav_sesion() %}
-    {% if s.autenticado %}
-    {# postulacion.js sigue escribiendo en #sesion y #sesion-nombre: aquí quedan ocultos y la cuenta va en el chip #}
-    <span id="sesion-nombre" hidden></span><span id="sesion" hidden></span>
-    {% set menu_actual = 'postulacion' %}{% include "_cuenta.html" %}
-    {% else %}
     <span id="sesion-nombre"></span>
     <form method="POST" action="/logout" id="sesion" hidden><button type="submit" class="enlace">Cerrar sesión</button></form>
-    {% endif %}
   </div>
 </header>
+{% endif %}
 
 <main class="contenedor">
   <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Postulación de proveedores en Colombia">

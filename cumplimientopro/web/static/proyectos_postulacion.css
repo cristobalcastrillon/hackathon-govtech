@@ -49,7 +49,7 @@
 .pp-g-cifras b { color: var(--o-accent, #00e599); }
 
 .pp-cuerpo-lista { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 26px; }
-.pp-lado { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 12px; }
+.pp-lado { position: sticky; top: 80px; display: flex; flex-direction: column; gap: 12px; }
 .pp-lado h3 { margin: 8px 0 0; }
 .pp-lado .pp-ayuda { margin: -4px 0 0; font-size: 12px; }
 .pp-buscar { width: 100%; box-sizing: border-box; }
@@ -124,7 +124,7 @@
   .contenedor:has(#enviada:not([hidden])) { max-width: 1320px; display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
     column-gap: 20px; align-items: start; grid-auto-flow: row dense; }
   .contenedor:has(#enviada:not([hidden])) > * { grid-column: 1 / -1; }
-  .contenedor:has(#enviada:not([hidden])) > #enviada { grid-column: 1; position: sticky; top: 16px; }
+  .contenedor:has(#enviada:not([hidden])) > #enviada { grid-column: 1; align-self: start; }
   .contenedor:has(#enviada:not([hidden])) > section.tarjeta { grid-column: 2; }
   .contenedor:has(#enviada:not([hidden])) > #proyectos-post { grid-column: 1 / -1; --pp-ancho: 100%; margin-left: 0; }
   .contenedor:has(#enviada:not([hidden])) #resumen { column-count: 2; column-gap: 28px; }

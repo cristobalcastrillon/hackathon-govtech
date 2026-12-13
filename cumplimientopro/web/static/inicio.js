@@ -537,7 +537,7 @@ async function intranetProveedor() {
       [n0(recomendados.length), "procesos recomendados", recomendados.length ? "ok" : ""],
       [n0(tomables.length), "procesos que puede tomar"],
       [n0(x.postulaciones.length), "postulaciones"],
-      [n0(x.contratos.length), "contratos"],
+      ...(x.contratos.length ? [[n0(x.contratos.length), "contratos"]] : []), // sin contratos no hay cifra en cero
     ],
   });
 
@@ -576,7 +576,7 @@ async function intranetProveedor() {
       ${panel("Mis postulaciones", posts, '<a class="i-ver" href="/macheo?m=proveedores">Proyectos con Match →</a>')}
     </div>
     ${panel("Validación de mi empresa", validacion, '<a class="i-ver" href="/postulacion">Mi postulación →</a>')}
-    ${panel("Mis contratos", contratos, '<a class="i-ver" href="/portal">Ir a mis contratos →</a>')}`;
+    ${x.contratos.length ? panel("Mis contratos", contratos, '<a class="i-ver" href="/portal">Ir a mis contratos →</a>') : ""}`;
 }
 
 function intranetEntidad(g) {
