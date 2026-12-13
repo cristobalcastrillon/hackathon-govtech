@@ -1,4 +1,4 @@
-/* Validación de la empresa y todos los procesos abiertos del sismo, en «Proyectos con Match» (B2 · macheo).
+/* Validación de la empresa y todos los procesos abiertos del sismo, en «Proyectos con Match».
    Antes vivía debajo de la postulación; ahora se monta en /macheo:
    - #pp-validacion: Cámara de Comercio (RUES), capacidad financiera, SECOP II y listas/actividad.
    - #pp-todos: TODOS los procesos abiertos del libro, del que más le encaja al que menos, con
@@ -87,9 +87,36 @@
     }
   }
 
+  const NOMBRE_SEMAFORO = {
+    PASS: 'Habilitado',
+    SOFT_ALERT_AUDIT: 'Requiere aval de auditor',
+    HARD_BLOCK: 'Bloqueado',
+    PENDIENTE: 'Pendiente de verificación',
+  };
+  const NOMBRE_HALLAZGO = {
+    DD_PENDIENTE: 'Debida diligencia pendiente',
+    DD_INCOMPLETA: 'Debida diligencia incompleta',
+    DD_ERROR: 'Error en debida diligencia',
+    LISTA_VINCULANTE: 'Coincidencia en lista vinculante',
+    BLOQUEO_LISTAS: 'Bloqueo por listas restrictivas',
+    LISTA_NO_VINCULANTE: 'Coincidencia en lista no vinculante',
+    RUES_NO_DISPONIBLE: 'RUES no disponible',
+    RUES_NO_ENCONTRADO: 'No encontrado en RUES',
+    RUES_INACTIVA: 'Matrícula RUES inactiva',
+    RUES_SIN_RENOVAR: 'Matrícula RUES sin renovar',
+    EMPRESA_NUEVA: 'Empresa recién constituida',
+    SANCIONES_SECOP: 'Antecedentes en SECOP II',
+  };
+
   function chipSemaforo(s) {
-    const t = { PASS: 'Sin alertas', SOFT_ALERT_AUDIT: 'Con alertas: requiere aval', HARD_BLOCK: 'Bloqueada', PENDIENTE: 'Pendiente' }[s] || s;
+    const t = NOMBRE_SEMAFORO[s] || String(s || '').replaceAll('_', ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
     return `<span class="pp-chip pp-s-${esc(s)}">${esc(t)}</span>`;
+  }
+
+  function textoHallazgo(h) {
+    if (h && h.mensaje) return h.mensaje;
+    const cod = h && h.codigo;
+    return NOMBRE_HALLAZGO[cod] || String(cod || '').replaceAll('_', ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
   }
 
   function bloqueValidacion(v) {
@@ -105,12 +132,12 @@
       ? `<p>Evento ${entero(v.libro.seq)} de la actividad</p><p class="pp-tenue pp-hash">evidencia sha256 ${esc(String(v.libro.evidence_hash || '').slice(0, 16))}…</p>`
       : '<p class="pp-tenue">Se registra cuando termina la consulta de listas.</p>';
     const hallazgos = v.hallazgos.length
-      ? `<ul class="pp-hallazgos">${v.hallazgos.map((h) => `<li>${chipSemaforo(h.nivel)} ${esc(h.mensaje)}</li>`).join('')}</ul>`
+      ? `<ul class="pp-hallazgos">${v.hallazgos.map((h) => `<li>${chipSemaforo(h.nivel)} ${esc(textoHallazgo(h))}</li>`).join('')}</ul>`
       : '';
     return `<div class="pp-validacion">
         <div><h3>Cámara de Comercio (RUES)</h3>${camara}</div>
         ${bloqueFinanciero(v.financiero)}
-        <div><h3>SECOP II</h3><p>${s.contratos ? `${entero(s.contratos)} contrato(s) · el mayor ${plata(s.mayor_contrato)}` : 'Sin contratos en SECOP II'}</p>
+        <div><h3>SECOP II</h3><p>${s.contratos ? `${plural(s.contratos, 'contrato')} · el mayor ${plata(s.mayor_contrato)}` : 'Sin contratos en SECOP II'}</p>
           <p>Capacidad probada <b>${plata(s.capacidad)}</b>${s.empresa_nueva ? ' <span class="pp-tenue">(empresa nueva: tope reducido)</span>' : ''}</p></div>
         <div><h3>Listas y actividad</h3><p>${chipSemaforo(v.semaforo)}</p>${libro}</div>
       </div>${hallazgos}`;
@@ -149,14 +176,15 @@
       return;
     }
     const total = d.proyectos.length;
+    const cerradosTxt = d.cerrados ? (d.cerrados === 1 ? ' (1 ya cerró)' : ` (otros ${entero(d.cerrados)} ya cerraron)`) : '';
     valEl.innerHTML = `
       <h2>Validación de su empresa</h2>
-      <p class="sub">Su empresa pasó la validación. Abajo, en «Todos los procesos abiertos», están los ${entero(total)} procesos abiertos del sismo en la actividad${d.cerrados ? ` (otros ${entero(d.cerrados)} ya cerraron)` : ''}, ordenados por qué tan bien le encajan.</p>
+      <p class="sub">Su empresa pasó la validación. Abajo, en «Todos los procesos abiertos», ${total === 1 ? 'está el proceso abierto' : `están los ${entero(total)} procesos abiertos`} del sismo en la actividad${cerradosTxt}, ordenados por qué tan bien le encajan.</p>
       ${v.requiere_aval ? '<div class="pp-aviso">Su validación tiene alertas: puede postularse, pero cada postulación necesita el aval de un auditor.</div>' : ''}
       ${v.financiero && !v.financiero.apto ? `<div class="pp-aviso pp-mal">Con los datos financieros de la Cámara de Comercio no puede postularse a ningún proceso por ahora. ${esc(v.financiero.motivo || '')} Cuando renueve la matrícula con sus estados financieros al día, vuelva a enviar la postulación.</div>` : ''}
       ${bloqueValidacion(v)}`;
     const nTodos = document.getElementById('pp-n-todos');
-    if (nTodos) nTodos.textContent = `${entero(total)} procesos`;
+    if (nTodos) nTodos.textContent = plural(total, 'proceso');
     if (todosCaja) todosCaja.hidden = false;
     todosEl.innerHTML = `
       <p class="sub">Estos son <b>todos los procesos abiertos</b> del sismo, ordenados por qué tan bien le encajan. Toque un proceso para ver por qué y postularse.</p>

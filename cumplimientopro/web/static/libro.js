@@ -1,4 +1,4 @@
-/* Libro mayor (bloque B2): flujo completo en una cadena SHA-256. Usa /api/caps, /api/caps/eventos y /api/proyectos. */
+/* Libro mayor: flujo completo en una cadena SHA-256. Usa /api/caps, /api/caps/eventos y /api/proyectos. */
 "use strict";
 
 const ETAPAS = [
@@ -6,8 +6,8 @@ const ETAPAS = [
   ["CAP_CHANGE", "Topes por rubro", "aportes, propuesta difusa y ajustes"],
   ["VENDOR_VET", "Proveedores", "debida diligencia y postulaciones a proyectos"],
   ["ALLOCATION", "Reservas de cupo", "asignaciones a rubros y proyectos"],
-  ["RECEIPT_GEE", "Recibido y satélite", "bloque B5, pendiente"],
-  ["DISBURSEMENT", "Giros", "pendiente"],
+  ["RECEIPT_GEE", "Recibido y satélite", "entregas verificadas en terreno"],
+  ["DISBURSEMENT", "Giros", "pagos registrados a contratistas"],
 ];
 const NOMBRE_RUBRO = {};
 const NOMBRE_ACCION = {
@@ -43,11 +43,11 @@ async function cargarResumen() {
   const f = v.proyectos.fuente;
   const fUrl = f ? urlSegura(f.url) : "";
   $("fuente-proyectos").innerHTML = f
-    ? `${v.proyectos.n} procesos · precio base ${plata(v.proyectos.precio_base)} · ${v.proyectos.sin_clasificar} sin rubro automático. ` +
+    ? `${plural(v.proyectos.n, "proceso", "procesos")} · precio base ${plata(v.proyectos.precio_base)} · ${NUM(0).format(v.proyectos.sin_clasificar)} sin rubro automático. ` +
       `Fuente: ${fUrl ? `<a href="${esc(fUrl)}" target="_blank" rel="noopener noreferrer">${esc(f.dataset)}</a>` : esc(f.dataset)}, descargado ${esc(fecha(f.descargado))}, ` +
       `archivo <span class="hash">sha256 ${esc(String(f.sha256).slice(0, 12))}…</span>, reglas ${esc(f.version_reglas_filtro)}.` +
       (v.proyectos.ultima_sincronizacion ? ` Última sincronización: ${esc(fecha(v.proyectos.ultima_sincronizacion.creado))} por ${esc(v.proyectos.ultima_sincronizacion.usuario)}.` : "")
-    : "El libro no tiene proyectos: configure CUPOS_PROYECTOS y sincronice.";
+    : "El registro aún no tiene proyectos cargados. Sincronice desde SECOP II para consultarlos.";
 }
 
 function pintarNecesidad(v) {
@@ -55,7 +55,7 @@ function pintarNecesidad(v) {
     const p = r.proyectos;
     const cobertura = r.necesidad ? (100 * p.precio_base) / r.necesidad : 0;
     return `<tr class="rubro" data-rubro="${esc(r.rubro_id)}" tabindex="0">
-      <td><b>${esc(r.nombre)}</b><div class="muted">${esc(r.rubro_id)} · prioridad ${esc(r.prioridad.banda)}</div></td>
+      <td><b>${esc(r.nombre)}</b><div class="muted">Prioridad ${esc(r.prioridad.banda)}</div></td>
       <td class="n">${plata(r.necesidad)}</td><td class="n">${plata(r.vigente.tope)}</td>
       <td class="n">${NUM(0).format(p.n)} (${NUM(0).format(p.abiertos)})</td><td class="n">${plata(p.precio_base)}</td>
       <td class="n">${pct(cobertura)}<div class="barra" title="${pct(cobertura)}"><i style="width:${Math.min(100, cobertura)}%"></i></div></td>
@@ -92,8 +92,8 @@ function pintarGrupos(v, conteoEventos) {
       const p = pg[g] || { n: 0, precio_base: 0, reservado: 0 };
       return `<button type="button" class="grupo${actual === g || $("fe-grupo").value === g ? " activo" : ""}" data-grupo="${g}">
         ${chipGrupo(g)}${YO && YO.grupo === g ? ' <span class="muted">· su grupo</span>' : ""}
-        <h3>${esc(def.quienes || nombre)}</h3><div class="muted">${esc(def.hace || "")}</div>
-        <div class="cifras"><span><b>${NUM(0).format(p.n)}</b>proyectos</span><span><b>${plata(p.precio_base)}</b>precio base</span><span><b>${NUM(0).format(ev[g] || 0)}</b>eventos</span></div>
+        <h3>${esc(def.quienes || nombre)}</h3><div class="muted">${esc(DESCRIPCION_GRUPO[g] || def.hace || "")}</div>
+        <div class="cifras"><span><b>${NUM(0).format(p.n)}</b>${p.n === 1 ? "proyecto" : "proyectos"}</span><span><b>${plata(p.precio_base)}</b>precio base</span><span><b>${NUM(0).format(ev[g] || 0)}</b>${(ev[g] || 0) === 1 ? "evento" : "eventos"}</span></div>
       </button>`;
     })
     .join("");
@@ -116,7 +116,7 @@ async function cargarFlujo() {
   const c = d.conteo_por_ledger || {};
   $("flujo").innerHTML = ETAPAS.map(
     ([codigo, nombre, nota]) => `<button type="button" class="paso${c[codigo] ? "" : " vacio"}" data-ledger="${codigo}" title="Ver los eventos de ${esc(nombre.toLowerCase())}"><div class="lbl">${esc(nombre)}</div>
-      <div class="val">${NUM(0).format(c[codigo] || 0)}</div><div class="muted">${esc(nota)}</div><code>${codigo}</code></button>`
+      <div class="val">${NUM(0).format(c[codigo] || 0)}</div><div class="muted">${esc(nota)}</div></button>`
   ).join("");
   document.querySelectorAll("#flujo [data-ledger]").forEach((b) => {
     b.onclick = conAviso(async () => {
@@ -128,7 +128,7 @@ async function cargarFlujo() {
     });
   });
   const sel = $("fe-ledger");
-  if (sel.options.length === 1) ETAPAS.forEach(([codigo, nombre]) => sel.add(new Option(`${nombre} (${codigo})`, codigo)));
+  if (sel.options.length === 1) ETAPAS.forEach(([codigo, nombre]) => sel.add(new Option(nombre, codigo)));
 }
 
 /* ── Proyectos ──────────────────────────────────────────────────── */
@@ -149,7 +149,7 @@ async function cargarProyectos(mas = false, cuantos = P.limite) {
   P.filas = mas ? P.filas.concat(d.proyectos) : d.proyectos;
   P.total = d.total;
   llenarFacetas(d.facetas);
-  $("conteo-proyectos").textContent = `${NUM(0).format(d.total)} procesos con estos filtros · mostrando ${P.filas.length}`;
+  $("conteo-proyectos").textContent = `${plural(d.total, "proceso", "procesos")} con estos filtros · mostrando ${NUM(0).format(P.filas.length)}`;
   $("btn-mas").hidden = P.filas.length >= d.total;
   pintarProyectos();
 }
@@ -226,12 +226,12 @@ function htmlDetalle(d) {
       <p><b>${esc(p.entidad)}</b> (${esc(p.entidad_orden || "")}) · ${esc(p.municipio_nombre || p.ciudad || "")}, ${esc(p.departamento || "")}</p>
       <p style="margin-top:4px">${esc(p.descripcion)}</p>
       <p class="muted" style="margin-top:6px">${esc(p.modalidad || "")} · ${esc(p.tipo_contrato || "")} · UNSPSC ${esc(p.unspsc || "—")} · publicado ${esc(fecha(p.fecha_publicacion))}
-        · ${p.respuestas} respuestas · ${p.adjudicado ? "adjudicado por " + plata(p.valor_adjudicado) : "sin adjudicar"}
+        · ${plural(p.respuestas, "respuesta", "respuestas")} · ${p.adjudicado ? "adjudicado por " + plata(p.valor_adjudicado) : "sin adjudicar"}
         ${pUrl ? ` · <a href="${esc(pUrl)}" target="_blank" rel="noopener noreferrer">ver en SECOP II</a>` : ""}</p>
       <h3>Por qué quedó en este rubro</h3>
       ${puntajes ? `<ul style="margin-left:18px">${puntajes}</ul>` : '<p class="muted">Ninguna regla encontró palabras de un rubro.</p>'}
-      <p class="muted">Automático: ${esc(c.rubro_id || "sin rubro")} ${c.confianza ? "(confianza " + esc(c.confianza) + ")" : ""} · reglas ${esc(c.version_reglas)}
-        ${p.reclasificado ? `<br>Reclasificado a mano: ${esc(p.reclasificado.antes || "sin rubro")} → ${esc(p.rubro_id || "sin rubro")} por ${esc(p.reclasificado.usuario)} — “${esc(p.reclasificado.motivo)}”` : ""}</p>
+      <p class="muted">Automático: ${esc(NOMBRE_RUBRO[c.rubro_id] || c.rubro_id || "sin rubro")} ${c.confianza ? "(confianza " + esc(c.confianza.toLowerCase()) + ")" : ""} · reglas ${esc(c.version_reglas)}
+        ${p.reclasificado ? `<br>Reclasificado a mano: ${esc(NOMBRE_RUBRO[p.reclasificado.antes] || p.reclasificado.antes || "sin rubro")} → ${esc(NOMBRE_RUBRO[p.rubro_id] || p.rubro_id || "sin rubro")} por ${esc(p.reclasificado.usuario)} — “${esc(p.reclasificado.motivo)}”` : ""}</p>
       <h3>Historia en el libro</h3><div class="hist">${historia}</div>
     </div>
     <div>
@@ -248,7 +248,7 @@ function htmlDetalle(d) {
         <label>Motivo</label><input name="motivo" maxlength="500" required minlength="5" placeholder="Por qué va en ese rubro">
         <button class="btn btn-sec" type="submit" style="margin-top:8px" data-permiso="reclasificar_proyecto">Reclasificar</button>
       </form>
-      ${d.asignaciones.length ? `<h3>Reservas</h3><ul style="margin-left:18px">${d.asignaciones.map((a) => `<li>${esc(a.asignacion_id)} · ${plata(a.monto)} · ${esc(a.estado)}</li>`).join("")}</ul>` : ""}
+      ${d.asignaciones.length ? `<h3>Reservas</h3><ul style="margin-left:18px">${d.asignaciones.map((a) => `<li>${esc(a.asignacion_id)} · ${plata(a.monto)} · ${esc(NOMBRE_ESTADO_RESERVA[a.estado] || a.estado)}</li>`).join("")}</ul>` : ""}
       <div class="candidatos" hidden></div>
     </div>
   </div>`;
@@ -356,11 +356,11 @@ async function cargarEventos() {
   if ($("fe-grupo").value) q.set("grupo", $("fe-grupo").value);
   if ($("fe-entidad").value.trim()) q.set("entidad", $("fe-entidad").value.trim());
   const d = await api("GET", "/api/caps/eventos?" + q);
-  $("conteo-eventos").textContent = `${NUM(0).format(d.total_filtrado)} eventos con este filtro · mostrando los ${d.eventos.length} más recientes`;
+  $("conteo-eventos").textContent = `${plural(d.total_filtrado, "evento", "eventos")} con este filtro · mostrando ${d.eventos.length === 1 ? "el más reciente" : `los ${NUM(0).format(d.eventos.length)} más recientes`}`;
   $("t-eventos").innerHTML = d.eventos
     .map((e) => `<tr><td class="n">${e.seq}</td><td style="white-space:nowrap">${esc(fecha(e.creado))}</td>
       <td>${esc(NOMBRE_EVENTO[e.tipo] || e.tipo)}${e.payload && e.payload.simulado ? ' <span class="chip e-BLOCKED_CAP">simulado</span>' : ""}</td>
-      <td><span class="muted">${esc(e.tipo_ledger)}</span></td><td>${esc(e.usuario)}${e.payload && e.payload.grupo_actor ? "<div>" + chipGrupo(e.payload.grupo_actor) + "</div>" : ""}</td><td>${resumenEvento(e)}</td>
+      <td><span class="muted">${esc(NOMBRE_ETAPA[e.tipo_ledger] || e.tipo_ledger)}</span></td><td>${esc(e.usuario)}${e.payload && e.payload.grupo_actor ? "<div>" + chipGrupo(e.payload.grupo_actor) + "</div>" : ""}</td><td>${resumenEvento(e)}</td>
       <td class="hash" title="${esc(e.hash)}">${esc(e.hash.slice(0, 12))}…</td></tr>`)
     .join("");
 }

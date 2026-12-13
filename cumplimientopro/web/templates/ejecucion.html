@@ -4,24 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ titulo }} — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
-<link rel="stylesheet" href="/static/ejecucion.css?v=20261213j">
-<link rel="stylesheet" href="/static/precios.css?v=20261213b">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213p">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/ejecucion.css?v=20261213p">
+<link rel="stylesheet" href="/static/precios.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 <link rel="stylesheet" href="/static/carga.css?v=20261213b">
 <script defer src="/static/carga.js?v=20261213a"></script>
 </head>
-<body data-modo="{{ activo }}">
+<body data-modo="{{ activo }}" data-foto="territorio">
 {% include "_nav.html" %}
 
 <main class="page">
   <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Ejecución y PMO de contratos">
     <img class="colombia-banner-bg" src="/static/img/colombia-territorio.png" alt="" aria-hidden="true" data-parallax="0.15">
     <p class="colombia-banner-eyebrow">{% if activo == "portal" %}Portal del proveedor{% else %}Seguimiento contractual y PMO{% endif %}</p>
-    <h1>{{ titulo }} <span id="b-grupo" class="badge" hidden></span></h1>
+    <h1>{{ titulo }}</h1>
+    <div class="cab-meta" aria-label="Contexto del usuario"><span id="b-grupo" class="badge" hidden></span></div>
     {% if activo == "portal" %}
     <p class="sub">Los contratos que su empresa ganó, en un solo lugar: el cronograma de cada uno, el estado que usted reporta, lo que lleva gastado con sus facturas, los documentos y el avance de cada hito para que la entidad lo audite. Al terminar, pida el cierre. Todo queda en la actividad con su huella SHA-256.</p>
     {% else %}
@@ -58,7 +59,7 @@
 
   <section class="panel" id="panel-avalar" data-spotlight hidden>
     <h2>Por avalar <span class="muted" id="n-avalar"></span></h2>
-    <p class="muted">Postulaciones de empresas con alertas en la debida diligencia (SOFT_ALERT_AUDIT) y contratos que partirían una compra (posible fraccionamiento). Un auditor de la Nación decide si se avalan; sin aval no se pueden adjudicar, y quien avala no adjudica. La decisión queda en la actividad con su huella SHA-256; la de una postulación se pierde si la debida diligencia de la empresa cambia.</p>
+    <p class="muted">Postulaciones de empresas con alertas en la debida diligencia que requieren aval de auditor y contratos que partirían una compra (posible fraccionamiento). Un auditor de la Nación decide si se avalan; sin aval no se pueden adjudicar, y quien avala no adjudica. La decisión queda en la actividad con su huella SHA-256; la de una postulación se pierde si la debida diligencia de la empresa cambia.</p>
     <div id="avalar"></div>
   </section>
 
@@ -84,8 +85,8 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/precios_grafico.js?v=20261213a"></script>
-<script src="/static/ejecucion.js?v=20261213l"></script>
+<script src="/static/cupos_comun.js?v=20261213h"></script>
+<script src="/static/precios_grafico.js?v=20261213b"></script>
+<script src="/static/ejecucion.js?v=20261213m"></script>
 </body>
 </html>

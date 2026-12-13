@@ -4,16 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ titulo }} — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
-<link rel="stylesheet" href="/static/estado.css?v=20261213e">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213p">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/estado.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 <link rel="stylesheet" href="/static/carga.css?v=20261213b">
 <script defer src="/static/carga.js?v=20261213a"></script>
 </head>
-<body data-modo="estado">
+<body data-modo="estado" data-foto="nacion">
 {% include "_nav.html" %}
 
 <main class="page te">
@@ -21,7 +21,7 @@
     <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.14">
     <p class="colombia-banner-eyebrow">Tablero ejecutivo de priorización y trazabilidad</p>
     <h1>{{ titulo }}</h1>
-    <p class="sub">La plata, las prioridades, los proyectos, los proveedores y los pagos en una sola pantalla. Cada cifra sale del libro mayor; toque una tarjeta para ver el detalle.</p>
+    <p class="sub">Los recursos, las prioridades, los proyectos, los proveedores y los pagos en una sola pantalla. Cada cifra proviene del libro mayor; seleccione una tarjeta para ver el detalle.</p>
   </section>
 
   <div id="sin-acceso" class="aviso pend" hidden></div>
@@ -41,7 +41,7 @@
     <div class="te-cab">
       <div>
         <h2>2 · Prioridades del presupuesto</h2>
-        <p class="muted">Ordenadas por el motor difuso. Entre menos <b>completo</b> esté un rubro (lo comprometido frente a lo que necesita) y más urgente sea, más prioridad tiene y más plata nueva recibe. Al completarse, cede su lugar a los demás.</p>
+        <p class="muted">Ordenadas por el motor difuso. Cuanto menos <b>completo</b> esté un rubro (lo comprometido frente a lo que necesita) y más urgente sea, mayor prioridad tiene y mayor proporción de recursos nuevos recibe. Al completarse, cede su lugar a los demás.</p>
       </div>
       <button type="button" class="btn-sec btn-pq" id="btn-como" aria-expanded="false" aria-controls="como">¿Cómo decide el motor?</button>
     </div>
@@ -72,7 +72,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/estado.js?v=20261213c"></script>
+<script src="/static/cupos_comun.js?v=20261213h"></script>
+<script src="/static/estado.js?v=20261213d"></script>
 </body>
 </html>

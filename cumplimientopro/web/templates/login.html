@@ -4,16 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Iniciar sesión</title>
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-    background: var(--o-bg);
     color: var(--o-ink);
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
+  }
+  body:not([data-foto]) {
+    background: var(--o-bg);
   }
   .login-shell {
     min-height: 100vh;
@@ -29,8 +31,8 @@
     flex-direction: column;
     justify-content: space-between;
     padding: 40px 52px 44px;
-    border-right: 1px solid var(--o-line);
-    background: #090b0e;
+    border-right: 1px solid var(--o-glass-line, rgba(255, 255, 255, .12));
+    background: rgba(9, 11, 14, .28);
   }
   .login-visual-bg {
     position: absolute;
@@ -40,8 +42,8 @@
     object-fit: cover;
     object-position: center 42%;
     z-index: -2;
-    opacity: .62;
-    filter: saturate(1.02) contrast(1.04);
+    opacity: .92;
+    filter: saturate(1.08) contrast(1.04);
     scale: 1.02;
     transition: scale 1.2s cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -50,7 +52,7 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: linear-gradient(160deg, rgba(9, 11, 14, .46) 0%, rgba(9, 11, 14, .68) 50%, rgba(9, 11, 14, .92) 100%);
+    background: linear-gradient(180deg, rgba(8, 10, 13, .22) 0%, rgba(8, 10, 13, .12) 42%, rgba(8, 10, 13, .52) 100%);
   }
   .login-visual::after {
     content: "";
@@ -108,8 +110,9 @@
   .login-eyebrow {
     font-size: 13.5px;
     font-weight: 500;
-    color: rgba(244, 244, 245, .72);
+    color: rgba(244, 244, 245, .88);
     margin-bottom: 16px;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, .78);
   }
   .login-visual h1 {
     font-size: clamp(30px, 3.6vw, 48px);
@@ -118,13 +121,15 @@
     letter-spacing: -.04em;
     color: #fff;
     margin-bottom: 16px;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, .82);
   }
-  .login-visual h1 span { color: rgba(244, 244, 245, .74); }
+  .login-visual h1 span { color: rgba(244, 244, 245, .86); }
   .login-visual p.login-desc {
     font-size: 16px;
     line-height: 1.6;
-    color: rgba(244, 244, 245, .78);
+    color: rgba(244, 244, 245, .90);
     max-width: 470px;
+    text-shadow: 0 2px 16px rgba(0, 0, 0, .80);
   }
   .login-pills {
     display: flex;
@@ -135,30 +140,32 @@
   .login-pills span {
     font-size: 13px;
     font-weight: 500;
-    color: rgba(244, 244, 245, .82);
+    color: rgba(244, 244, 245, .90);
     padding: 6px 12px;
     border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, .12);
-    background: rgba(9, 11, 14, .54);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(9, 11, 14, .48);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
   }
-  /* Panel derecho con el formulario oscuro */
+  /* Panel derecho translúcido con el formulario oscuro */
   .login-panel {
     position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 40px 28px;
-    background: var(--o-bg);
+    background: rgba(7, 8, 10, .28);
   }
   .card {
     position: relative;
     overflow: hidden;
-    background: var(--o-surface);
-    border: 1px solid var(--o-line);
+    background: rgba(13, 14, 18, .68);
+    backdrop-filter: blur(16px) saturate(120%);
+    -webkit-backdrop-filter: blur(16px) saturate(120%);
+    border: 1px solid var(--o-glass-line, rgba(255, 255, 255, .12));
     border-radius: 12px;
-    box-shadow: 0 24px 64px -24px rgba(0, 0, 0, .85), 0 0 0 1px rgba(255, 255, 255, .03);
+    box-shadow: 0 24px 64px -24px rgba(0, 0, 0, .78), 0 0 0 1px rgba(255, 255, 255, .04);
     padding: 44px 38px;
     width: 100%;
     max-width: 430px;
@@ -183,12 +190,12 @@
     color: var(--o-ink);
     outline: none;
     transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
-    background: var(--o-panel);
+    background: rgba(12, 13, 16, .86);
   }
   input[type=email]:focus, input[type=password]:focus {
     border-color: var(--o-accent);
     box-shadow: 0 0 0 3px rgba(47, 182, 124, .18);
-    background: var(--o-surface);
+    background: rgba(16, 17, 21, .92);
   }
   .field { margin-bottom: 18px; }
   .btn {
@@ -256,7 +263,7 @@
     .login-visual-bg, .btn { transition: none; }
   }
   .portales { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 10px; padding: 4px; border-radius: 10px;
-    border: 1px solid var(--o-line, #26282c); background: var(--o-panel, #0a0a0b); }
+    border: 1px solid var(--o-glass-line, rgba(255, 255, 255, .11)); background: rgba(10, 11, 14, .72); }
   .portal { margin: 0; cursor: pointer; }
   .portal input { position: absolute; opacity: 0; pointer-events: none; }
   .portal span { display: block; padding: 8px 6px; border-radius: 6px; text-align: center; font-size: 12.5px; font-weight: 600;
@@ -265,7 +272,7 @@
   .portal input:focus-visible + span { outline: 2px solid var(--o-accent, #2fb67c); outline-offset: 2px; }
 </style>
 </head>
-{% from "_logo.html" import isotipo %}<body>
+{% from "_logo.html" import isotipo %}<body data-foto="hero">
 <div class="login-shell">
   <aside class="login-visual" data-curtain aria-label="Transparencia en la reconstrucción de Colombia">
     <img class="login-visual-bg" src="/static/img/colombia-hero.png" alt="" data-parallax="0.12" loading="eager" decoding="async" aria-hidden="true">

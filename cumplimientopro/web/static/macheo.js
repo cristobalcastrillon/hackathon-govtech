@@ -4,7 +4,49 @@ let PROPIO = false;
 let GRUPO = "";
 
 const NOMBRE_COMP = { actividad: "Actividad (CIIU)", experiencia: "Experiencia SECOP", texto: "Objeto social", cercania: "Cercanía" };
-const COLOR_COMP = { actividad: "#0f9d6e", experiencia: "#2563eb", texto: "#b45309", cercania: "#7c3aed" };
+const COLOR_COMP = { actividad: "#2fb67c", experiencia: "#60a5fa", texto: "#d97706", cercania: "#a78bfa" };
+const NOMBRE_SEMAFORO_M = {
+  PASS: "Habilitado",
+  SOFT_ALERT_AUDIT: "Requiere aval de auditor",
+  HARD_BLOCK: "Bloqueado",
+  PENDIENTE: "Pendiente de verificación",
+};
+const NOMBRE_HALLAZGO = {
+  DD_PENDIENTE: "Debida diligencia pendiente",
+  DD_INCOMPLETA: "Debida diligencia incompleta",
+  DD_ERROR: "Error en debida diligencia",
+  LISTA_VINCULANTE: "Coincidencia en lista vinculante",
+  BLOQUEO_LISTAS: "Bloqueo por listas restrictivas",
+  LISTA_NO_VINCULANTE: "Coincidencia en lista no vinculante",
+  RUES_NO_DISPONIBLE: "RUES no disponible",
+  RUES_NO_ENCONTRADO: "No encontrado en RUES",
+  RUES_INACTIVA: "Matrícula RUES inactiva",
+  RUES_SIN_RENOVAR: "Matrícula RUES sin renovar",
+  EMPRESA_NUEVA: "Empresa recién constituida",
+  SANCIONES_SECOP: "Antecedentes en SECOP II",
+};
+const NOMBRE_ESTADO_POST = { borrador: "Borrador", enviada: "Enviada", enviando: "En envío" };
+const NOMBRE_ESTADO_LISTA = {
+  limpio: "sin coincidencias",
+  coincidencia: "con coincidencia",
+  coincidencia_nombre: "posible homónimo",
+  no_consultada: "sin consultar",
+  omitida: "omitida",
+};
+
+function chipEstadoMacheo(s) {
+  const txt = NOMBRE_SEMAFORO_M[s] || String(s || "").replaceAll("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  return `<span class="chip s-${esc(s)}">${esc(txt)}</span>`;
+}
+
+function etiquetaHallazgo(codigo) {
+  if (NOMBRE_HALLAZGO[codigo]) return NOMBRE_HALLAZGO[codigo];
+  return String(codigo || "").replaceAll("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+}
+
+function textoRiesgo(r) {
+  return String(r || "").toLowerCase().replaceAll("_", " ");
+}
 
 function barraPuntaje(r) {
   const partes = Object.entries(r.componentes)
@@ -24,15 +66,15 @@ function porQue(r) {
 function pintarDiligencia(d) {
   const p = d.puerta;
   const dd = d.diligencia;
-  const listas = dd.listas ? Object.entries(dd.listas).map(([k, n]) => `${n} ${esc(k.replaceAll("_", " "))}`).join(" · ") : "";
+  const listas = dd.listas ? Object.entries(dd.listas).map(([k, n]) => `${NUM(0).format(n)} ${esc(NOMBRE_ESTADO_LISTA[k] || k.replaceAll("_", " "))}`).join(" · ") : "";
   const hall = p.hallazgos.length
-    ? `<ul class="porque">${p.hallazgos.map((h) => `<li>${chipSemaforo(h.nivel)} ${esc(h.mensaje)}</li>`).join("")}</ul>`
+    ? `<ul class="porque">${p.hallazgos.map((h) => `<li>${chipEstadoMacheo(h.nivel)} ${esc(h.mensaje || etiquetaHallazgo(h.codigo))}</li>`).join("")}</ul>`
     : '<p class="muted">Sin hallazgos.</p>';
   const libro = d.libro
     ? `Registrada en la actividad (evento ${NUM(0).format(d.libro.evaluado.seq)}, ${esc(fecha(d.libro.evaluado.creado))}) <span class="hash">evidencia sha256 ${esc(String(d.libro.evidence_hash || "").slice(0, 12))}…</span>`
     : "Aún no está en la actividad: se registra cuando termina la consulta de listas.";
   $("dd").innerHTML = `
-    <div style="margin-bottom:8px">${chipSemaforo(p.semaforo)} ${p.riesgo ? `<span class="chip r-${esc(p.riesgo)}">Riesgo ${esc(p.riesgo.toLowerCase())}</span>` : ""}
+    <div style="margin-bottom:8px">${chipEstadoMacheo(p.semaforo)} ${p.riesgo ? `<span class="chip r-${esc(p.riesgo)}">Riesgo ${esc(textoRiesgo(p.riesgo))}</span>` : ""}
       ${p.requiere_aval ? '<span class="muted"> · se le recomiendan proyectos, pero cada postulación necesita el aval de un auditor</span>' : ""}</div>
     ${hall}
     ${listas ? `<p class="muted" style="margin-top:8px">Listas consultadas: ${listas}</p>` : ""}
@@ -54,7 +96,7 @@ function pintarPerfil(d) {
   const rues = d.datos_abiertos.rues;
   const exp = pf.experiencia;
   const familias = pf.familias.length
-    ? pf.familias.map((f) => `<li>${esc(f.nombre || "Familia " + f.familia)} <span class="muted">(${esc(f.familia)}) · ${NUM(0).format(f.contratos)} contrato(s)</span></li>`).join("")
+    ? pf.familias.map((f) => `<li>${esc(f.nombre || "Familia " + f.familia)} <span class="muted">(${esc(f.familia)}) · ${NUM(0).format(f.contratos)} ${Number(f.contratos) === 1 ? "contrato" : "contratos"}</span></li>`).join("")
     : '<li class="muted">Sin contratos en SECOP II.</li>';
   const errores = Object.keys(d.datos_abiertos.errores || {});
   const ruesTexto = rues
@@ -71,7 +113,7 @@ function pintarPerfil(d) {
       ${pf.ciiu_secciones.length ? `<span class="muted"> · ${esc(pf.ciiu_secciones.join(", "))}</span>` : ""}</p>
     <p style="margin-top:6px"><b>RUES</b> ${ruesTexto}</p>
     <p style="margin-top:6px"><b>Capacidad financiera</b> ${textoFinanciero(pf.financiero)}</p>
-    <p style="margin-top:6px"><b>SECOP II</b> ${NUM(0).format(exp.contratos)} contratos · el mayor ${plata(exp.mayor_contrato)} · capacidad probada ${plata(pf.capacidad)}${pf.empresa_nueva ? ' <span class="baja">(empresa nueva: tope reducido)</span>' : ""}</p>
+    <p style="margin-top:6px"><b>SECOP II</b> ${NUM(0).format(exp.contratos)} ${Number(exp.contratos) === 1 ? "contrato" : "contratos"} · el mayor ${plata(exp.mayor_contrato)} · capacidad probada ${plata(pf.capacidad)}${pf.empresa_nueva ? ' <span class="baja">(empresa nueva: tope reducido)</span>' : ""}</p>
     <ul class="porque" style="margin-top:6px">${familias}</ul>
     <p class="muted" style="margin-top:6px;font-size:12px">Datos abiertos consultados ${esc(fecha(d.datos_abiertos.consultado))}${errores.length ? ` · <span class="baja">no respondió: ${esc(errores.join(", "))}</span>` : ""}</p>`;
 }
@@ -92,9 +134,9 @@ async function cargarProveedores() {
     d.proveedores
       .map(
         (p) => `<tr><td><b>${esc(p.razon_social)}</b><div class="muted">NIT ${esc(p.nit)} · ${esc(p.ciudad || "")}</div></td>
-        <td>${esc(p.estado)}<div class="muted">${esc(fecha(p.enviada))}</div></td>
-        <td>${p.semaforo ? chipSemaforo(p.semaforo) : '<span class="muted">sin evaluar</span>'}</td>
-        <td>${p.hallazgos.map((h) => esc(h.codigo)).join(", ") || "—"}</td>
+        <td>${esc(NOMBRE_ESTADO_POST[p.estado] || p.estado)}<div class="muted">${esc(fecha(p.enviada))}</div></td>
+        <td>${p.semaforo ? chipEstadoMacheo(p.semaforo) : '<span class="muted">sin evaluar</span>'}</td>
+        <td>${p.hallazgos.map((h) => esc(etiquetaHallazgo(h.codigo))).join(", ") || "—"}</td>
         <td class="n">${NUM(0).format(p.postulaciones)}</td>
         <td><button class="btn btn-sec btn-pq" type="button" data-ver="${esc(p.nit)}">Ver</button>
             <button class="btn btn-sec btn-pq" type="button" data-reevaluar="${esc(p.nit)}" data-permiso="evaluar_proveedor">Re-evaluar</button></td></tr>`,
@@ -148,16 +190,17 @@ function anillo(pt) {
 function pintarCabecera(d) {
   const p = d.puerta;
   $("titulo-empresa").textContent = d.proveedor.razon_social;
-  $("mx-dd").innerHTML = `<span class="muted">NIT ${esc(d.proveedor.nit)}</span> · ${chipSemaforo(p.semaforo)}${p.riesgo ? ` <span class="chip r-${esc(p.riesgo)}">Riesgo ${esc(p.riesgo.toLowerCase())}</span>` : ""}${p.requiere_aval ? '<span class="muted"> · cada postulación necesita el aval de un auditor</span>' : ""}`;
+  $("mx-dd").innerHTML = `<span class="muted">NIT ${esc(d.proveedor.nit)}</span> · ${chipEstadoMacheo(p.semaforo)}${p.riesgo ? ` <span class="chip r-${esc(p.riesgo)}">Riesgo ${esc(textoRiesgo(p.riesgo))}</span>` : ""}${p.requiere_aval ? '<span class="muted"> · cada postulación necesita el aval de un auditor</span>' : ""}`;
   const recs = d.recomendados;
+  const totalRec = Number(d.total_recomendados || 0);
   const mejor = recs.reduce((m, r) => Math.max(m, r.puntaje), 0);
   const conMatch = d.grupos.filter((g) => g.recomendados > 0).length;
   const postulados = recs.filter((r) => r.postulado).length;
   $("mx-kpis").innerHTML = [
-    [NUM(0).format(d.total_recomendados || 0), "proyectos con Match"],
+    [NUM(0).format(totalRec), totalRec === 1 ? "proyecto con Match" : "proyectos con Match"],
     [mejor || "—", "mejor puntaje"],
-    [NUM(0).format(conMatch), "grupos donde encaja"],
-    [NUM(0).format(postulados), "postulaciones"],
+    [NUM(0).format(conMatch), conMatch === 1 ? "grupo donde encaja" : "grupos donde encaja"],
+    [NUM(0).format(postulados), postulados === 1 ? "postulación" : "postulaciones"],
   ]
     .map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`)
     .join("");

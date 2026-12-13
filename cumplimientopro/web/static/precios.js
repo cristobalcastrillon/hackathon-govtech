@@ -1,4 +1,4 @@
-/* Precios de referencia (/precios, bloque B4). Usa cupos_comun.js y precios_grafico.js. */
+/* Precios de referencia (/precios). Usa cupos_comun.js y precios_grafico.js. */
 "use strict";
 
 const UNIDADES = ["Unidad", "Kit", "Caja", "Paquete", "Kilogramo", "Litro", "Galón", "Metro", "Metro cuadrado", "Rollo", "Bulto", "Par"];
@@ -58,9 +58,9 @@ function pintar(r) {
         (x, i) => `<article class="pr-res">
       <div class="pr-cab"><h3>${i + 1}. ${esc(x.descripcion)}</h3>${chipVeredicto(x.veredicto)}</div>
       <p>${esc(x.explicacion)}</p>
-      ${x.referencia && x.referencia.cl ? `<p class="muted">${NUM(0).format(x.cantidad)} × ${esc(pesosC(x.precio_unitario))} = ${esc(pesosC(x.valor))} · mediana ${esc(pesosC(x.referencia.cl))} · alerta desde ${esc(pesosC(x.referencia.uwl))} · bloqueo desde ${esc(pesosC(x.referencia.ucl))} · ${x.referencia.n} compras de ${esc(x.referencia.desde.slice(0, 4))} a ${esc(x.referencia.hasta.slice(0, 4))}${x.sobrecosto_estimado ? ` · <b>sobrecosto estimado ${esc(pesosC(x.sobrecosto_estimado))}</b>` : ""}</p>` : ""}
+      ${x.referencia && x.referencia.cl ? `<p class="muted">${NUM(0).format(x.cantidad)} × ${esc(pesosC(x.precio_unitario))} = ${esc(pesosC(x.valor))} · mediana ${esc(pesosC(x.referencia.cl))} · alerta desde ${esc(pesosC(x.referencia.uwl))} · bloqueo desde ${esc(pesosC(x.referencia.ucl))} · ${plural(x.referencia.n, "compra", "compras")} de ${esc(x.referencia.desde.slice(0, 4))} a ${esc(x.referencia.hasta.slice(0, 4))}${x.sobrecosto_estimado ? ` · <b>sobrecosto estimado ${esc(pesosC(x.sobrecosto_estimado))}</b>` : ""}</p>` : ""}
       <div class="pr-grafico" data-i="${i}"></div>
-      ${x.puntos && x.puntos.length ? `<details><summary class="muted">Ver las ${x.puntos.length} compras parecidas</summary>${tablaComparables(x)}</details>` : ""}
+      ${x.puntos && x.puntos.length ? `<details><summary class="muted">${x.puntos.length === 1 ? "Ver la compra parecida" : `Ver las ${NUM(0).format(x.puntos.length)} compras parecidas`}</summary>${tablaComparables(x)}</details>` : ""}
     </article>`,
       )
       .join("")}

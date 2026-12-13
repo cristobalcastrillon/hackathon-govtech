@@ -22,8 +22,8 @@
 .mp-ficha{position:absolute;left:12px;bottom:12px;width:min(320px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;padding:14px 16px;border-radius:12px;border:1px solid var(--l-line-2);background:rgba(0,0,0,.92);z-index:2}
 .mp-ficha h4{margin:0 22px 2px 0;font:700 15px/1.25 var(--l-sans);color:var(--l-ink)}
 .mp-ficha .mp-sub{margin:0 0 10px;font:500 12px var(--l-sans);color:var(--l-ink-2)}
-.mp-ficha .mp-num{display:flex;gap:16px;margin-bottom:10px}
-.mp-ficha .mp-num b{display:block;font:700 16px var(--l-sans);color:var(--l-ink)}
+.mp-ficha .mp-num{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px}
+.mp-ficha .mp-num b{display:block;font:700 16px var(--l-sans);color:var(--l-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 .mp-ficha .mp-num span{font:500 11.5px var(--l-sans);color:var(--l-ink-3)}
 .mp-ficha ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 .mp-ficha li{font:500 12px/1.35 var(--l-sans);color:var(--l-ink-2);border-top:1px solid var(--l-line);padding-top:8px}

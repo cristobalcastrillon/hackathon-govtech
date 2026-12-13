@@ -1,4 +1,4 @@
-/* Utilitarios compartidos por /cupos y /libro (bloque B2). */
+/* Utilitarios compartidos por las pantallas operativas (/estado, /cupos, /libro, /ejecucion y /precios). */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -6,13 +6,52 @@ const $ = (id) => document.getElementById(id);
 const NOMBRE_ESTADO = {
   ACTIVE: "Activo",
   BLOCKED_CAP: "Cupo lleno",
-  FROZEN_DEFICIT: "En déficit",
+  FROZEN_DEFICIT: "Déficit congelado",
   COMPLETED: "Cubierto",
 };
+const NOMBRE_ETAPA = {
+  NEED_UPDATE: "Prioridades y proyectos",
+  CAP_CHANGE: "Topes por rubro",
+  VENDOR_VET: "Proveedores",
+  ALLOCATION: "Reservas de cupo",
+  RECEIPT_GEE: "Recibido y verificación",
+  DISBURSEMENT: "Giros",
+};
+const NOMBRE_TIPO_ACTOR = {
+  PUBLICO: "Entidad pública",
+  FONDO_MILAGRO: "Fondo especial",
+  ONG: "ONG / cooperación",
+  PRIVADO: "Sector privado",
+};
+const NOMBRE_ESTADO_RESERVA = {
+  RESERVED: "Reservada",
+  PARTIAL: "En ejecución",
+  CLOSED: "Cerrada",
+  CANCELLED: "Cancelada",
+};
+const NOMBRE_CODIGO_ERROR = {
+  HARD_BLOCK: "Bloqueado",
+  SOFT_ALERT_AUDIT: "Requiere aval de auditor",
+  CONFLICT: "Conflicto de versión",
+  VALIDATION: "Datos inválidos",
+  NOT_FOUND: "No encontrado",
+  FORBIDDEN: "Sin permiso",
+  UPSTREAM: "Fuente externa no disponible",
+};
+const NOMBRE_HALLAZGO = {
+  OFAC: "Lista OFAC",
+  ONU: "Lista ONU",
+  INTERPOL: "Lista Interpol",
+  RUES_INACTIVA: "Matrícula RUES inactiva",
+  RUES_NO_ENCONTRADA: "Sin registro en RUES",
+  BOLETIN_CONTRALORIA: "Boletín de responsables fiscales",
+  SIRI_PROCURADURIA: "Antecedentes disciplinarios",
+  SECOP_MULTAS: "Sanciones o multas en SECOP",
+};
 const NOMBRE_EVENTO = {
-  ESTADO_INICIAL: "Libro abierto",
-  APORTE: "Aporte",
-  RETIRO_APORTE: "Retiro de aporte",
+  ESTADO_INICIAL: "Registro abierto",
+  APORTE: "Aporte de recursos",
+  RETIRO_APORTE: "Retiro de recursos",
   PROPUESTA_APROBADA: "Propuesta difusa aprobada",
   TOPE_MANUAL: "Ajuste manual de topes",
   PARAMETROS: "Parámetros del motor",
@@ -27,9 +66,35 @@ const NOMBRE_EVENTO = {
   PROVEEDOR_EVALUADO: "Debida diligencia del proveedor",
   PROVEEDOR_POSTULADO: "Postulación a un proyecto",
   POSTULACION_AVALADA: "Aval del auditor",
+  FRACCIONAMIENTO_AVALADO: "Aval de posible fraccionamiento",
+  CONTRATO_ADJUDICADO: "Contrato adjudicado",
+  DOCUMENTO_CARGADO: "Documento cargado",
+  AVANCE_REPORTADO: "Avance reportado",
+  AVANCE_AUDITADO: "Avance auditado",
+  CIERRE_SOLICITADO: "Solicitud de cierre",
+  CIERRE_DEVUELTO: "Cierre devuelto",
+  PAGO_REGISTRADO: "Pago registrado",
+  CONTRATO_FINALIZADO: "Contrato finalizado",
+  ESTADO_REPORTADO: "Reporte de estado",
+  GASTO_REPORTADO: "Gasto reportado",
+  PRECIOS_REVISADOS: "Validación de factura y precios",
+  PRECIOS_AVALADOS: "Aval de precios",
+  RECIBIDO_CONFIRMADO: "Constancia de recibido",
+  BLOQUEO_REGISTRADO: "Intento bloqueado por regla",
 };
 
-const NOMBRE_SEMAFORO = { PASS: "Habilitado", SOFT_ALERT_AUDIT: "Habilitado con aval", HARD_BLOCK: "Bloqueado", PENDIENTE: "Pendiente" };
+const NOMBRE_SEMAFORO = { PASS: "Habilitado", SOFT_ALERT_AUDIT: "Requiere aval de auditor", HARD_BLOCK: "Bloqueado", PENDIENTE: "Pendiente" };
+
+function nombreHallazgo(h) {
+  if (typeof h === "string") return NOMBRE_HALLAZGO[h] || h.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  const cod = String((h && h.codigo) || "");
+  return (h && (h.titulo || h.nombre)) || NOMBRE_HALLAZGO[cod] || cod.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+}
+
+function plural(n, singular, pluralForma) {
+  const num = Number(n || 0);
+  return `${NUM(0).format(num)} ${num === 1 ? singular : pluralForma}`;
+}
 
 function chipSemaforo(s) {
   return `<span class="chip s-${esc(s)}">${esc(NOMBRE_SEMAFORO[s] || s)}</span>`;
@@ -130,7 +195,8 @@ function textoError(e) {
   if (e.code === "HARD_BLOCK" && d.precio_base !== undefined) {
     t += `\nPrecio base ${plata(d.precio_base)}, ya reservado ${plata(d.ya_reservado)}, pedido ${plata(d.pedido)}: se pasa en ${plata(d.exceso)}`;
   }
-  return (e.code ? e.code + ": " : "") + t;
+  const etiqueta = e.code ? (NOMBRE_CODIGO_ERROR[e.code] || "Error") + ": " : "";
+  return etiqueta + t;
 }
 
 function resumenEvento(e) {
@@ -157,11 +223,11 @@ function resumenEvento(e) {
     case "PROYECTO_ACTUALIZADO":
       return `${esc(p.proyecto_id)} · cambió ${esc(Object.keys(p.cambios).join(", ") || "la clasificación")}${p.clasificacion ? " → " + esc(p.clasificacion.rubro_id || "sin rubro") : ""}`;
     case "PROYECTOS_SINCRONIZADOS":
-      return `${esc((p.fuente || {}).dataset || "archivo")} descargado ${esc(fecha((p.fuente || {}).descargado))} · ${NUM(0).format(p.en_archivo)} procesos: ${NUM(0).format(p.registrados)} nuevos, ${NUM(0).format(p.actualizados)} con cambios${p.ausentes ? `, ${NUM(0).format(p.ausentes)} ya no aparecen` : ""} <span class="hash">sha256 ${esc(String((p.fuente || {}).sha256_crudo || (p.fuente || {}).sha256 || "").slice(0, 10))}…</span>`;
+      return `${esc((p.fuente || {}).dataset || "archivo")} descargado ${esc(fecha((p.fuente || {}).descargado))} · ${plural(p.en_archivo, "proceso", "procesos")}: ${plural(p.registrados, "nuevo", "nuevos")}, ${plural(p.actualizados, "con cambio", "con cambios")}${p.ausentes ? `, ${NUM(0).format(p.ausentes)} ya no aparecen` : ""} <span class="hash">sha256 ${esc(String((p.fuente || {}).sha256_crudo || (p.fuente || {}).sha256 || "").slice(0, 10))}…</span>`;
     case "PROYECTO_RECLASIFICADO":
       return `${esc(p.proyecto_id)} · ${esc(p.antes || "sin rubro")} → ${esc(p.rubro_id || "sin rubro")} · ${esc(p.motivo)}`;
     case "PROVEEDOR_EVALUADO":
-      return `${esc(p.razon_social)} (NIT ${esc(p.nit)}) · ${chipSemaforo(p.semaforo)}${p.riesgo ? " riesgo " + esc(p.riesgo.toLowerCase()) : ""}${p.hallazgos && p.hallazgos.length ? " · " + esc(p.hallazgos.map((h) => h.codigo).join(", ")) : ""} <span class="hash">evidencia ${esc(String(p.evidence_hash || "").slice(0, 10))}…</span>`;
+      return `${esc(p.razon_social)} (NIT ${esc(p.nit)}) · ${chipSemaforo(p.semaforo)}${p.riesgo ? " riesgo " + esc(p.riesgo.toLowerCase()) : ""}${p.hallazgos && p.hallazgos.length ? " · " + esc(p.hallazgos.map(nombreHallazgo).join(", ")) : ""} <span class="hash">evidencia ${esc(String(p.evidence_hash || "").slice(0, 10))}…</span>`;
     case "PROVEEDOR_POSTULADO":
       return `${esc(p.razon_social)} → ${esc(p.proyecto_id)} · puntaje ${esc(p.puntaje)}${p.requiere_aval ? ' · <span class="baja">requiere aval</span>' : ""}`;
     case "POSTULACION_AVALADA":
@@ -184,12 +250,17 @@ function fecha(iso) {
 
 function chipCadena(ver) {
   return ver.ok
-    ? `<span class="chip e-ACTIVE">Cadena íntegra · ${ver.eventos} eventos</span>`
-    : `<span class="chip e-FROZEN_DEFICIT">Cadena alterada en el evento ${esc(ver.falla_en.seq)} del libro ${esc(ver.falla_en.libro)}</span>`;
+    ? `<span class="chip e-ACTIVE">Cadena íntegra · ${plural(ver.eventos, "evento", "eventos")}</span>`
+    : `<span class="chip e-FROZEN_DEFICIT">Cadena alterada en el evento ${esc(ver.falla_en.seq)} del registro ${esc(ver.falla_en.libro)}</span>`;
 }
 
 /* ── Grupos: Gobierno territorial, Nación y Proveedores ────────────── */
 const NOMBRE_GRUPO = { GOBIERNO: "Gobierno territorial", NACION: "Nación", PROVEEDOR: "Proveedores" };
+const DESCRIPCION_GRUPO = {
+  GOBIERNO: "Publica proyectos, reporta necesidades, adjudica sus procesos y audita el avance de los contratos",
+  NACION: "Aporta recursos, aprueba topes, verifica necesidades, reserva cupo y sincroniza SECOP II",
+  PROVEEDOR: "Completa la debida diligencia, se postula y, al ser adjudicado, reporta avance, estado y gasto",
+};
 let YO = null;
 
 function chipGrupo(g) {
@@ -216,7 +287,7 @@ async function cargarYo() {
   if (b) {
     b.textContent = YO.grupo ? NOMBRE_GRUPO[YO.grupo] : YO.admin ? "Administrador" : "Sin grupo: solo consulta";
     b.className = "badge g-" + (YO.grupo || (YO.admin ? "ADMIN" : "NA"));
-    b.title = YO.grupo ? (YO.grupos[YO.grupo] || {}).hace || "" : "Pida a un administrador o a la Nación que lo ponga en un grupo";
+    b.title = YO.grupo ? DESCRIPCION_GRUPO[YO.grupo] || (YO.grupos[YO.grupo] || {}).hace || "" : "Pida a un administrador o a la Nación que lo ponga en un grupo";
     b.hidden = false;
   }
   aplicarPermisos();

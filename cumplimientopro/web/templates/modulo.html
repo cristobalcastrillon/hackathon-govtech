@@ -4,16 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ modulo.nombre }} — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
-<link rel="stylesheet" href="/static/inicio.css?v=20261213m">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
-<link rel="stylesheet" href="/static/landing.css?v=20261213i">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
-<link rel="stylesheet" href="/static/intranet.css?v=20261213a">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213p">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213p">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/landing.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
+<link rel="stylesheet" href="/static/intranet.css?v=20261213p">
 <link rel="stylesheet" href="/static/carga.css?v=20261213b">
 <script defer src="/static/carga.js?v=20261213a"></script>
 </head>
-<body class="inicio landing modulo intranet" data-modulo="{{ modulo.clave }}">
+{% set FOTO_MOD = {'gobierno': 'territorio', 'nacion': 'nacion', 'proveedores': 'proveedores'} %}
+<body class="inicio landing modulo intranet" data-modulo="{{ modulo.clave }}" data-foto="{{ FOTO_MOD.get(modulo.clave, 'hero') }}">
 {% set _transiciones_cargadas = true %}
 {% from "_logo.html" import logo %}
 {% set s = nav_sesion() %}
@@ -45,7 +46,7 @@
 
 <div id="toast" role="status"></div>
 <script defer src="/static/transiciones.js?v=20261213b"></script>
-<script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/inicio.js?v=20261213p"></script>
+<script src="/static/cupos_comun.js?v=20261213h"></script>
+<script src="/static/inicio.js?v=20261213u"></script>
 </body>
 </html>

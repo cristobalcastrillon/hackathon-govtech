@@ -4,16 +4,23 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ titulo }} — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213j">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/precios.css?v=20261213a">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213p">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/precios.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% set _transiciones_cargadas = true %}
 </head>
-<body data-pagina="precios">
+<body data-pagina="precios" data-foto="proveedores">
 {% include "_nav.html" %}
 
 <main class="page">
-  <h1>{{ titulo }}</h1>
-  <p class="sub">Antes de comprar o de pagar una factura, compare el precio unitario con lo que el Estado ya pagó por lo mismo en la Tienda Virtual del Estado Colombiano, llevado a pesos de hoy con el IPC. Si el precio pasa el límite de alerta, el pago necesita el aval de un auditor; si pasa el límite de bloqueo, no se paga.</p>
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Referencia de precios de mercado">
+    <img class="colombia-banner-bg" src="/static/img/colombia-proveedores.png" alt="" aria-hidden="true" data-parallax="0.14">
+    <p class="colombia-banner-eyebrow">Referencia de precios y control de sobrecosto</p>
+    <h1>{{ titulo }}</h1>
+    <p class="sub">Antes de comprar o de pagar una factura, compare el precio unitario con lo que el Estado ya pagó por lo mismo en la Tienda Virtual del Estado Colombiano, llevado a pesos de hoy con el IPC. Si el precio pasa el límite de alerta, el pago necesita el aval de un auditor; si pasa el límite de bloqueo, no se paga.</p>
+  </section>
 
   <section class="panel">
     <h2>¿Qué va a comprar?</h2>
@@ -39,8 +46,8 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/precios_grafico.js?v=20261213a"></script>
-<script src="/static/precios.js?v=20261213a"></script>
+<script src="/static/cupos_comun.js?v=20261213h"></script>
+<script src="/static/precios_grafico.js?v=20261213b"></script>
+<script src="/static/precios.js?v=20261213b"></script>
 </body>
 </html>

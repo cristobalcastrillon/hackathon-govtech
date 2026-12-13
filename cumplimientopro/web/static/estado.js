@@ -66,7 +66,7 @@ function pintarRecursos() {
   const r = D.recursos;
   mostrar("recursos");
   $("kpis").innerHTML =
-    kpi("Presupuesto", plata(r.total), `${r.aportantes} aportante(s)`) +
+    kpi("Presupuesto", plata(r.total), plural(r.aportantes, "aportante", "aportantes")) +
     kpi("Comprometido", plata(r.comprometido), `${pct((100 * r.comprometido) / (r.total || 1))} del presupuesto`) +
     kpi("Pagado", plata(r.pagado), `${pct(r.pct_pagado)} del presupuesto`) +
     kpi("Disponible", plata(r.disponible), r.deficit ? `déficit ${plata(r.deficit)}` : "sin comprometer", "destacado");
@@ -137,9 +137,9 @@ function detalleRubro(r) {
       <li><h4>Cómo lo lee el motor</h4><p class="muted">La completitud no es "sí o no": pertenece en parte a cada conjunto.</p><ul class="te-conj">${conj}</ul></li>
       <li><h4>Reglas que se activan</h4><ul class="te-reglas">${reglas}</ul></li>
       <li><h4>Resultado</h4>${formula || `<p>${esc(r.motivo)}</p>`}
-        <p>Recibiría <b>${esc(pct(r.plata_nueva_pct))}</b> de la plata nueva (${esc(plata(r.plata_nueva))}).</p><p class="muted">Tope vigente ${esc(plata(r.tope))} · disponible ${esc(plata(r.disponible))}</p></li>
+        <p>Recibiría <b>${esc(pct(r.plata_nueva_pct))}</b> de los recursos nuevos (${esc(plata(r.plata_nueva))}).</p><p class="muted">Tope vigente ${esc(plata(r.tope))} · disponible ${esc(plata(r.disponible))}</p></li>
     </ol>
-    <div class="te-curva-grande"><h4>Si este rubro se completara…</h4>${curvaSVG(r, 360, 190, true)}<p class="muted">El punto es hoy. A la derecha, más completo: la prioridad baja y la plata va a los demás.</p></div>
+    <div class="te-curva-grande"><h4>Si este rubro se completara…</h4>${curvaSVG(r, 360, 190, true)}<p class="muted">El punto es hoy. A la derecha, más completo: la prioridad baja y los recursos pasan a los demás.</p></div>
   </div>`;
 }
 
@@ -150,7 +150,7 @@ function filaRubro(r, i) {
       <span class="te-rubro-nom"><b>${esc(r.nombre)}</b><span class="muted">${esc(r.motivo)}</span></span>
       <span class="te-rubro-comp">${barraCompletitud(r.completitud_pct)}<span class="muted">${esc(coma(r.completitud_pct))} % completo · faltan ${esc(plata(r.falta))}</span></span>
       <span class="te-rubro-prio"><b>${esc(coma(r.puntaje, 0))}</b><span class="chip te-${esc(r.banda)}">${esc(r.banda)}</span></span>
-      <span class="te-rubro-plata"><b>${esc(pct(r.plata_nueva_pct))}</b><span class="muted">de la plata nueva</span></span>
+      <span class="te-rubro-plata"><b>${esc(pct(r.plata_nueva_pct))}</b><span class="muted">de recursos nuevos</span></span>
       ${curvaSVG(r, 96, 34)}
     </summary>
     ${detalleRubro(r)}
@@ -181,7 +181,7 @@ function como() {
       <li><b>La lee en conjuntos difusos</b>: "le falta mucho", "va a medias", "casi completo". Un rubro puede estar en dos a la vez.</li>
       <li><b>Cruza con la urgencia, la severidad del daño y la vulnerabilidad</b> del territorio con 9 reglas (por ejemplo: "urgencia crítica y le falta mucho → 95").</li>
       <li><b>Promedia</b> las reglas según cuánto se activa cada una: da un puntaje de 0 a 100 y una banda (P1 ≥ 80, P2 ≥ 60, P3 ≥ 40, P4).</li>
-      <li><b>Reparte la plata libre</b> (${esc(plata(P.bolsa_libre))}) en proporción a prioridad × lo que le falta, sin pasar la necesidad. Lo propone; los topes cambian solo cuando la Nación lo aprueba.</li>
+      <li><b>Reparte el saldo libre</b> (${esc(plata(P.bolsa_libre))}) en proporción a prioridad × lo que le falta, sin pasar la necesidad. Lo propone; los topes cambian solo cuando la Nación lo aprueba.</li>
     </ol>
     <figure><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Conjuntos difusos de completitud y dónde está cada rubro">${formas.join("")}${puntos}${ejes}</svg>
     <figcaption class="muted">Los puntos son los rubros de hoy.</figcaption></figure>
@@ -244,11 +244,11 @@ function pintarProyectos() {
       <b>${esc(c.razon_social)}</b>
       <span class="muted te-t-proy">${esc([c.proyecto.municipio, c.proyecto.departamento].filter(Boolean).join(", "))} · ${esc(c.proyecto.descripcion)}</span>
       ${avance(c)}
-      <div class="te-t-pie"><span>${esc(pesosExactos(c.valor))}</span><span>${c.dias_restantes ? `${c.dias_restantes} días restantes` : "plazo vencido"}</span></div>
+      <div class="te-t-pie"><span>${esc(pesosExactos(c.valor))}</span><span>${c.dias_restantes ? plural(c.dias_restantes, "día restante", "días restantes") : "plazo vencido"}</span></div>
       ${c.alerta ? `<p class="te-t-alerta">${esc(c.alerta)}</p>` : ""}
     </a>`,
       )
-      .join("") + (P.mas ? `<a class="te-tarjeta te-ver-mas" href="/ejecucion">y ${P.mas} contrato(s) más →</a>` : "");
+      .join("") + (P.mas ? `<a class="te-tarjeta te-ver-mas" href="/ejecucion">y ${plural(P.mas, "contrato más", "contratos más")} →</a>` : "");
 }
 
 /* ── 4 · Proveedores ─────────────────────────────────────────────── */
@@ -275,14 +275,14 @@ function tarjetaProveedor(p) {
     .map(([tipo, lista]) => `<li><b>${esc(tipo)}</b> ${lista.map((d) => `<a href="/api/ejecucion/documento/${encodeURIComponent(d.hash)}">${esc(d.contrato_id)} · ${esc(fechaCorta(d.creado))}</a>`).join(" · ")}</li>`)
     .join("");
   const sarlaft = s.evaluado
-    ? `Riesgo ${esc(s.riesgo || "—")} · ${s.hallazgos} hallazgo(s) · evaluado el ${esc(fechaCorta(s.evaluado))}${s.evidence_hash ? ` · evidencia ${esc(s.evidence_hash.slice(0, 12))}…` : ""}`
+    ? `Riesgo ${esc(s.riesgo || "—")} · ${plural(s.hallazgos, "hallazgo", "hallazgos")} · evaluado el ${esc(fechaCorta(s.evaluado))}${s.evidence_hash ? ` · evidencia ${esc(s.evidence_hash.slice(0, 12))}…` : ""}`
     : "Todavía no hay evaluación en el libro.";
   return `<details class="te-tarjeta te-prov">
     <summary>
       <div class="te-t-cab">${chipSarlaft(s)}<span class="muted">NIT ${esc(p.nit)}</span></div>
       <b>${esc(p.razon_social)}</b>
       <div class="te-doc-barra"><span style="width:${p.completitud_documental}%"></span></div>
-      <span class="muted">${tiene} de ${p.documentos.length} documentos · ${p.contratos ? `${p.contratos} contrato(s), ${esc(plata(p.valor_contratado))}` : `${p.postulaciones} postulación(es)`}</span>
+      <span class="muted">${tiene} de ${p.documentos.length} documentos · ${p.contratos ? `${plural(p.contratos, "contrato", "contratos")}, ${esc(plata(p.valor_contratado))}` : plural(p.postulaciones, "postulación", "postulaciones")}</span>
       <ul class="te-docs">${docs}</ul>
     </summary>
     <div class="te-prov-det">
@@ -298,7 +298,7 @@ function pintarProveedores() {
   mostrar("proveedores");
   const sem = P.por_semaforo;
   $("resumen-proveedores").textContent = P.n
-    ? `${P.n} empresa(s) · ${sem.PASS || 0} habilitada(s) · ${sem.SOFT_ALERT_AUDIT || 0} con aval · ${sem.HARD_BLOCK || 0} bloqueada(s) · ${P.documentos_completos} con documentos completos`
+    ? `${plural(P.n, "empresa", "empresas")} · ${plural(sem.PASS || 0, "habilitada", "habilitadas")} · ${plural(sem.SOFT_ALERT_AUDIT || 0, "con aval", "con aval")} · ${plural(sem.HARD_BLOCK || 0, "bloqueada", "bloqueadas")} · ${P.documentos_completos} con documentos completos`
     : "";
   if (!P.n) {
     $("lista-proveedores").innerHTML = `<p class="muted">Todavía no hay empresas postuladas.</p>`;
@@ -315,7 +315,7 @@ function pintarProveedores() {
 function pintarFacturas() {
   const F = D.facturas;
   mostrar("facturas");
-  $("total-facturas").innerHTML = F.n ? `<b>${esc(pesosExactos(F.total))}</b> en ${F.n} contrato(s)${F.sin_factura ? ` · ${F.sin_factura} sin factura cargada` : ""}` : "";
+  $("total-facturas").innerHTML = F.n ? `<b>${esc(pesosExactos(F.total))}</b> en ${plural(F.n, "contrato", "contratos")}${F.sin_factura ? ` · ${F.sin_factura} sin factura cargada` : ""}` : "";
   if (!F.lista.length) {
     $("lista-facturas").innerHTML = `<p class="muted">No hay pagos pendientes: todo lo aprobado está pagado.</p>`;
     return;
@@ -329,7 +329,7 @@ function pintarFacturas() {
         ? f.motivo === "SIN_RECIBIDO"
           ? `<p class="te-t-alerta">Avance aprobado sin constancia de recibido (${esc(pesosExactos(f.sin_recibido))}): la entidad confirma lo recibido y después se paga.</p>`
           : `<p class="te-t-alerta">Factura sin avance aprobado: primero se audita el avance, después se paga.</p>`
-        : `<div class="te-monto">${esc(pesosExactos(f.monto))}</div><span class="muted">${f.dias ? `esperando hace ${f.dias} día(s)` : "aprobado hoy"}${f.sin_recibido ? ` · ${esc(pesosExactos(f.sin_recibido))} más esperan el recibido` : ""}</span>`}
+        : `<div class="te-monto">${esc(pesosExactos(f.monto))}</div><span class="muted">${f.dias ? `esperando hace ${plural(f.dias, "día", "días")}` : "aprobado hoy"}${f.sin_recibido ? ` · ${esc(pesosExactos(f.sin_recibido))} más esperan el recibido` : ""}</span>`}
     </a>`,
   );
   const resto = tarjetas.length - VISIBLES;
