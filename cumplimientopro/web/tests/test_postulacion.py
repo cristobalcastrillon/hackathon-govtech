@@ -1,4 +1,5 @@
 """Postulación de proveedores: enrutamiento por rol, registro, borrador, envío y administración."""
+import io
 import os
 import uuid
 
@@ -23,6 +24,37 @@ def app_mod():
 @pytest.fixture(autouse=True)
 def superadmin(app_mod, monkeypatch):
     monkeypatch.setattr(app_mod, "SUPERADMIN_EMAILS", {ADMIN})
+
+
+@pytest.fixture(autouse=True)
+def documentos_falsos(app_mod, monkeypatch, tmp_path):
+    """Los PDF de prueba dicen qué son; la extracción real (texto o IA) no se llama."""
+    monkeypatch.setattr(app_mod, "UPLOAD_DIR", tmp_path)
+
+    def extraer(contenido):
+        texto = contenido.decode("latin-1")
+        nit = texto.split("NIT=")[1].split()[0] if "NIT=" in texto else "900123457"
+        if "RUT" in texto:
+            return {"tipo_documento_fuente": "RUT", "nit": nit, "razon_social": "SUMINISTROS FICTICIOS SAS",
+                    "ciudad": "Bogotá", "representantes_legales": [{"nombre": "PEREZ ANA", "cedula": ""}]}
+        return {"razon_social": "SUMINISTROS FICTICIOS SAS", "nit": nit, "objeto_social": "Venta",
+                "representantes_legales": [{"nombre": "ANA PEREZ", "cedula": "1000000001"}]}
+
+    monkeypatch.setattr(app_mod.ext, "extraer_camara_comercio", extraer)
+
+
+def _pdf(texto):
+    return (io.BytesIO(b"%PDF-1.4\n" + texto.encode() + b"\n" + b"x" * 200), "documento.pdf")
+
+
+def _subir(c, tipo, texto):
+    return c.post("/api/postulacion/documento", data={"tipo": tipo, "file": _pdf(texto)},
+                  content_type="multipart/form-data")
+
+
+def _subir_ambos(c, nit="900123457"):
+    assert _subir(c, "rut", f"RUT NIT={nit}").status_code == 200
+    assert _subir(c, "camara_comercio", f"CAMARA NIT={nit}").status_code == 200
 
 
 @pytest.fixture()
@@ -117,6 +149,7 @@ def test_enviar_exige_representante_completo(app_mod, lanzados):
 
 def test_enviar_lanza_la_consulta_una_sola_vez(app_mod, lanzados):
     c, _ = _registrar(app_mod, nit="900123457")
+    _subir_ambos(c)
     cuerpo = {"datos": {"razon_social": "Suministros Ficticios SAS", "ciudad": "Bogotá"}, "representantes": [REP]}
     r = c.post("/api/postulacion/enviar", json=cuerpo)
     assert r.status_code == 200, r.get_json()
@@ -132,6 +165,7 @@ def test_enviar_lanza_la_consulta_una_sola_vez(app_mod, lanzados):
     assert d["estado"] == "enviada" and d["consulta"]["status"] == "running"
     # Su propia consulta sí la ve; los documentos ya no se suben
     assert c.get(f"/api/job/{d['consulta']['job_id']}").status_code == 200
+    assert _subir(c, "rut", "RUT NIT=900123457").status_code == 409
     assert c.post("/api/upload").status_code == 403
 
 
@@ -144,7 +178,9 @@ def test_proveedor_no_lanza_consultas_directas_ni_ve_admin(app_mod):
 
 
 def test_superadmin_va_al_listado(app_mod, lanzados):
-    c, _ = _registrar(app_mod)
+    nit = _nit()
+    c, _ = _registrar(app_mod, nit=nit)
+    _subir_ambos(c, nit)
     c.post("/api/postulacion/enviar", json={"datos": {"razon_social": "Suministros Ficticios SAS", "ciudad": "Bogotá"},
                                             "representantes": [REP]})
     db = app_mod.db
@@ -156,5 +192,40 @@ def test_superadmin_va_al_listado(app_mod, lanzados):
     assert a.get("/").headers["Location"].endswith("/admin")
     assert a.get("/postulacion").status_code == 302
     lista = a.get("/api/admin/postulaciones").get_json()
-    assert any(p["estado"] == "enviada" and p["consulta"] for p in lista)
+    p = next(p for p in lista if p["nit"] == nit)
+    assert p["estado"] == "enviada" and p["consulta"] and set(p["documentos"]) == {"rut", "camara_comercio"}
+    assert a.get(p["documentos"]["rut"]["url"]).status_code == 200
     assert uid
+
+
+def test_documentos_obligatorios_y_validados(app_mod, lanzados):
+    c, _ = _registrar(app_mod, nit="900765432")
+    cuerpo = {"datos": {"razon_social": "S SAS", "ciudad": "Cali"}, "representantes": [REP]}
+    r = c.post("/api/postulacion/enviar", json=cuerpo)
+    assert r.status_code == 400
+    assert {"documentos.rut", "documentos.camara_comercio"} <= set(r.get_json()["campos"])
+    # Solo PDF, cada uno en su casilla
+    r = c.post("/api/postulacion/documento", data={"tipo": "rut", "file": (io.BytesIO(b"no es pdf" * 30), "rut.pdf")},
+               content_type="multipart/form-data")
+    assert r.status_code == 400
+    assert _subir(c, "camara_comercio", "RUT NIT=900765432").status_code == 400
+    assert _subir(c, "rut", "CAMARA NIT=900765432").status_code == 400
+    # El NIT de los documentos debe ser el de la cuenta
+    r = _subir(c, "rut", "RUT NIT=811111111")
+    assert r.status_code == 200 and r.get_json()["datos"]["razon_social"]
+    _subir(c, "camara_comercio", "CAMARA NIT=900765432")
+    r = c.post("/api/postulacion/enviar", json=cuerpo)
+    assert r.status_code == 400 and "811111111" in r.get_json()["campos"]["documentos.rut"]
+    _subir(c, "rut", "RUT NIT=900765432")
+    assert c.post("/api/postulacion/enviar", json=cuerpo).status_code == 200
+
+
+def test_solo_la_empresa_y_el_admin_descargan_los_pdf(app_mod):
+    c, _ = _registrar(app_mod, nit="900111222")
+    _subir_ambos(c, "900111222")
+    url = c.get("/api/postulacion").get_json()["documentos"]["camara_comercio"]["url"]
+    r = c.get(url)
+    assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data.startswith(b"%PDF")
+    otro, _ = _registrar(app_mod)
+    assert otro.get(url).status_code == 404
+    assert app_mod.app.test_client().get(url).status_code == 302

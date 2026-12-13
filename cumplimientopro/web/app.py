@@ -11,7 +11,7 @@ from functools import wraps
 from datetime import datetime, timedelta, timezone
 
 from flask import (Flask, session, redirect, url_for, request,
-                   jsonify, render_template, make_response)
+                   jsonify, render_template, make_response, send_file, abort)
 from markupsafe import Markup
 
 import database as db
@@ -724,10 +724,9 @@ def api_upload():
     usuario, empresa = get_current_user()
     emp_id = empresa["id"]
 
-    # Cada subida puede gastar una llamada al LLM: solo mientras se llena la postulación
-    post = db.get_postulacion(emp_id)
-    if not (_es_superadmin(usuario) or (post and post["estado"] == "borrador")):
-        return jsonify({"error": "Tu postulación ya fue enviada: no se pueden subir más documentos."}), 403
+    # Los proveedores suben sus documentos por /api/postulacion/documento
+    if not _es_superadmin(usuario):
+        return jsonify({"error": "Sube los documentos desde tu postulación."}), 403
 
     if "file" not in request.files:
         return jsonify({"error": "No se envió ningún archivo"}), 400
@@ -1196,6 +1195,29 @@ def _limpiar_postulacion(data):
     return datos, reps, errores
 
 
+DOCUMENTOS_POSTULACION = {"rut": "RUT", "camara_comercio": "Certificado de Cámara de Comercio"}
+
+
+def _info_documentos(empresa_id, documentos):
+    """Lo que se muestra de cada documento (sin rutas del servidor)."""
+    return {t: {"archivo": d.get("archivo"), "subido": d.get("subido"), "reconocido": d.get("reconocido"),
+                "nit": d.get("nit"),
+                "url": url_for("descargar_documento", empresa_id=empresa_id, tipo=t)}
+            for t, d in (documentos or {}).items() if t in DOCUMENTOS_POSTULACION}
+
+
+def _errores_documentos(documentos, nit_cuenta):
+    errores = {}
+    for t, nombre in DOCUMENTOS_POSTULACION.items():
+        d = (documentos or {}).get(t)
+        if not d:
+            errores[f"documentos.{t}"] = f"Sube el PDF del {nombre}."
+        elif d.get("nit") and nit_cuenta and d["nit"] != nit_cuenta:
+            errores[f"documentos.{t}"] = (f"El NIT del {nombre} ({d['nit']}) no coincide con el de la cuenta "
+                                          f"({nit_cuenta}). Sube el documento de tu empresa.")
+    return errores
+
+
 def _faltantes_para_enviar(datos, reps):
     errores = {}
     if not datos.get("razon_social"):
@@ -1308,6 +1330,7 @@ def api_postulacion():
         "nit": empresa.get("nit"),
         "datos": post["datos"],
         "representantes": post["representantes"],
+        "documentos": _info_documentos(empresa["id"], post.get("documentos")),
         "enviada_at": post.get("enviada_at"),
         "contacto": {"nombre": usuario.get("nombre"), "email": usuario.get("email")},
         "consulta": _estado_consulta(post.get("job_id")),
@@ -1326,6 +1349,7 @@ def api_postulacion_enviar():
         return jsonify({"error": "Esta cuenta no tiene una postulación."}), 404
     datos, reps, errores = _limpiar_postulacion(request.get_json(silent=True) or {})
     errores.update(_faltantes_para_enviar(datos, reps))
+    errores.update(_errores_documentos(post.get("documentos"), empresa.get("nit")))
     if errores:
         return jsonify({"error": "Faltan datos o hay campos con errores.", "campos": errores}), 400
     if not db.guardar_postulacion(empresa["id"], datos, reps) or not db.reservar_envio_postulacion(empresa["id"]):
@@ -1346,6 +1370,79 @@ def api_postulacion_enviar():
         raise
     db.completar_envio_postulacion(empresa["id"], job_id)
     return jsonify({"ok": True, "consulta": _estado_consulta(job_id)})
+
+
+@app.route("/api/postulacion/documento", methods=["POST"])
+@rate_limit("30 per hour")
+@login_required
+def api_postulacion_documento():
+    """Sube el PDF del RUT o de la Cámara de Comercio, lo guarda con la postulación y
+    devuelve los datos extraídos (texto del PDF o, si es escaneado, la IA)."""
+    usuario, empresa = get_current_user()
+    post = db.get_postulacion(empresa["id"])
+    if not post:
+        return jsonify({"error": "Esta cuenta no tiene una postulación."}), 404
+    if post["estado"] != "borrador":
+        return jsonify({"error": "La postulación ya fue enviada: los documentos ya no se cambian."}), 409
+    tipo = request.form.get("tipo", "")
+    if tipo not in DOCUMENTOS_POSTULACION:
+        return jsonify({"error": "Tipo de documento inválido."}), 400
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "No se envió ningún archivo."}), 400
+    contenido = f.read()
+    if not contenido.startswith(b"%PDF-") or not f.filename.lower().endswith(".pdf"):
+        return jsonify({"error": "El documento debe ser un PDF."}), 400
+    if len(contenido) > 20 * 1024 * 1024:
+        return jsonify({"error": "El archivo supera 20 MB."}), 413
+
+    datos = ext.extraer_camara_comercio(contenido)
+    es_rut = datos.get("tipo_documento_fuente") == "RUT"
+    if tipo == "camara_comercio" and es_rut:
+        return jsonify({"error": "Este documento es un RUT. Súbelo en la casilla del RUT y aquí el certificado "
+                                 "de Cámara de Comercio."}), 400
+    if tipo == "rut" and not es_rut and not datos.get("error") and (datos.get("representantes_legales")
+                                                                  or datos.get("objeto_social")):
+        return jsonify({"error": "Este documento parece un certificado de Cámara de Comercio. Súbelo en su "
+                                 "casilla y aquí el RUT de la DIAN."}), 400
+
+    from werkzeug.utils import secure_filename
+    nombre = (secure_filename(f.filename) or "documento.pdf")[-120:]
+    ruta = UPLOAD_DIR / f"{uuid.uuid4()}.pdf"
+    ruta.write_bytes(contenido)
+    doc_id = db.guardar_documento(empresa_id=empresa["id"], nombre_archivo=nombre, tipo=tipo,
+                                  ruta=str(ruta), datos_extraidos=datos)
+    try:
+        nit_doc = _normalizar_documento(datos.get("nit"), "NIT") if datos.get("nit") else ""
+    except ValueError:
+        nit_doc = ""
+    info = {"documento_id": doc_id, "archivo": nombre,
+            "subido": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "reconocido": es_rut if tipo == "rut" else bool(datos.get("razon_social") and not datos.get("error")),
+            "nit": nit_doc}
+    if not db.guardar_documento_postulacion(empresa["id"], tipo, info):
+        return jsonify({"error": "La postulación ya fue enviada: los documentos ya no se cambian."}), 409
+    return jsonify({"ok": True, "tipo": tipo, "datos": datos,
+                    "documento": _info_documentos(empresa["id"], {tipo: info})[tipo]})
+
+
+@app.route("/documentos/<int:empresa_id>/<tipo>")
+@login_required
+def descargar_documento(empresa_id, tipo):
+    """PDF de la postulación: solo para la empresa dueña o un superadministrador."""
+    usuario, empresa = get_current_user()
+    if not (_es_superadmin(usuario) or empresa["id"] == empresa_id) or tipo not in DOCUMENTOS_POSTULACION:
+        abort(404)
+    post = db.get_postulacion(empresa_id)
+    info = (post or {}).get("documentos", {}).get(tipo)
+    doc = db.get_documento(info["documento_id"], empresa_id) if info else None
+    if not doc or not Path(doc["ruta"]).is_file():
+        abort(404)
+    emp = db.get_empresa(empresa_id) or {}
+    nombre = f"{'RUT' if tipo == 'rut' else 'Camara-de-Comercio'}-{emp.get('nit') or empresa_id}.pdf"
+    resp = send_file(doc["ruta"], mimetype="application/pdf", download_name=nombre)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # ── Administración: postulaciones recibidas ──────────────────────
@@ -1369,6 +1466,7 @@ def api_admin_postulaciones():
             "estado": p["estado"], "representantes": len(p["representantes"]),
             "creada": p["created_at"], "enviada": p.get("enviada_at"),
             "consulta": _estado_consulta(p.get("job_id")),
+            "documentos": _info_documentos(p["empresa_id"], p.get("documentos")),
         })
     return jsonify(out)
 
