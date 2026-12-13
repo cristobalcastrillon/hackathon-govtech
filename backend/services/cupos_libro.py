@@ -165,6 +165,7 @@ CAMPOS_EVALUACION = (
     "capacidad",
     "evidence_hash",
     "version_reglas",
+    "financiero",  # capacidad financiera (RUES); las evaluaciones anteriores no lo traen
 )
 SEMAFOROS_PROVEEDOR = ("PASS", "SOFT_ALERT_AUDIT", "HARD_BLOCK", "PENDIENTE")
 RIESGOS_PROVEEDOR = ("BAJO", "MEDIO", "ALTO")
@@ -561,7 +562,7 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
     elif tipo == "PROVEEDOR_EVALUADO":
         anterior = estado["proveedores"].get(p["nit"], {})
         estado["proveedores"][p["nit"]] = {
-            **{k: p[k] for k in CAMPOS_EVALUACION},
+            **{k: p.get(k) for k in CAMPOS_EVALUACION},
             "evaluado": {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]},
             "evaluaciones": anterior.get("evaluaciones", 0) + 1,
             "postulaciones": anterior.get("postulaciones", []),
@@ -1540,7 +1541,9 @@ class Libro:
                 raise ErrorCupo("NOT_FOUND", f"Actor desconocido: {actor_id}")
         else:
             actor_id = None
-        nit_raw = datos.get("proveedor_nit") if datos.get("proveedor_nit") not in (None, "") else datos.get("nit_proveedor")
+        nit_raw = (
+            datos.get("proveedor_nit") if datos.get("proveedor_nit") not in (None, "") else datos.get("nit_proveedor")
+        )
         proveedor_nit = _nit(nit_raw)
         if proveedor_nit:
             prov = estado["proveedores"].get(proveedor_nit)
@@ -1776,9 +1779,7 @@ class Libro:
             "semaforo": semaforo,
             "riesgo": riesgo,
             "habilitado": semaforo in ("PASS", "SOFT_ALERT_AUDIT"),
-            "hallazgos": [
-                {"codigo": str(h["codigo"])[:40], "nivel": str(h["nivel"])[:20]} for h in hallazgos_raw
-            ],
+            "hallazgos": [{"codigo": str(h["codigo"])[:40], "nivel": str(h["nivel"])[:20]} for h in hallazgos_raw],
             "ciiu": [str(c)[:4] for c in ciiu_raw][:4],
             "inscrito_proponente": bool(datos.get("inscrito_proponente")),
             "contratos_secop": contratos_secop,
@@ -1788,10 +1789,49 @@ class Libro:
         }
         if payload["evidence_hash"] is not None and not re.fullmatch(r"[0-9a-f]{64}", str(payload["evidence_hash"])):
             raise ErrorCupo("VALIDATION", "evidence_hash debe ser SHA-256 en hex minúscula")
+        payload["financiero"] = self._financiero(datos.get("financiero"))
         anterior = estado["proveedores"].get(nit)
         if anterior and all(anterior[k] == payload[k] for k in CAMPOS_EVALUACION if k != "razon_social"):
             return []
         return [("PROVEEDOR_EVALUADO", payload)]
+
+    @staticmethod
+    def _financiero(fin) -> dict | None:
+        """Capacidad financiera de la evaluación: indicadores y tope, sin las cifras (quedan en su hash)."""
+        if fin is None:
+            return None
+        if not isinstance(fin, dict):
+            raise ErrorCupo("VALIDATION", "financiero debe ser un objeto JSON")
+        hash_ = fin.get("hash")
+        if hash_ is not None and not re.fullmatch(r"[0-9a-f]{64}", str(hash_)):
+            raise ErrorCupo("VALIDATION", "financiero.hash debe ser SHA-256 en hex minúscula")
+
+        def razon(clave):
+            v = fin.get(clave)
+            if v is None:
+                return None
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise ErrorCupo("VALIDATION", f"financiero.{clave} debe ser numérico")
+            return round(float(v), 4)
+
+        ano = fin.get("ano")
+        if ano is not None and (isinstance(ano, bool) or not isinstance(ano, int) or not 1900 <= ano <= 2100):
+            raise ErrorCupo("VALIDATION", "financiero.ano debe ser un año")
+        segmento = fin.get("segmento")
+        if segmento is not None and (not isinstance(segmento, str) or not re.fullmatch(r"S\d", segmento)):
+            raise ErrorCupo("VALIDATION", "financiero.segmento debe ser S1 a S9")
+        verificado = fin.get("verificado") is True
+        apto = verificado and fin.get("apto") is True
+        return {
+            "verificado": verificado,
+            "apto": apto,
+            "ano": ano,
+            "endeudamiento": razon("endeudamiento"),
+            "rentabilidad_patrimonio": razon("rentabilidad_patrimonio"),
+            "capacidad": _entero(fin.get("capacidad") or 0, "financiero.capacidad", permitir_cero=True) if apto else 0,
+            "segmento": segmento if apto else None,
+            "hash": hash_,
+        }
 
     def _op_postular(self, estado, datos, usuario):
         nit = str(datos.get("nit") or "") if not isinstance(datos.get("nit"), (bool, list, dict)) else ""
@@ -1809,6 +1849,22 @@ class Libro:
             raise ErrorCupo("VALIDATION", "El proceso ya no recibe ofertas")
         if proyecto["proyecto_id"] in prov["postulaciones"]:
             raise ErrorCupo("CONFLICT", "Ya está postulado a este proyecto")
+        # La capacidad financiera la vuelve a revisar el libro: nadie se postula por encima de ella.
+        fin = prov.get("financiero")
+        if fin is not None:
+            precio = int(proyecto.get("precio_base") or 0)
+            if not fin["apto"]:
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    "El proveedor no tiene capacidad financiera verificada para postularse",
+                    {"financiero": fin},
+                )
+            if precio and precio > fin["capacidad"]:
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    "El precio base del proceso supera la capacidad financiera del proveedor",
+                    {"precio_base": precio, "capacidad_financiera": fin["capacidad"]},
+                )
         puntaje_raw = datos.get("puntaje")
         puntaje = _entero(0 if puntaje_raw is None else puntaje_raw, "puntaje", permitir_cero=True)
         if not 0 <= puntaje <= 100:

@@ -9,8 +9,8 @@
 | Dueño | daniel |
 | Rama(s) | `daniel/motor-cupos` (sale de `proveedores`) |
 | Bloque (AGENTS.md §2) | B2 |
-| Estado | 🟡 en progreso: motor, libro mayor (cupos + proyectos de SECOP II), API y pantallas `/cupos` y `/libro` listos dentro de la app de proveedores; macheo proveedor → proyecto (`/macheo`) con debida diligencia en el libro (`VENDOR_VET`); entrada (`/`) para elegir el módulo y un módulo por grupo (`/proveedores`, `/gobierno`, `/nacion`) con el diseño de la postulación; en la postulación, al terminar la verificación, la empresa ve su validación y todos los procesos abiertos en lista; faltan el router FastAPI, el paso a Postgres y usar el adaptador de B3 cuando llegue a `main` |
-| Última actualización | 2026-12-13 · `feat: lista de todos los procesos en la postulación cuando la empresa queda validada` |
+| Estado | 🟡 en progreso: motor, libro mayor (cupos + proyectos de SECOP II), API y pantallas `/cupos` y `/libro` listos dentro de la app de proveedores; macheo proveedor → proyecto (`/macheo`) con debida diligencia en el libro (`VENDOR_VET`); entrada (`/`) para elegir el módulo y un módulo por grupo (`/proveedores`, `/gobierno`, `/nacion`) con el diseño de la postulación; en la postulación, al terminar la verificación, la empresa ve su validación, su capacidad financiera (RUES) y todos los procesos abiertos en lista, segmentados por tamaño; solo puede postularse a lo que su capacidad financiera cubre; faltan el router FastAPI, el paso a Postgres y usar el adaptador de B3 cuando llegue a `main` |
+| Última actualización | 2026-12-13 · `feat: capacidad financiera (RUES) y segmentos para postularse a procesos` |
 
 ## Qué hace
 Reparte el presupuesto de la emergencia entre rubros y controla que ninguna compra pase el cupo de su rubro.
@@ -79,7 +79,7 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 | clase | `backend.services.cupos_libro.Libro(ruta_db, ruta_base, ruta_demo=None, exigir_doble_validacion=False, ruta_proyectos=None)` | métodos abajo; errores `ErrorCupo` | no (falta esquema) |
 | método | `Libro.reservar({rubro_id \| proyecto_id, monto, descripcion, proveedor_nit?, municipio_divipola?}, usuario)` | **compuerta de cupo para B4**. Si no cabe: `HARD_BLOCK` (409) con `details.disponible/pedido/faltante`; con proyecto, también `details.precio_base/ya_reservado/exceso` | no |
 | constantes y métodos | `cupos_libro.GRUPOS`, `PERMISOS` (operación → grupos), `permisos_de(grupo, admin)`, `grupo_de_orden(orden)`; `Libro.grupo_de(email)`, `Libro.miembros()`, `Libro.asignar_grupo(email, grupo \| None, asignado_por)` | grupos `GOBIERNO`, `NACION`, `PROVEEDOR` | no |
-| funciones puras | `backend.services.macheo.debida_diligencia(consulta)`, `compuertas(diligencia, abiertos)`, `perfil(postulacion, abiertos, diligencia)`, `Modelo(proyectos, Afinidad)`, `puntuar`, `reglas_proyecto`, `recomendar`, `listado` (todos los abiertos, sin umbral), `candidatos` | puntaje 0–100 con `componentes{actividad, experiencia, texto, cercania: {s, peso, detalle}}`; `VERSION_REGLAS = macheo-2026-12-13.1` | no |
+| funciones puras | `backend.services.macheo.debida_diligencia(consulta)`, `compuertas(diligencia, abiertos)`, `perfil(postulacion, abiertos, diligencia)`, `Modelo(proyectos, Afinidad)`, `puntuar`, `reglas_proyecto`, `recomendar`, `listado` (todos los abiertos, sin umbral, con `segmentos`), `candidatos`, `financiero(rues, diligencia)`, `segmento(valor)`, `financieros_consulta(consulta)` | puntaje 0–100 con `componentes{actividad, experiencia, texto, cercania: {s, peso, detalle}}`; financiero `{verificado, apto, ano, activos, pasivos, patrimonio, utilidad, endeudamiento, rentabilidad_patrimonio, indicadores[{clave, valor, regla, cumple, detalle}], capacidad, segmento{id, nombre}, fuente, hash, motivo?}`; segmentos `S1`–`S5`; motivos nuevos `SIN_FINANCIEROS`, `FINANCIERO`, `PATRIMONIO`; `VERSION_REGLAS = macheo-2026-12-13.2` | no |
 | funciones | `backend.services.proveedores_secop.datos_proveedor(nit)` | `{rues, contratos[], registro_secop, sanciones[], errores}` sin datos personales | no |
 | métodos | `Libro.evaluar_proveedor(evaluacion, usuario)` (no escribe si nada cambió), `Libro.postular({nit, proyecto_id, puntaje, componentes, version_reglas}, usuario)`, `Libro.proveedor(nit)` | `HARD_BLOCK` si el proveedor no está habilitado; `CONFLICT` si ya se postuló | no |
 | tabla | `cupos_grupos` (SQLite, misma base) | `email, grupo, asignado_por, creado`; la vigente es la última fila por correo | no |
@@ -99,6 +99,7 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 | datos.gov.co | SECOP II Procesos `p6dx-8zbt` y DIVIPOLA `pqwj-3fi4`, solo al correr el script (la app trabaja sin internet sobre el archivo) | descarga 2026-12-12 |
 | datos.gov.co (macheo) | RUES `c82u-588k`, SECOP II Contratos `jbjy-vk9h`, Proveedores `qmzu-gj57` y Multas `it5q-hg94`, en vivo por NIT. Si una fuente falla, el macheo lo anota y sigue | consultas del 2026-12-13 |
 | App de postulación (`proveedores`) | `db.get_postulacion`, `db.listar_postulaciones` (NIT, razón social, objeto social, ciudad, estado, `job_id`) y `bus.get_job(job_id)` (`status`, `resultados[]` con `lista_id`, `estado`, `es_empresa`); `app.py` los pasa al blueprint | `origin/proveedores` `fb07c90` |
+| Croma (RUES, Cámara de Comercio) | `financieros{ano, activos, pasivos, patrimonio, ingresos, utilidad}` de la empresa, por `proveedores_secop.rues_por_nit` (fuente `croma_rues`) o por la consulta `rues_croma` de la verificación. Sin Croma (sin `CROMA_API_KEY`), RUES de datos.gov.co no trae cifras y ninguna empresa queda apta para postularse | `croma_client.normalizar_rues_empresa` del 2026-12-13 |
 | Adaptador de listas (B3, juan) | Criterio de vinculantes (ONU, SIRI, CONTRALORIA) de `restrictive_lists.py`; aún no está en `main`, así que `macheo` repite ese criterio sobre la consulta de la app | `origin/feat/vendors` `70aa371` |
 | App web CumplimientoPRO (`proveedores`) | `login_required`, `get_current_user()` (devuelve `(usuario: dict, empresa)`), `_es_superadmin(usuario)` con `CUMPI_SUPERADMINS` (administradores de los grupos y de los libros), verificación de origen en `/api/*` | `origin/proveedores` `fb07c90` |
 
@@ -121,13 +122,21 @@ El motor de cupos solo usa la librería estándar. El macheo usa `numpy` (ya est
 
 ## Cómo probarlo
 ```bash
-~/.venvs/cumpli/bin/python -m pytest backend/tests -q   # 96 pruebas: motor, libro, proyectos, grupos, macheo, módulos, concurrencia y API
+~/.venvs/cumpli/bin/python -m pytest backend/tests -q   # 99 pruebas: motor, libro, proyectos, grupos, macheo, capacidad financiera, módulos, concurrencia y API
 ~/.venvs/cumpli/bin/python scripts/aprender_afinidad_ciiu_unspsc.py   # (con internet, ~2 min) vuelve a aprender CIIU→UNSPSC
 ~/.venvs/cumpli/bin/python scripts/descargar_procesos_secop.py   # (con internet) vuelve a bajar los procesos de SECOP II
 ```
 En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupos** de la barra inferior del menú lateral. El libro mayor está en `/libro`, con enlace desde `/cupos`. En cada rubro de `/cupos`, el enlace «N procesos SECOP II» abre el libro filtrado por ese rubro. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — **Capacidad financiera y segmentos: nadie se postula por encima de lo que puede** (pedido de Daniel: «segmentación en base financiera, real y transparente, y que no aplique si no es apto»).
+  - Las cifras son las que la empresa reporta a la Cámara de Comercio (RUES por Croma): activos, pasivos, patrimonio y utilidad. Se calculan los indicadores del RUP que esas cifras permiten (Decreto 1082 de 2015): patrimonio mayor que $0, endeudamiento (pasivo / activo) de 70 % o menos y rentabilidad del patrimonio sin pérdidas. Liquidez y cobertura de intereses no se pueden calcular: RUES no separa lo corriente ni los gastos de intereses.
+  - Si cumple, puede tomar procesos de hasta 2 veces su patrimonio (el patrimonio debe ser al menos el 50 % del precio base). Sin cifras, o con cifras de antes de 2024, no puede postularse a nada, y se le dice por qué.
+  - Segmentos por precio base: S1 hasta $50 millones, S2 hasta $200 millones, S3 hasta $1.000 millones, S4 hasta $5.000 millones y S5 más. En la postulación son filtros que dicen cuántos procesos hay y cuántos están a su alcance; «Solo los que puedo tomar» viene marcado.
+  - Transparente: la empresa ve sus cifras, cada indicador con su valor, su regla y si cumple, su tope y el SHA-256 de las cifras usadas. Cada proceso fuera de su alcance dice el motivo con números.
+  - El libro mayor lo vuelve a revisar: `PROVEEDOR_EVALUADO` guarda `financiero` (indicadores, tope, segmento y hash, sin las cifras) y `postular` da `HARD_BLOCK` si la empresa no es apta o si el precio base pasa su tope, aunque se llame directo a la API. Las evaluaciones anteriores (sin `financiero`) se siguen leyendo igual.
+  - `/api/macheo/yo` ya no devuelve los representantes legales que trae RUES por Croma: solo matrícula, renovación, RUP, CIIU, cámara y fuente.
+  - En `/macheo` (Nación), el perfil de cada empresa muestra su capacidad financiera. 99 pruebas.
 - 2026-12-13 — **Todos los procesos en la postulación, cuando la empresa queda validada** (pedido de Daniel).
   - Al terminar la verificación, debajo del estado, la empresa ve su validación: Cámara de Comercio (RUES: matrícula, renovación, RUP, CIIU), SECOP II (contratos y capacidad probada) y listas con su evento en el libro mayor.
   - Después vienen los grupos de proyectos (clustering) como filtros y la lista de **todos** los procesos abiertos (860 de 897), del que más le encaja al que menos. Tiene buscador, «solo los que puedo tomar», 40 por página, el porqué al tocar uno y el botón «Postularme». Si queda bloqueada o pendiente, dice por qué y no muestra la lista.
@@ -177,6 +186,7 @@ En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupo
 - 2026-12-12 — Primera versión: motor difuso (R1–R9) con reparto con techo, pisos, fase y reserva; libro de eventos con hashes encadenados y concurrencia segura; escenario demo simulado; API y pantalla `/cupos` en la app de proveedores; 36 pruebas.
 
 ## Coordinación pendiente
+- **Capacidad financiera:** los umbrales (50 % del precio base, endeudamiento 70 %, sin pérdidas, cifras de los dos últimos años) son de esta plataforma, iguales para todo el sismo, y están en `macheo.PARAMETROS["financiero"]`. Cada entidad fija los suyos en su pliego: validarlos con la Nación. Si llega el certificado RUP (activo y pasivo corriente, gastos de intereses), sumar liquidez y cobertura de intereses.
 - ⚠️ **Croma es un tercero:** con `CROMA_API_KEY` puesta, nombres y números de documento salen hacia `api.croma.run`. Revisar con el equipo si cumple la Ley 1581 (AGENTS.md §6) antes de usarlo en la demo.
 - **Fraude + IA (B4):**
   - `POST /api/allocations` debe llamar a `Libro.reservar` antes de sus demás controles: el `HARD_BLOCK` de cupo va primero.
@@ -208,6 +218,6 @@ En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupo
 - [x] Proveedores en el libro (`VENDOR_VET`), elegibilidad proveedor → proyecto y grupos de proyectos (macheo).
 - [ ] Aval del auditor para las postulaciones `SOFT_ALERT_AUDIT` (hoy quedan marcadas `requiere_aval`, sin flujo de aprobación).
 - [ ] Validar los pesos del puntaje con casos reales y con la Nación; hoy son una propuesta (40/25/20/15, umbral 50).
-- [ ] Capital/patrimonio (no está en datos abiertos) para la regla de capacidad en obras grandes.
+- [x] Capital/patrimonio para la capacidad: sale de RUES por Croma (no está en datos abiertos).
 - [ ] Afinar las reglas de rubro: 345 procesos quedan sin rubro, sobre todo apoyo logístico, estudios de vulnerabilidad, catastro y equipos de cómputo.
 - [ ] Descarga programada de SECOP II (hoy es con el botón de `/libro` o con el script).

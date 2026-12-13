@@ -35,6 +35,36 @@ from backend.services import proveedores_secop as ps
 from backend.services.cupos_libro import GOBIERNO, NACION, PROVEEDOR, ErrorCupo
 
 RAIZ_REPO = Path(__file__).resolve().parents[2]
+# Lo único de RUES que sale por la API: con Croma, RUES también trae representantes legales
+# (nombres y documentos), que no se muestran ni se guardan aquí.
+CAMPOS_RUES_PUBLICOS = (
+    "estado_matricula",
+    "ultimo_ano_renovado",
+    "fecha_matricula",
+    "inscrito_proponente",
+    "ciiu",
+    "camara_comercio",
+    "organizacion_juridica",
+    "fuente",
+)
+
+
+def rues_publico(rues: dict | None) -> dict | None:
+    return {k: rues.get(k) for k in CAMPOS_RUES_PUBLICOS if k in rues} if isinstance(rues, dict) else None
+
+
+def financiero_libro(fin: dict) -> dict:
+    """Lo que queda en el libro de la capacidad financiera: indicadores, tope y el hash de las cifras."""
+    return {
+        "verificado": fin["verificado"],
+        "apto": fin["apto"],
+        "ano": fin.get("ano"),
+        "endeudamiento": fin.get("endeudamiento"),
+        "rentabilidad_patrimonio": fin.get("rentabilidad_patrimonio"),
+        "capacidad": fin["capacidad"],
+        "segmento": (fin.get("segmento") or {}).get("id"),
+        "hash": fin.get("hash"),
+    }
 
 
 class Servicio:
@@ -131,6 +161,7 @@ class Servicio:
                     "capacidad": perfil["capacidad"],
                     "evidence_hash": dd.get("evidence_hash"),
                     "version_reglas": mc.VERSION_REGLAS,
+                    "financiero": financiero_libro(perfil["financiero"]),
                 },
                 usuario,
             )
@@ -167,7 +198,7 @@ class Servicio:
             "datos_abiertos": {
                 "consultado": abiertos.get("consultado"),
                 "errores": abiertos.get("errores"),
-                "rues": abiertos.get("rues"),
+                "rues": rues_publico(abiertos.get("rues")),
                 "registro_secop": abiertos.get("registro_secop"),
                 "sanciones": abiertos.get("sanciones") or [],
             },
@@ -208,6 +239,7 @@ class Servicio:
                 if rues
                 else None,
                 "camara_error": "rues" in (ev["abiertos"].get("errores") or {}),
+                "financiero": perfil["financiero"],
                 "secop": {
                     "contratos": exp["contratos"],
                     "mayor_contrato": exp["mayor_contrato"],
@@ -221,6 +253,7 @@ class Servicio:
             **datos,
             "umbral": mc.PARAMETROS["umbral_recomendacion"],
             "pesos": mc.PARAMETROS["pesos"],
+            "reglas_financieras": mc.PARAMETROS["financiero"],
             "version_reglas": mc.VERSION_REGLAS,
         }
 

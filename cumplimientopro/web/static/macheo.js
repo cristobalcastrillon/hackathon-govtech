@@ -39,6 +39,16 @@ function pintarDiligencia(d) {
     <p class="muted" style="margin-top:6px;font-size:12px">${libro}</p>`;
 }
 
+function textoFinanciero(f) {
+  if (!f) return '<span class="muted">sin evaluar</span>';
+  if (!f.verificado) return `<span class="baja">sin estados financieros verificables</span> <span class="muted">· ${esc(f.motivo || "")}</span>`;
+  const ind = f.indicadores.map((i) => `${i.cumple === true ? "✓" : i.cumple === false ? "✗" : "–"} ${esc(i.nombre.toLowerCase())}`).join(" · ");
+  const cifras = `patrimonio ${plata(f.patrimonio)} · endeudamiento ${f.endeudamiento === null ? "—" : Math.round(f.endeudamiento * 100) + " %"}${f.ano ? ` · año ${esc(f.ano)}` : ""}`;
+  return f.apto
+    ? `procesos de hasta <b>${plata(f.capacidad)}</b> <span class="muted">· ${cifras} · ${ind} · ${esc(f.fuente || "")}</span>`
+    : `<span class="baja">no apta: ${esc(f.motivo || "")}</span> <span class="muted">· ${cifras}</span>`;
+}
+
 function pintarPerfil(d) {
   const pf = d.perfil;
   const rues = d.datos_abiertos.rues;
@@ -60,6 +70,7 @@ function pintarPerfil(d) {
     <p><b>CIIU</b> ${pf.ciiu.length ? pf.ciiu.map((c) => `<span class="chip b-azul">${esc(c)}</span>`).join(" ") : '<span class="muted">no encontrado en RUES</span>'}
       ${pf.ciiu_secciones.length ? `<span class="muted"> · ${esc(pf.ciiu_secciones.join(", "))}</span>` : ""}</p>
     <p style="margin-top:6px"><b>RUES</b> ${ruesTexto}</p>
+    <p style="margin-top:6px"><b>Capacidad financiera</b> ${textoFinanciero(pf.financiero)}</p>
     <p style="margin-top:6px"><b>SECOP II</b> ${NUM(0).format(exp.contratos)} contratos · el mayor ${plata(exp.mayor_contrato)} · capacidad probada ${plata(pf.capacidad)}${pf.empresa_nueva ? ' <span class="baja">(empresa nueva: tope reducido)</span>' : ""}</p>
     <ul class="porque" style="margin-top:6px">${familias}</ul>
     <p class="muted" style="margin-top:6px;font-size:12px">Datos abiertos consultados ${esc(fecha(d.datos_abiertos.consultado))}${errores.length ? ` · <span class="baja">no respondió: ${esc(errores.join(", "))}</span>` : ""}</p>`;

@@ -22,10 +22,11 @@
   let datos = null;
   let pedido = 0;
   let mostrados = POR_PAGINA;
-  const filtro = { texto: '', grupo: '', solo: false };
+  // Por defecto solo lo que puede tomar: lo demás se ve desmarcando, cada uno con su motivo.
+  const filtro = { texto: '', grupo: '', segmento: '', solo: true };
 
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const plata = (n) => (n ? '$ ' + Math.round(Number(n)).toLocaleString('es-CO') : '—');
+  const plata = (n) => (n === null || n === undefined || n === '' ? '—' : '$ ' + Math.round(Number(n)).toLocaleString('es-CO'));
   const entero = (n) => Number(n || 0).toLocaleString('es-CO');
   const plural = (n, palabra) => `${entero(n)} ${palabra}${Number(n) === 1 ? '' : 's'}`;
   const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -113,10 +114,31 @@
       : '';
     return `<div class="pp-validacion">
         <div><h3>Cámara de Comercio (RUES)</h3>${camara}</div>
-        <div><h3>SECOP II</h3><p>${entero(s.contratos)} contrato(s) · el mayor ${plata(s.mayor_contrato)}</p>
+        ${bloqueFinanciero(v.financiero)}
+        <div><h3>SECOP II</h3><p>${s.contratos ? `${entero(s.contratos)} contrato(s) · el mayor ${plata(s.mayor_contrato)}` : 'Sin contratos en SECOP II'}</p>
           <p>Capacidad probada <b>${plata(s.capacidad)}</b>${s.empresa_nueva ? ' <span class="pp-tenue">(empresa nueva: tope reducido)</span>' : ''}</p></div>
         <div><h3>Listas y libro mayor</h3><p>${chipSemaforo(v.semaforo)}</p>${libro}</div>
       </div>${hallazgos}`;
+  }
+
+  const pct = (x, dec = 0) => (x === null || x === undefined ? '—' : `${(x * 100).toFixed(dec).replace('.', ',')} %`);
+
+  function bloqueFinanciero(f) {
+    if (!f) return '';
+    const cifras = f.verificado || f.patrimonio !== null
+      ? `<p class="pp-tenue">Estados financieros ${f.ano ? `de ${esc(f.ano)}` : '(año no informado)'}</p>
+         <p>Activos ${plata(f.activos)} · Pasivos ${plata(f.pasivos)}</p>
+         <p>Patrimonio <b>${plata(f.patrimonio)}</b>${f.utilidad !== null && f.utilidad !== undefined ? ` · Utilidad ${plata(f.utilidad)}` : ''}</p>`
+      : '';
+    const indicadores = (f.indicadores || [])
+      .map((i) => `<li class="${i.cumple === false ? 'pp-mal' : i.cumple === null ? 'pp-tenue' : ''}">${i.cumple === true ? '✓' : i.cumple === false ? '✗' : '–'} ${esc(i.nombre)}: ${esc(i.clave === 'patrimonio' ? plata(i.valor) : pct(i.valor, i.clave === 'endeudamiento' ? 0 : 1))} <span class="pp-tenue">(regla: ${esc(i.regla)})</span></li>`)
+      .join('');
+    const resultado = f.apto
+      ? `<p class="pp-cap">Puede tomar procesos de hasta <b>${plata(f.capacidad)}</b>${f.segmento ? ` · segmento ${esc(f.segmento.nombre.toLowerCase())}` : ''}</p>`
+      : `<p class="pp-mal"><b>No puede postularse:</b> ${esc(f.motivo || 'no cumple los indicadores financieros.')}</p>`;
+    return `<div class="pp-fin"><h3>Capacidad financiera</h3>${cifras}
+        ${indicadores ? `<ul class="pp-indicadores">${indicadores}</ul>` : ''}${resultado}
+        <p class="pp-tenue pp-hash">${f.fuente ? `Fuente: ${esc(f.fuente)}` : 'Sin fuente'}${f.hash ? ` · cifras sha256 ${esc(f.hash.slice(0, 16))}…` : ''}</p></div>`;
   }
 
   function pintar() {
@@ -135,7 +157,11 @@
       <h1>Proyectos del sismo para su empresa</h1>
       <p class="sub">Su empresa pasó la validación. Estos son <b>todos los procesos abiertos</b> del sismo en el libro mayor (${entero(total)}${d.cerrados ? `; otros ${entero(d.cerrados)} ya cerraron` : ''}), ordenados por qué tan bien le encajan. Toque un proceso para ver por qué y postularse.</p>
       ${v.requiere_aval ? '<div class="pp-aviso">Su validación tiene alertas: puede postularse, pero cada postulación necesita el aval de un auditor.</div>' : ''}
+      ${v.financiero && !v.financiero.apto ? `<div class="pp-aviso pp-mal">Con los datos financieros de la Cámara de Comercio no puede postularse a ningún proceso por ahora. ${esc(v.financiero.motivo || '')} Cuando renueve la matrícula con sus estados financieros al día, vuelva a enviar la postulación.</div>` : ''}
       ${bloqueValidacion(v)}
+      <h2>Segmento financiero <span class="pp-tenue">· tamaño del proceso por su precio base</span></h2>
+      <p class="pp-ayuda">Su capacidad financiera decide hasta qué tamaño puede postularse: el patrimonio debe ser al menos el ${Math.round(d.reglas_financieras.patrimonio_min_fraccion * 100)} % del precio base. Toque un segmento para ver solo esos.</p>
+      <div class="pp-segmentos" role="group" aria-label="Filtrar por segmento financiero"></div>
       <h2>Grupos de proyectos <span class="pp-tenue">· clustering por tema</span></h2>
       <p class="pp-ayuda">Los procesos se agrupan por tema (k-means sobre su descripción y su código UNSPSC). La afinidad es el promedio de sus 5 mejores puntajes en el grupo. Toque un grupo para ver solo esos.</p>
       <div class="pp-grupos" role="group" aria-label="Filtrar por grupo"></div>
@@ -146,7 +172,7 @@
       <p class="pp-cuenta" aria-live="polite"></p>
       <ol class="pp-lista"></ol>
       <button type="button" class="btn secundario pp-mas" hidden></button>
-      <p class="pp-pie">Puntaje 0–100 = ${Object.entries(d.pesos).map(([k, w]) => `${esc(NOMBRE[k] || k)} ${Math.round(w * 100)} %`).join(' + ')}. Desde ${d.umbral} se marca como recomendado. Reglas ${esc(d.version_reglas)}.</p>`;
+      <p class="pp-pie">Puntaje 0–100 = ${Object.entries(d.pesos).map(([k, w]) => `${esc(NOMBRE[k] || k)} ${Math.round(w * 100)} %`).join(' + ')}. Desde ${d.umbral} se marca como recomendado. Capacidad financiera con los estados reportados a la Cámara de Comercio (indicadores del RUP): patrimonio positivo, endeudamiento de ${Math.round(d.reglas_financieras.endeudamiento_max * 100)} % o menos, sin pérdidas y patrimonio de al menos el ${Math.round(d.reglas_financieras.patrimonio_min_fraccion * 100)} % del precio base. Reglas ${esc(d.version_reglas)}.</p>`;
     const buscar = sec.querySelector('.pp-buscar');
     buscar.value = filtro.texto;
     buscar.oninput = () => {
@@ -166,8 +192,28 @@
       pintarLista();
     };
     if (filtro.grupo && !d.grupos.some((g) => g.grupo_id === filtro.grupo)) filtro.grupo = '';
+    if (filtro.segmento && !d.segmentos.some((x) => x.id === filtro.segmento)) filtro.segmento = '';
+    pintarSegmentos();
     pintarGrupos();
     pintarLista();
+  }
+
+  function pintarSegmentos() {
+    const caja = sec.querySelector('.pp-segmentos');
+    caja.innerHTML = datos.segmentos
+      .map((x) => `<button type="button" class="pp-segmento${x.alcanza ? ' pp-alcanza' : ''}" data-s="${esc(x.id)}" aria-pressed="${filtro.segmento === x.id}">
+          <span class="pp-g-nombre">${esc(x.nombre)}</span>
+          <span class="pp-g-cifras">${plural(x.abiertos, 'proceso')} · ${x.aptos ? `<b>${entero(x.aptos)}</b> a su alcance` : 'ninguno a su alcance'}</span>
+        </button>`)
+      .join('');
+    caja.querySelectorAll('[data-s]').forEach((b) => {
+      b.onclick = () => {
+        filtro.segmento = filtro.segmento === b.dataset.s ? '' : b.dataset.s;
+        mostrados = POR_PAGINA;
+        pintarSegmentos();
+        pintarLista();
+      };
+    });
   }
 
   function pintarGrupos() {
@@ -192,6 +238,7 @@
     const q = norm(filtro.texto).trim();
     return datos.proyectos.filter((p) =>
       (!filtro.grupo || p.grupo_id === filtro.grupo)
+      && (!filtro.segmento || p.segmento === filtro.segmento)
       && (!filtro.solo || (!p.motivos.length && !p.postulado))
       && (!q || norm([p.referencia, p.entidad, p.descripcion, p.municipio_nombre, p.departamento, p.familia_nombre].join(' ')).includes(q)));
   }
@@ -222,9 +269,11 @@
     const lista = filtrados();
     const vista = lista.slice(0, mostrados);
     const ol = sec.querySelector('.pp-lista');
-    ol.innerHTML = vista.map(fila).join('') || '<li class="pp-vacio">Ningún proceso coincide con el filtro.</li>';
+    ol.innerHTML = vista.map(fila).join('') || `<li class="pp-vacio">${filtro.solo && !datos.proyectos.some((p) => !p.motivos.length && !p.postulado) ? 'Hoy no hay procesos que pueda tomar. Desmarque «Solo los que puedo tomar» para ver todos y el motivo de cada uno.' : 'Ningún proceso coincide con el filtro.'}</li>`;
     const grupo = filtro.grupo ? datos.grupos.find((g) => g.grupo_id === filtro.grupo) : null;
-    sec.querySelector('.pp-cuenta').textContent = `${entero(vista.length)} de ${entero(lista.length)} procesos${grupo ? ` del grupo «${grupo.nombre}»` : ''}${lista.length !== datos.proyectos.length ? ` (hay ${entero(datos.proyectos.length)} en total)` : ''}.`;
+    const seg = filtro.segmento ? datos.segmentos.find((x) => x.id === filtro.segmento) : null;
+    const partes = [grupo ? `del grupo «${grupo.nombre}»` : '', seg ? `del segmento «${seg.nombre.toLowerCase()}»` : '', filtro.solo ? 'que puede tomar' : ''].filter(Boolean);
+    sec.querySelector('.pp-cuenta').textContent = `${entero(vista.length)} de ${entero(lista.length)} procesos${partes.length ? ' ' + partes.join(', ') : ''}${lista.length !== datos.proyectos.length ? ` (hay ${entero(datos.proyectos.length)} en total${filtro.solo ? '; desmarque «Solo los que puedo tomar» para ver todos con su motivo' : ''})` : ''}.`;
     const mas = sec.querySelector('.pp-mas');
     const quedan = lista.length - vista.length;
     mas.hidden = quedan <= 0;
