@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="/static/libro.css?v=20261213a">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 <body class="lb-body">
 {% include "_nav.html" %}
@@ -19,18 +21,18 @@
     <p class="lb-eyebrow">Libro mayor con registro encadenado SHA-256</p>
     <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
     <p class="lb-sub">Cada movimiento de la emergencia, uno tras otro: nada se borra y cada cambio dice quién y cuándo. <span id="cadena"></span></p>
-    <section class="lb-cifras" id="flujo" data-stagger aria-label="Eventos por etapa del flujo · clic para ver sus eventos"></section>
+    <section class="lb-cifras" id="flujo" data-stagger aria-label="Eventos por etapa del flujo · clic para ver sus eventos">{{ esq('tarjetas', 6) }}</section>
   </section>
 
   <section class="lb-bloque" data-reveal="fade-up">
     <div class="lb-bloque-cab"><h2>Los tres grupos</h2><span class="lb-tenue">clic para ver lo de un grupo</span></div>
-    <section class="grupos" id="grupos" data-stagger aria-label="Grupos"></section>
+    <section class="grupos" id="grupos" data-stagger aria-label="Grupos">{{ esq('tarjetas', 3) }}</section>
   </section>
 
   <section class="lb-bloque lb-panel" data-reveal="fade-up" data-spotlight>
     <div class="lb-bloque-cab"><h2>Necesidad de cada rubro frente a los procesos publicados en SECOP II</h2></div>
     <p class="lb-tenue lb-ayuda">La necesidad y el tope vienen del diagnóstico y del motor de cupos; los procesos, de SECOP II. Un rubro con mucha necesidad y pocos procesos publicados está atrasado en contratación. Haga clic en un rubro para ver sus procesos.</p>
-    <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado a procesos</th></tr></thead><tbody id="t-necesidad"></tbody></table></div>
+    <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado a procesos</th></tr></thead><tbody id="t-necesidad">{{ filas(7, 6) }}</tbody></table></div>
     <div class="lb-mas">
       <button type="button" class="btn btn-sec" data-abrir="dlg-proyectos">Todos los procesos de SECOP II</button>
       <button type="button" class="btn btn-sec" data-abrir="dlg-eventos">Cadena de eventos</button>
@@ -95,6 +97,6 @@
 
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/libro.js?v=20261213g"></script>
+<script src="/static/libro.js?v=20261213h"></script>
 </body>
 </html>

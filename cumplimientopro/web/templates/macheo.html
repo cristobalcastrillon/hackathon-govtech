@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 <body>
 {% include "_nav.html" %}
@@ -32,6 +34,7 @@
   <section class="mx-estado elevable" id="mx-postulacion" data-spotlight hidden></section>
   <div id="sin-acceso" class="aviso" hidden></div>
 
+  {{ esq('match', 5, hasta='#informe, #sin-acceso, #panel-proveedores') }}
   <div id="informe" hidden>
     <section class="mx-cab">
       <div>
@@ -88,6 +91,6 @@
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
 <script src="/static/macheo.js?v=20261213o"></script>
-<script src="/static/proyectos_postulacion.js?v=20261213e" defer></script>
+<script src="/static/proyectos_postulacion.js?v=20261213f" defer></script>
 </body>
 </html>

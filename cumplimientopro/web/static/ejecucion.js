@@ -1516,7 +1516,16 @@ async function accion(form, boton) {
       break;
     case "pago":
       if (!confirm(`¿Registrar un pago de ${pesos(f.get("monto"))}?`)) return;
-      r = await enviar(`${base}/pago`, { monto: f.get("monto"), documento: f.get("documento") || undefined, nota: f.get("nota") }, boton);
+      // Mientras se registra el giro: el spinner con el isotipo cubre la pantalla (carga.js).
+      // Se ve al menos 700 ms para que no parpadee cuando el servidor responde rápido.
+      if (window.Forseti && Forseti.pagando) Forseti.pagando(true, `Pago de ${pesos(f.get("monto"))}: se valida contra lo aprobado y lo recibido y queda encadenado en el libro mayor.`);
+      try {
+        const minimo = new Promise((ok) => setTimeout(ok, 700));
+        r = await enviar(`${base}/pago`, { monto: f.get("monto"), documento: f.get("documento") || undefined, nota: f.get("nota") }, boton);
+        await minimo;
+      } finally {
+        if (window.Forseti && Forseti.pagando) Forseti.pagando(false);
+      }
       aviso("Pago registrado");
       break;
     case "estado": {

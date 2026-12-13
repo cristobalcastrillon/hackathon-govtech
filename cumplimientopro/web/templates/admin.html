@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -25,6 +25,8 @@
   .vacio { text-align: center; color: var(--o-ink-2); padding: 28px; }
   @media (prefers-reduced-motion: reduce) { .lista td, .chip { transition: none; } }
 </style>
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 {% from "_logo.html" import isotipo %}<body>
 <header class="barra">
@@ -45,7 +47,7 @@
     <div class="aviso error" id="error" role="alert" hidden></div>
     <table class="lista">
       <thead><tr><th>Empresa</th><th>Contacto</th><th>Estado</th><th>Verificación</th><th>Documentos y reporte</th></tr></thead>
-      <tbody id="filas"><tr><td colspan="5" class="vacio">Cargando…</td></tr></tbody>
+      <tbody id="filas">{{ filas(5, 6) }}</tbody>
     </table>
   </section>
 </main>
