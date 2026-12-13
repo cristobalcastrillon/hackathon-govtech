@@ -177,6 +177,64 @@ class Servicio:
             "afinidad_fuente": modelo.afinidad.fuente,
         }
 
+    def lista(self, post: dict, consulta: dict | None) -> dict:
+        """Lo que ve la empresa en su postulación: su validación y, si quedó habilitada, todos los procesos."""
+        ev = self.evaluar(post, consulta)
+        modelo = self.modelo()
+        dd, puerta, perfil = ev["diligencia"], ev["puerta"], ev["perfil"]
+        validado = dd["estado"] == "TERMINADA" and puerta["habilitado"]
+        estado = "VALIDADO" if validado else "BLOQUEADO" if puerta["semaforo"] == mc.HARD else "PENDIENTE"
+        libro = ev["libro"] or {}
+        datos = mc.listado(
+            perfil,
+            puerta if validado else {**puerta, "habilitado": False},
+            modelo,
+            set(libro.get("postulaciones") or []),
+        )
+        rues = ev["abiertos"].get("rues")
+        exp = perfil["experiencia"]
+        return {
+            "estado": estado,
+            "validacion": {
+                **{k: puerta[k] for k in ("semaforo", "riesgo", "requiere_aval", "hallazgos")},
+                "camara": {
+                    **{
+                        k: rues.get(k)
+                        for k in ("estado_matricula", "ultimo_ano_renovado", "fecha_matricula", "inscrito_proponente")
+                    },
+                    "ciiu": perfil["ciiu"],
+                    "ciiu_secciones": perfil["ciiu_secciones"],
+                }
+                if rues
+                else None,
+                "camara_error": "rues" in (ev["abiertos"].get("errores") or {}),
+                "secop": {
+                    "contratos": exp["contratos"],
+                    "mayor_contrato": exp["mayor_contrato"],
+                    "capacidad": perfil["capacidad"],
+                    "empresa_nueva": perfil["empresa_nueva"],
+                },
+                "libro": {"seq": libro["evaluado"]["seq"], "evidence_hash": libro.get("evidence_hash")}
+                if libro.get("evaluado")
+                else None,
+            },
+            **datos,
+            "umbral": mc.PARAMETROS["umbral_recomendacion"],
+            "pesos": mc.PARAMETROS["pesos"],
+            "version_reglas": mc.VERSION_REGLAS,
+        }
+
+    def porque(self, post: dict, consulta: dict | None, proyecto_id: str) -> dict:
+        """El porqué de un proceso para esta empresa: cada similitud en palabras y lo que le impide tomarlo."""
+        ev = self.evaluar(post, consulta)
+        modelo = self.modelo()
+        i = modelo.indice.get(proyecto_id)
+        if i is None:
+            raise ErrorCupo("NOT_FOUND", f"Proyecto desconocido: {proyecto_id}")
+        p, perfil = modelo.proyectos[i], ev["perfil"]
+        r = mc.puntuar(perfil, p, modelo, modelo.vector_texto(perfil["texto"]) if perfil["texto"] else None)
+        return {"proyecto_id": proyecto_id, **r, "motivos": mc.reglas_proyecto(perfil, p)}
+
 
 def agregar_rutas(
     bp,
@@ -215,6 +273,22 @@ def agregar_rutas(
         if not post:
             raise ErrorCupo("NOT_FOUND", "Esta cuenta no tiene una postulación de proveedor")
         return jsonify(servicio.informe(post, consulta_de(post.get("job_id"))))
+
+    @bp.route("/api/macheo/yo/proyectos")
+    @login_required
+    def macheo_yo_proyectos():
+        post = proveedor_actual()
+        if not post:
+            raise ErrorCupo("NOT_FOUND", "Esta cuenta no tiene una postulación de proveedor")
+        return jsonify(servicio.lista(post, consulta_de(post.get("job_id"))))
+
+    @bp.route("/api/macheo/yo/proyecto/<proyecto_id>")
+    @login_required
+    def macheo_yo_proyecto(proyecto_id):
+        post = proveedor_actual()
+        if not post:
+            raise ErrorCupo("NOT_FOUND", "Esta cuenta no tiene una postulación de proveedor")
+        return jsonify(servicio.porque(post, consulta_de(post.get("job_id")), proyecto_id))
 
     @bp.route("/api/macheo/postular", methods=["POST"])
     @login_required

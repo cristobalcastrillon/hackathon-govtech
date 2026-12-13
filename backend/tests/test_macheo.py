@@ -199,6 +199,33 @@ def test_recomienda_lo_suyo_respeta_reglas_y_agrupa():
     assert mc.recomendar(perfil, bloqueado, modelo)["recomendados"] == []
 
 
+def test_listado_trae_todos_los_abiertos_ordenados():
+    modelo = mc.Modelo([dict(p) for p in PROYECTOS], mc.Afinidad(AFINIDAD), k=2)
+    dd = mc.debida_diligencia(DD_LIMPIA)
+    abiertos = _abiertos(rup=False)
+    puerta = mc.compuertas(dd, abiertos, date(2026, 12, 13))
+    perfil = mc.perfil(POST, abiertos, dd, date(2026, 12, 13))
+    d = mc.listado(perfil, puerta, modelo, {"PRY2"})
+    filas = {f["proyecto_id"]: f for f in d["proyectos"]}
+    # todos los abiertos, también los de puntaje bajo y los que no puede tomar; el cerrado no
+    assert set(filas) == {"PRY1", "PRY2", "PRY3", "PRY4", "PRY5", "PRY7"} and d["cerrados"] == 1
+    puntajes = [f["puntaje"] for f in d["proyectos"]]
+    assert puntajes == sorted(puntajes, reverse=True)
+    assert filas["PRY4"]["puntaje"] < mc.PARAMETROS["umbral_recomendacion"] and not filas["PRY4"]["recomendado"]
+    assert filas["PRY7"]["motivos"] and not filas["PRY7"]["recomendado"]
+    assert filas["PRY1"]["recomendado"] and set(filas["PRY1"]["similitudes"]) == {
+        "actividad",
+        "experiencia",
+        "texto",
+        "cercania",
+    }
+    assert filas["PRY2"]["postulado"] and not filas["PRY1"]["postulado"]
+    assert sum(g["abiertos"] for g in d["grupos"]) == 6 and d["grupos"][0]["afinidad"] >= d["grupos"][-1]["afinidad"]
+    # sin habilitar no hay lista
+    bloqueado = mc.compuertas(dd, _abiertos(estado="CANCELADA"))
+    assert mc.listado(perfil, bloqueado, modelo)["proyectos"] == []
+
+
 # ── Libro ─────────────────────────────────────────────────────────────
 
 
@@ -396,6 +423,38 @@ def test_api_macheo(tmp_path, monkeypatch):
     r = c.post("/api/macheo/proveedor/900111222/evaluar")
     assert r.status_code == 200 and c.llamadas.count("900111222") == 2  # forzó la consulta
     assert c.get("/api/macheo/proveedor/123456789").status_code == 404
+
+
+def test_api_lista_completa_en_la_postulacion(tmp_path, monkeypatch):
+    c = _cliente_macheo(tmp_path, monkeypatch)
+    c.sesion["usuario"] = "constructora@ejemplo.com"
+    r = c.get("/api/macheo/yo/proyectos")
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["estado"] == "VALIDADO" and d["validacion"]["semaforo"] == "PASS"
+    assert d["validacion"]["camara"]["estado_matricula"] == "ACTIVA" and d["validacion"]["camara"]["ciiu"]
+    assert d["validacion"]["libro"]["evidence_hash"] and d["cerrados"] == 1
+    assert len(d["proyectos"]) == 6 and "Ana" not in r.get_data(as_text=True)
+    assert c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"}).status_code == 200
+    filas = {f["proyecto_id"]: f for f in c.get("/api/macheo/yo/proyectos").get_json()["proyectos"]}
+    assert filas["PRY1"]["postulado"] and not filas["PRY2"]["postulado"]
+    det = c.get("/api/macheo/yo/proyecto/PRY7").get_json()
+    assert [m["codigo"] for m in det["motivos"]] == ["CAPACIDAD"] and det["componentes"]["actividad"]["detalle"]
+    assert c.get("/api/macheo/yo/proyecto/NO-EXISTE").status_code == 404
+
+    c.sesion["usuario"] = "sancionada@ejemplo.com"
+    d = c.get("/api/macheo/yo/proyectos").get_json()
+    assert d["estado"] == "BLOQUEADO" and d["proyectos"] == [] and "Persona Ficticia" not in json.dumps(d)
+
+    c.sesion["usuario"] = "otra@ejemplo.gov.co"
+    assert c.get("/api/macheo/yo/proyectos").status_code == 404
+    c.sesion["usuario"] = None
+    assert c.get("/api/macheo/yo/proyectos").status_code == 401
+
+    # la página de postulación carga la lista cuando termina la verificación
+    web = RAIZ / "cumplimientopro" / "web"
+    html = (web / "templates" / "postulacion.html").read_text(encoding="utf-8")
+    assert "proyectos_postulacion.js" in html and 'id="btn-reporte"' in html and 'id="paso-estado"' in html
 
 
 def test_inicio_publico_solo_cifras_agregadas(tmp_path, monkeypatch):

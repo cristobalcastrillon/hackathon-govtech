@@ -166,8 +166,7 @@ def compuertas(diligencia: dict, abiertos: dict, hoy: date | None = None) -> dic
             nombres = sorted({LISTAS_VINCULANTES[x.split(":")[0]] for x in diligencia["vinculantes"]})
             hallazgo("LISTA_VINCULANTE", HARD, f"Coincidencia en lista vinculante: {', '.join(nombres)}.")
         incompletas = sorted(
-            set(diligencia.get("vinculantes_sin_consultar") or [])
-            | set(diligencia.get("vinculantes_faltantes") or [])
+            set(diligencia.get("vinculantes_sin_consultar") or []) | set(diligencia.get("vinculantes_faltantes") or [])
         )
         if incompletas:
             nombres = sorted(LISTAS_VINCULANTES[x] for x in incompletas if x in LISTAS_VINCULANTES)
@@ -625,6 +624,57 @@ def recomendar(perfil_: dict, puerta: dict, modelo: Modelo, limite: int = 30, po
         "fuera_de_alcance": fuera[:10],
         "grupos": grupos,
     }
+
+
+def listado(perfil_: dict, puerta: dict, modelo: Modelo, postulados: set[str] | frozenset = frozenset()) -> dict:
+    """Todos los procesos abiertos para un proveedor habilitado, del que más le encaja al que menos.
+
+    A diferencia de `recomendar`, no corta por umbral ni por cantidad: cada fila dice su puntaje,
+    sus cuatro similitudes (0–100) y, si no puede tomarlo, por qué. El porqué en palabras de cada
+    similitud sale de `puntuar` cuando se abre un proceso. Sin habilitar, la lista va vacía.
+    """
+    cerrados = sum(1 for p in modelo.proyectos if not p.get("abierto"))
+    if not puerta["habilitado"]:
+        return {"proyectos": [], "grupos": [], "cerrados": cerrados}
+    v = modelo.vector_texto(perfil_["texto"]) if perfil_["texto"] else None
+    umbral = PARAMETROS["umbral_recomendacion"]
+    filas = []
+    for p in modelo.proyectos:
+        if not p.get("abierto"):
+            continue
+        r = puntuar(perfil_, p, modelo, v)
+        motivos = [m["mensaje"] for m in reglas_proyecto(perfil_, p)]
+        resumen = _resumen_proyecto(p, modelo)
+        resumen["descripcion"] = (resumen["descripcion"] or "")[:220]
+        filas.append(
+            {
+                **{k: resumen[k] for k in resumen if k not in ("tipo_contrato", "unspsc", "familia")},
+                "puntaje": r["puntaje"],
+                "similitudes": {k: round(c["s"] * 100) for k, c in r["componentes"].items() if c},
+                "motivos": motivos,
+                "recomendado": r["puntaje"] >= umbral and not motivos,
+                "postulado": p["proyecto_id"] in postulados,
+            }
+        )
+    filas.sort(key=lambda x: (-x["puntaje"], -int(x["precio_base"] or 0), x["proyecto_id"]))
+    por_grupo: dict[str, list[dict]] = defaultdict(list)
+    for f in filas:
+        por_grupo[f["grupo_id"]].append(f)
+    grupos = []
+    for g in modelo.grupos:
+        fs = por_grupo.get(g["grupo_id"])
+        if fs:
+            mejores = [f["puntaje"] for f in fs[:5]]
+            grupos.append(
+                {
+                    **{k: g[k] for k in ("grupo_id", "nombre", "terminos", "familia_nombre")},
+                    "abiertos": len(fs),
+                    "afinidad": round(sum(mejores) / len(mejores)),
+                    "recomendados": sum(1 for f in fs if f["recomendado"]),
+                }
+            )
+    grupos.sort(key=lambda g: -g["afinidad"])
+    return {"proyectos": filas, "grupos": grupos, "cerrados": cerrados}
 
 
 def candidatos(p: dict, perfiles: list[tuple[dict, dict]], modelo: Modelo) -> list[dict]:
