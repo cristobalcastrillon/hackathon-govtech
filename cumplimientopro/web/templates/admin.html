@@ -3,509 +3,104 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Admin — CumplimientoPRO</title>
-<style>
-:root { --azul:#0a2540; --amarillo:#635bff; --verde:#22c55e; --rojo:#dc2626; --naranja:#f59e0b; --gris:#425466; --gris-bg:#f6f9fc; --gris-brd:#e3e8ee; }
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--o-surface-2);color:var(--o-ink)}
-.topbar{background:var(--o-panel);color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:100}
-.topbar h1{font-size:18px;font-weight:700;flex:1}
-.topbar .logo{color:var(--o-accent);font-weight:800;font-size:20px}
-.topbar a{color:rgba(255,255,255,.85);text-decoration:none;font-size:13px;padding:6px 12px;border-radius:6px;transition:.2s}
-.topbar a:hover{background:rgba(255,255,255,.1);color:#fff}
-.container{max-width:1200px;margin:0 auto;padding:20px}
-.tabs{display:flex;gap:4px;margin-bottom:20px;background:var(--o-surface);border-radius:10px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.tab{padding:10px 20px;border-radius:8px;border:none;background:transparent;font-size:13px;font-weight:600;cursor:pointer;color:var(--o-ink-2);transition:.2s}
-.tab.active{background:var(--o-panel);color:#fff}
-.card{background:var(--o-surface);border-radius:10px;padding:20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);border:1px solid var(--o-line);overflow-x:auto}
-.tabs{overflow-x:auto}
-.tab{white-space:nowrap}
-.card h2{font-size:15px;color:var(--o-ink);margin-bottom:12px;display:flex;align-items:center;gap:8px}
-.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:20px}
-.stat{background:var(--o-surface);border-radius:10px;padding:16px;border:1px solid var(--o-line);text-align:center}
-.stat-val{font-size:28px;font-weight:800;color:var(--o-ink)}
-.stat-label{font-size:11px;color:var(--o-ink-2);text-transform:uppercase;margin-top:4px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th{background:var(--o-surface-2);padding:10px 12px;text-align:left;font-weight:600;color:var(--o-ink);border-bottom:2px solid var(--o-line);white-space:nowrap}
-td{padding:10px 12px;border-bottom:1px solid var(--o-line);vertical-align:middle}
-tr:hover td{background:rgba(255,255,255,.02)}
-.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600}
-.badge-green{background:var(--o-ok-bg);color:var(--o-ok)}
-.badge-red{background:var(--o-bad-bg);color:var(--o-bad)}
-.badge-yellow{background:var(--o-warn-bg);color:var(--o-warn)}
-.badge-blue{background:var(--o-info-bg);color:var(--o-info)}
-.badge-gray{background:var(--o-surface-2);color:var(--o-ink-2)}
-.btn{padding:7px 14px;border-radius:6px;border:none;font-size:12px;font-weight:600;cursor:pointer;transition:.2s}
-.btn-primary{background:var(--o-panel);color:#fff}.btn-primary:hover{opacity:.9}
-.btn-yellow{background:var(--o-cta);color:var(--o-ink)}.btn-yellow:hover{opacity:.9}
-.btn-green{background:var(--verde);color:var(--o-on-cta)}.btn-green:hover{opacity:.9}
-.btn-red{background:var(--rojo);color:var(--o-on-cta)}.btn-red:hover{opacity:.9}
-.btn-sm{padding:4px 10px;font-size:11px}
-input,select{padding:7px 10px;border:1px solid var(--o-line);border-radius:6px;font-size:13px;color:var(--o-ink)}
-input:focus,select:focus{outline:none;border-color:var(--o-line-2);box-shadow:0 0 0 2px rgba(255,255,255,.1)}
-.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;align-items:center;justify-content:center}
-.modal-bg.show{display:flex}
-.modal{background:var(--o-surface);border-radius:12px;padding:24px;width:90%;max-width:500px;max-height:80vh;overflow-y:auto}
-.modal h3{font-size:16px;color:var(--o-ink);margin-bottom:16px}
-.form-row{margin-bottom:12px}
-.form-row label{display:block;font-size:12px;font-weight:600;color:var(--o-ink-2);margin-bottom:4px}
-.form-row input,.form-row select{width:100%}
-.hidden{display:none}
-.money{font-family:'SF Mono',Monaco,monospace;font-weight:600}
-</style>
+<title>CumplimientoPRO — Postulaciones</title>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213a">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213a">
+<style>
+  .contenedor { max-width: 1100px; }
+  table.lista { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .lista th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--s-slate); padding: 8px 10px; border-bottom: 1px solid var(--s-borde); }
+  .lista td { padding: 10px; border-bottom: 1px solid var(--s-borde); vertical-align: top; }
+  .lista .sec { color: var(--s-slate); font-size: 12px; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600;
+    background: var(--s-bg); color: var(--s-slate); }
+  .chip.enviada { background: var(--o-surface-2); color: var(--o-accent); }
+  .chip.done { background: var(--o-ok-bg); color: var(--o-ok); }
+  .chip.error { background: var(--o-bad-bg); color: var(--o-bad); }
+  .vacio { text-align: center; color: var(--s-slate); padding: 28px; }
+</style>
 </head>
 <body>
-<div class="topbar">
-  <span class="logo">CumplimientoPRO</span>
-  <h1>Panel de Administración</h1>
-  <a href="/">Volver a la app</a>
-  <form method="POST" action="/logout" style="display:inline;margin:0"><button type="submit" style="background:none;border:none;color:rgba(255,255,255,.85);font-size:13px;padding:6px 12px;border-radius:6px;cursor:pointer">Cerrar sesión</button></form>
-</div>
-
-<div class="container">
-  <!-- Stats -->
-  <div class="stats" id="stats"></div>
-
-  <!-- Tabs -->
-  <div class="tabs">
-    <button class="tab active" onclick="showTab('empresas',this)">Empresas y Suscripciones</button>
-    <button class="tab" onclick="showTab('planes',this)">Planes y Precios</button>
-    <button class="tab" onclick="showTab('pagos',this)">Pagos</button>
-    <button class="tab" onclick="showTab('usuarios',this)">Usuarios</button>
+<header class="barra">
+  <div class="marca">CumplimientoPRO <span>Postulaciones de proveedores</span></div>
+  <div class="sesion">
+    <form method="POST" action="/logout"><button type="submit" class="enlace">Cerrar sesión</button></form>
   </div>
-
-  <!-- Tab: Empresas -->
-  <div class="card tab-content" id="tab-empresas">
-    <h2>Empresas Suscritas</h2>
-    <table><thead><tr>
-      <th>Empresa</th><th>NIT</th><th>Plan</th><th>Consultas</th><th>Vigencia</th><th>Estado</th><th>Acciones</th>
-    </tr></thead><tbody id="tbl-empresas"></tbody></table>
-  </div>
-
-  <!-- Tab: Planes -->
-  <div class="card tab-content hidden" id="tab-planes">
-    <h2>Planes <button class="btn btn-yellow btn-sm" onclick="openNewPlan()" style="margin-left:auto">+ Nuevo Plan</button></h2>
-    <table><thead><tr>
-      <th>Plan</th><th>Precio</th><th>Consultas</th><th>Costo Adic.</th><th>Vigencia</th><th>Capturas</th><th>Masivas</th><th>Soporte</th><th>Estado</th><th>Acciones</th>
-    </tr></thead><tbody id="tbl-planes"></tbody></table>
-  </div>
-
-  <!-- Tab: Pagos -->
-  <div class="card tab-content hidden" id="tab-pagos">
-    <h2>Historial de Pagos</h2>
-    <table><thead><tr>
-      <th>Fecha</th><th>Empresa</th><th>Concepto</th><th>Monto</th><th>Estado</th><th>Wompi ID</th>
-    </tr></thead><tbody id="tbl-pagos"></tbody></table>
-  </div>
-
-  <!-- Tab: Usuarios -->
-  <div class="card tab-content hidden" id="tab-usuarios">
-    <h2>Usuarios del Sistema</h2>
-    <table><thead><tr>
-      <th>Nombre</th><th>Email</th><th>Empresa</th><th>Rol</th><th>Activo</th><th>Registro</th><th>Acciones</th>
-    </tr></thead><tbody id="tbl-usuarios"></tbody></table>
-  </div>
-</div>
-
-<!-- Modal: Editar Plan -->
-<div class="modal-bg" id="modal-plan">
-  <div class="modal">
-    <h3 id="modal-plan-title">Editar Plan</h3>
-    <input type="hidden" id="plan-edit-id">
-    <div class="form-row"><label>Nombre</label><input id="plan-nombre"></div>
-    <div class="form-row"><label>Precio (COP)</label><input id="plan-precio" type="number"></div>
-    <div class="form-row"><label>Consultas incluidas</label><input id="plan-consultas" type="number"></div>
-    <div class="form-row"><label>Costo consulta adicional (COP)</label><input id="plan-costo-adic" type="number"></div>
-    <div class="form-row"><label>Vigencia (meses)</label><input id="plan-vigencia" type="number"></div>
-    <div class="form-row"><label>Capturas de pantalla</label><select id="plan-capturas"><option value="1">Si</option><option value="0">No</option></select></div>
-    <div class="form-row"><label>Consultas masivas</label><select id="plan-masivas"><option value="0">No</option><option value="1">Si</option></select></div>
-    <div class="form-row"><label>Descarga repositorio</label><select id="plan-descarga"><option value="0">No</option><option value="1">Si</option></select></div>
-    <div class="form-row"><label>Usuarios ilimitados</label><select id="plan-usu-ilim"><option value="0">No</option><option value="1">Si</option></select></div>
-    <div class="form-row"><label>Max usuarios</label><input id="plan-max-usu" type="number"></div>
-    <div class="form-row"><label>Soporte</label><select id="plan-soporte"><option value="estandar">Estándar</option><option value="personalizado">Personalizado</option></select></div>
-    <div style="display:flex;gap:8px;margin-top:16px">
-      <button class="btn btn-primary" onclick="savePlan()">Guardar</button>
-      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-plan')">Cancelar</button>
-    </div>
-  </div>
-</div>
-
-<!-- Modal: Asignar suscripción -->
-<div class="modal-bg" id="modal-sub">
-  <div class="modal">
-    <h3>Asignar Suscripción</h3>
-    <input type="hidden" id="sub-empresa-id">
-    <div class="form-row"><label>Empresa</label><input id="sub-empresa-nombre" disabled></div>
-    <div class="form-row"><label>Plan</label><select id="sub-plan-id"></select></div>
-    <div class="form-row"><label>Notas</label><input id="sub-notas" placeholder="Ej: Cortesía, pago en efectivo..."></div>
-    <div style="display:flex;gap:8px;margin-top:16px">
-      <button class="btn btn-green" onclick="asignarSub()">Asignar Plan</button>
-      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-sub')">Cancelar</button>
-    </div>
-  </div>
-</div>
-
-<!-- Modal: Restablecer contraseña -->
-<div class="modal-bg" id="modal-password">
-  <div class="modal">
-    <h3>Restablecer Contrasena</h3>
-    <input type="hidden" id="pwd-user-id">
-    <div class="form-row"><label>Usuario</label><input id="pwd-user-nombre" disabled></div>
-    <div class="form-row"><label>Email</label><input id="pwd-user-email" disabled></div>
-    <div class="form-row">
-      <label>Nueva contrasena</label>
-      <div style="display:flex;gap:8px">
-        <input id="pwd-nueva" type="text" placeholder="Mínimo 10 caracteres, letras y números" minlength="10" autocomplete="new-password" style="flex:1">
-        <button class="btn btn-sm" style="background:var(--o-surface-2);white-space:nowrap" onclick="generarPassword()">Generar</button>
-      </div>
-    </div>
-    <div id="pwd-resultado" style="display:none;margin-top:8px;padding:10px;background:var(--o-ok-bg);border-radius:6px;font-size:12px;color:var(--o-ok)"></div>
-    <div style="display:flex;gap:8px;margin-top:16px">
-      <button class="btn btn-primary" onclick="guardarPassword()">Restablecer</button>
-      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-password')">Cancelar</button>
-    </div>
-  </div>
-</div>
-
-<!-- Modal: Consultas extra -->
-<div class="modal-bg" id="modal-extra">
-  <div class="modal">
-    <h3>Agregar/Quitar Consultas</h3>
-    <input type="hidden" id="extra-empresa-id">
-    <div class="form-row"><label>Empresa</label><input id="extra-empresa-nombre" disabled></div>
-    <div class="form-row"><label>Cantidad (positivo=agregar, negativo=quitar)</label><input id="extra-cantidad" type="number" value="10"></div>
-    <div style="display:flex;gap:8px;margin-top:16px">
-      <button class="btn btn-primary" onclick="ajustarConsultas()">Aplicar</button>
-      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-extra')">Cancelar</button>
-    </div>
-  </div>
-</div>
-
+</header>
+<main class="contenedor">
+  <section class="tarjeta">
+    <h1>Postulaciones</h1>
+    <p class="sub">Empresas que se postularon como proveedores y el resultado de su verificación en listas restrictivas.</p>
+    <div class="aviso error" id="error" role="alert" hidden></div>
+    <table class="lista">
+      <thead><tr><th>Empresa</th><th>Contacto</th><th>Estado</th><th>Verificación</th><th></th></tr></thead>
+      <tbody id="filas"><tr><td colspan="5" class="vacio">Cargando…</td></tr></tbody>
+    </table>
+  </section>
+</main>
 <script>
-let DATA = {};
-const fmt = (n) => new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(n||0);
-
-// Escapa HTML para prevenir XSS al insertar valores en innerHTML
-function esc(s) {
-  if (s === null || s === undefined) return '';
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-// fetch con validación de errores/sesión
-async function apiAdmin(url, opts) {
-  let res;
-  try { res = await fetch(url, opts); }
-  catch (e) { const err = new Error('No hay conexión con el servidor.'); err.status = 0; throw err; }
-  if (res.status === 401) { window.location.href = '/login'; const err = new Error('Sesión expirada'); err.status = 401; throw err; }
-  const ct = res.headers.get('content-type') || '';
-  const data = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-  if (!res.ok) {
-    const msg = res.status === 429 ? 'Demasiadas solicitudes, espera un momento.' : ((data && data.error) || `Error HTTP ${res.status}`);
-    const err = new Error(msg); err.status = res.status; throw err;
+'use strict';
+function celda(tr, principal, secundario) {
+  const td = tr.insertCell();
+  td.textContent = principal || '—';
+  if (secundario) {
+    const s = document.createElement('div');
+    s.className = 'sec';
+    s.textContent = secundario;
+    td.appendChild(s);
   }
-  return data || {};
+  return td;
 }
-
-async function loadDashboard() {
-  try {
-    DATA = await apiAdmin('/api/admin/dashboard');
-  } catch (e) {
-    if (e.status !== 401) document.getElementById('stats').textContent = 'No se pudo cargar el panel: ' + e.message;
+function chip(td, texto, clase) {
+  const c = document.createElement('span');
+  c.className = 'chip ' + (clase || '');
+  c.textContent = texto;
+  td.textContent = '';
+  td.appendChild(c);
+}
+const fecha = f => f ? new Date(f).toLocaleString('es-CO') : '';
+async function cargar() {
+  const res = await fetch('/api/admin/postulaciones', { credentials: 'same-origin' });
+  if (res.status === 401) { location.href = '/login'; return; }
+  const filas = document.getElementById('filas');
+  if (!res.ok) {
+    const e = document.getElementById('error');
+    e.textContent = 'No se pudo cargar la lista de postulaciones.';
+    e.hidden = false;
     return;
   }
-  DATA.empresas = DATA.empresas || []; DATA.usuarios = DATA.usuarios || []; DATA.planes = DATA.planes || []; DATA.pagos = DATA.pagos || []; DATA.suscripciones = DATA.suscripciones || [];
-  renderStats();
-  renderEmpresas();
-  renderPlanes();
-  renderPagos();
-  renderUsuarios();
-}
-
-function renderStats() {
-  const activas = DATA.suscripciones.filter(s=>s.estado==='activa').length;
-  const totalPagos = DATA.pagos.filter(p=>p.estado==='aprobado').reduce((a,p)=>a+p.monto,0);
-  document.getElementById('stats').innerHTML = `
-    <div class="stat"><div class="stat-val">${DATA.empresas.length}</div><div class="stat-label">Empresas</div></div>
-    <div class="stat"><div class="stat-val">${DATA.usuarios.length}</div><div class="stat-label">Usuarios</div></div>
-    <div class="stat"><div class="stat-val">${activas}</div><div class="stat-label">Suscripciones activas</div></div>
-    <div class="stat"><div class="stat-val">${DATA.planes.length}</div><div class="stat-label">Planes</div></div>
-    <div class="stat"><div class="stat-val money">${fmt(totalPagos)}</div><div class="stat-label">Ingresos (pagos aprobados)</div></div>
-  `;
-}
-
-function renderEmpresas() {
-  const tb = document.getElementById('tbl-empresas');
-  tb.innerHTML = DATA.empresas.map(e => {
-    const usadas = e.consultas_usadas||0;
-    const total = (e.consultas_incluidas||0)+(e.consultas_adicionales||0);
-    const pct = total>0 ? Math.round(usadas/total*100) : 0;
-    const estado = e.sub_estado;
-    return `<tr>
-      <td><strong>${esc(e.nombre)}</strong></td>
-      <td>${esc(e.nit||'N/D')}</td>
-      <td>${e.plan_nombre ? `<span class="badge badge-blue">${esc(e.plan_nombre)}</span>` : '<span class="badge badge-gray">Sin plan</span>'}</td>
-      <td>${estado ? `${Number(usadas)}/${Number(total)} (${pct}%)` : '—'}</td>
-      <td>${e.fecha_fin ? `${esc(e.fecha_inicio)} a ${esc(e.fecha_fin)}` : '—'}</td>
-      <td>${estado==='activa' ? '<span class="badge badge-green">Activa</span>' : '<span class="badge badge-gray">Sin suscripción</span>'}</td>
-      <td style="white-space:nowrap">
-        <button type="button" class="btn btn-primary btn-sm" data-accion="asignar" data-id="${Number(e.id)}">Asignar plan</button>
-        ${e.sub_id ? `<button type="button" class="btn btn-yellow btn-sm" data-accion="extra" data-id="${Number(e.id)}">+/- Consultas</button>` : ''}
-      </td>
-    </tr>`;
-  }).join('');
-}
-
-function renderPlanes() {
-  const tb = document.getElementById('tbl-planes');
-  tb.innerHTML = DATA.planes.map(p => `<tr>
-    <td><strong>${esc(p.nombre)}</strong></td>
-    <td class="money">${fmt(p.precio)}</td>
-    <td>${esc(p.consultas_incluidas)}</td>
-    <td class="money">${fmt(p.costo_consulta_adicional)}</td>
-    <td>${esc(p.vigencia_meses)} meses</td>
-    <td>${p.capturas?'Si':'No'}</td>
-    <td>${p.consultas_masivas?'Si':'No'}</td>
-    <td>${esc(p.soporte)}</td>
-    <td>${p.activo ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-red">Inactivo</span>'}</td>
-    <td><button type="button" class="btn btn-primary btn-sm" data-accion="editar-plan" data-id="${Number(p.id)}">Editar</button></td>
-  </tr>`).join('');
-}
-
-function renderPagos() {
-  const tb = document.getElementById('tbl-pagos');
-  tb.innerHTML = DATA.pagos.map(p => {
-    const est = p.estado==='aprobado' ? 'badge-green' : p.estado==='pendiente' ? 'badge-yellow' : 'badge-red';
-    return `<tr>
-      <td>${esc((p.created_at||'').substring(0,16))}</td>
-      <td>${esc(p.empresa_nombre)}</td>
-      <td>${esc(p.concepto)}</td>
-      <td class="money">${fmt(p.monto)}</td>
-      <td><span class="badge ${est}">${esc(p.estado)}</span></td>
-      <td style="font-size:11px">${esc(p.wompi_transaction_id||'—')}</td>
-    </tr>`;
-  }).join('');
-}
-
-function renderUsuarios() {
-  const tb = document.getElementById('tbl-usuarios');
-  tb.innerHTML = DATA.usuarios.map(u => {
-    return `<tr>
-    <td><strong>${esc(u.nombre)}</strong></td>
-    <td>${esc(u.email)}</td>
-    <td>${esc(u.empresa_nombre)}</td>
-    <td><span class="badge ${u.role==='admin'?'badge-blue':'badge-gray'}">${esc(u.role)}</span></td>
-    <td>${u.activo ? '<span class="badge badge-green">Si</span>' : '<span class="badge badge-red">No</span>'}</td>
-    <td>${esc((u.created_at||'').substring(0,10))}</td>
-    <td style="white-space:nowrap">
-      <button type="button" class="btn btn-primary btn-sm" data-accion="pwd" data-id="${Number(u.id)}">Contraseña</button>
-      <button type="button" class="btn btn-sm ${u.activo?'btn-red':'btn-green'}" data-accion="toggle" data-id="${Number(u.id)}" data-nuevo="${u.activo?0:1}">${u.activo?'Desactivar':'Activar'}</button>
-      ${u.role!=='superadmin'?`<button type="button" class="btn btn-red btn-sm" data-accion="eliminar" data-id="${Number(u.id)}">Eliminar</button>`:''}
-    </td>
-  </tr>`;}).join('');
-}
-
-function openResetPwd(userId) {
-  const u = (DATA.usuarios || []).find(x => x.id === userId);
-  if (!u) return;
-  document.getElementById('pwd-user-id').value = userId;
-  document.getElementById('pwd-user-nombre').value = u.nombre || '';
-  document.getElementById('pwd-user-email').value = u.email || '';
-  document.getElementById('pwd-nueva').value = '';
-  document.getElementById('pwd-resultado').style.display = 'none';
-  document.getElementById('modal-password').classList.add('show');
-}
-
-function generarPassword() {
-  // 12 caracteres con al menos una letra y un número (regla del servidor: ≥10, letra y número)
-  const letras = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz', nums = '23456789', otros = '!@#$';
-  const todos = letras + nums + otros;
-  const rnd = (set) => { const a = new Uint32Array(1); crypto.getRandomValues(a); return set[a[0] % set.length]; };
-  let chars = [rnd(letras), rnd(nums)];
-  while (chars.length < 12) chars.push(rnd(todos));
-  for (let i = chars.length - 1; i > 0; i--) { const a = new Uint32Array(1); crypto.getRandomValues(a); const j = a[0] % (i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
-  document.getElementById('pwd-nueva').value = chars.join('');
-}
-
-function passwordValida(p) {
-  return p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
-}
-
-async function guardarPassword() {
-  const userId = document.getElementById('pwd-user-id').value;
-  const nueva = document.getElementById('pwd-nueva').value.trim();
-  if (!passwordValida(nueva)) { alert('La contraseña debe tener al menos 10 caracteres, con al menos una letra y un número.'); return; }
-
-  let data;
-  try {
-    data = await apiAdmin(`/api/admin/usuarios/${encodeURIComponent(userId)}/password`, {
-      method: 'PUT',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({password: nueva})
-    });
-  } catch (e) { if (e.status !== 401) alert(e.message); return; }
-  // Construido con textContent: el nombre del usuario nunca se interpreta como HTML
-  const div = document.getElementById('pwd-resultado');
-  div.textContent = '';
-  div.style.display = '';
-  div.append('Contraseña restablecida para ');
-  const b = document.createElement('strong'); b.textContent = document.getElementById('pwd-user-nombre').value; div.append(b);
-  div.append('.'); div.append(document.createElement('br')); div.append('Nueva contraseña: ');
-  const code = document.createElement('code');
-  code.style.cssText = 'background:var(--o-line);padding:2px 6px;border-radius:4px;user-select:all';
-  code.textContent = nueva; div.append(code);
-}
-
-async function toggleActivo(userId, nuevoEstado) {
-  const accion = nuevoEstado ? 'activar' : 'desactivar';
-  if (!confirm(`¿Seguro que deseas ${accion} este usuario?`)) return;
-  try {
-    await apiAdmin(`/api/admin/usuarios/${encodeURIComponent(userId)}/estado`, {
-      method: 'PUT',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({activo: nuevoEstado})
-    });
-  } catch (e) { if (e.status !== 401) alert(e.message); return; }
-  loadDashboard();
-}
-
-async function eliminarUsuario(userId) {
-  const u = (DATA.usuarios || []).find(x => x.id === userId);
-  const nombre = u ? u.nombre : '';
-  if (!confirm(`¿Eliminar PERMANENTEMENTE al usuario "${nombre}"?\n\nEsta acción no se puede deshacer.`)) return;
-  try {
-    await apiAdmin(`/api/admin/usuarios/${encodeURIComponent(userId)}`, { method: 'DELETE' });
-  } catch (e) { if (e.status !== 401) alert('Error: ' + e.message); return; }
-  loadDashboard();
-}
-
-// Tabs
-function showTab(name, btn) {
-  document.querySelectorAll('.tab-content').forEach(el=>el.classList.add('hidden'));
-  document.querySelectorAll('.tab').forEach(el=>el.classList.remove('active'));
-  document.getElementById('tab-'+name).classList.remove('hidden');
-  btn.classList.add('active');
-}
-
-// Modals
-function closeModal(id){document.getElementById(id).classList.remove('show')}
-
-function openEditPlan(id) {
-  const p = DATA.planes.find(x=>x.id===id);
-  if(!p) return;
-  document.getElementById('modal-plan-title').textContent = 'Editar Plan: '+p.nombre;
-  document.getElementById('plan-edit-id').value = id;
-  document.getElementById('plan-nombre').value = p.nombre;
-  document.getElementById('plan-precio').value = p.precio;
-  document.getElementById('plan-consultas').value = p.consultas_incluidas;
-  document.getElementById('plan-costo-adic').value = p.costo_consulta_adicional;
-  document.getElementById('plan-vigencia').value = p.vigencia_meses;
-  document.getElementById('plan-capturas').value = p.capturas;
-  document.getElementById('plan-masivas').value = p.consultas_masivas;
-  document.getElementById('plan-descarga').value = p.descarga_repositorio;
-  document.getElementById('plan-usu-ilim').value = p.usuarios_ilimitados;
-  document.getElementById('plan-max-usu').value = p.max_usuarios;
-  document.getElementById('plan-soporte').value = p.soporte;
-  document.getElementById('modal-plan').classList.add('show');
-}
-
-function openNewPlan() {
-  document.getElementById('modal-plan-title').textContent = 'Nuevo Plan';
-  document.getElementById('plan-edit-id').value = '';
-  ['plan-nombre','plan-precio','plan-consultas','plan-costo-adic','plan-vigencia','plan-max-usu'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('plan-vigencia').value = 12;
-  document.getElementById('plan-max-usu').value = 2;
-  document.getElementById('modal-plan').classList.add('show');
-}
-
-async function savePlan() {
-  const id = document.getElementById('plan-edit-id').value;
-  const body = {
-    nombre: document.getElementById('plan-nombre').value,
-    precio: parseInt(document.getElementById('plan-precio').value)||0,
-    consultas_incluidas: parseInt(document.getElementById('plan-consultas').value)||0,
-    costo_consulta_adicional: parseInt(document.getElementById('plan-costo-adic').value)||0,
-    vigencia_meses: parseInt(document.getElementById('plan-vigencia').value)||12,
-    capturas: parseInt(document.getElementById('plan-capturas').value),
-    consultas_masivas: parseInt(document.getElementById('plan-masivas').value),
-    descarga_repositorio: parseInt(document.getElementById('plan-descarga').value),
-    usuarios_ilimitados: parseInt(document.getElementById('plan-usu-ilim').value),
-    max_usuarios: parseInt(document.getElementById('plan-max-usu').value)||2,
-    soporte: document.getElementById('plan-soporte').value,
-  };
-  try {
-    if(id) {
-      await apiAdmin(`/api/admin/planes/${encodeURIComponent(id)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    } else {
-      await apiAdmin('/api/admin/planes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    }
-  } catch (e) { if (e.status !== 401) alert(e.message); return; }
-  closeModal('modal-plan');
-  loadDashboard();
-}
-
-function openAsignarSub(empId) {
-  const e = (DATA.empresas || []).find(x => x.id === empId);
-  document.getElementById('sub-empresa-id').value = empId;
-  document.getElementById('sub-empresa-nombre').value = e ? (e.nombre || '') : '';
-  const sel = document.getElementById('sub-plan-id');
-  sel.innerHTML = DATA.planes.filter(p=>p.activo).map(p=>`<option value="${Number(p.id)}">${esc(p.nombre)} — ${esc(fmt(p.precio))}</option>`).join('');
-  document.getElementById('sub-notas').value = '';
-  document.getElementById('modal-sub').classList.add('show');
-}
-
-async function asignarSub() {
-  try {
-    await apiAdmin('/api/admin/suscripcion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-      empresa_id: parseInt(document.getElementById('sub-empresa-id').value),
-      plan_id: parseInt(document.getElementById('sub-plan-id').value),
-      notas: document.getElementById('sub-notas').value,
-    })});
-  } catch (e) { if (e.status !== 401) alert(e.message); return; }
-  closeModal('modal-sub');
-  loadDashboard();
-}
-
-function openExtra(empId) {
-  const e = (DATA.empresas || []).find(x => x.id === empId);
-  document.getElementById('extra-empresa-id').value = empId;
-  document.getElementById('extra-empresa-nombre').value = e ? (e.nombre || '') : '';
-  document.getElementById('extra-cantidad').value = 10;
-  document.getElementById('modal-extra').classList.add('show');
-}
-
-async function ajustarConsultas() {
-  try {
-    await apiAdmin('/api/admin/consultas-extra',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-      empresa_id: parseInt(document.getElementById('extra-empresa-id').value),
-      cantidad: parseInt(document.getElementById('extra-cantidad').value)||0,
-    })});
-  } catch (e) { if (e.status !== 401) alert(e.message); return; }
-  closeModal('modal-extra');
-  loadDashboard();
-}
-
-// Delegación de eventos: los botones llevan solo data-id (sin datos interpolados en onclick)
-document.addEventListener('click', ev => {
-  const b = ev.target.closest('button[data-accion]');
-  if (!b) return;
-  const id = Number(b.dataset.id);
-  switch (b.dataset.accion) {
-    case 'asignar': openAsignarSub(id); break;
-    case 'extra': openExtra(id); break;
-    case 'editar-plan': openEditPlan(id); break;
-    case 'pwd': openResetPwd(id); break;
-    case 'toggle': toggleActivo(id, Number(b.dataset.nuevo)); break;
-    case 'eliminar': eliminarUsuario(id); break;
+  const lista = await res.json();
+  filas.innerHTML = '';
+  if (!lista.length) {
+    filas.innerHTML = '<tr><td colspan="5" class="vacio">Aún no hay postulaciones.</td></tr>';
+    return;
   }
-});
-
-loadDashboard();
+  for (const p of lista) {
+    const tr = filas.insertRow();
+    celda(tr, p.empresa, 'NIT ' + (p.nit || '—') + ' · ' + p.representantes + ' representante(s)');
+    celda(tr, p.contacto, p.email);
+    const est = celda(tr, '', p.enviada ? 'Enviada ' + fecha(p.enviada) : 'Creada ' + fecha(p.creada));
+    const sec = est.querySelector('.sec');
+    chip(est, p.estado === 'borrador' ? 'Borrador' : 'Enviada', p.estado === 'borrador' ? '' : 'enviada');
+    if (sec) est.appendChild(sec);
+    const ver = tr.insertCell();
+    const c = p.consulta;
+    if (!c) chip(ver, 'Sin iniciar');
+    else if (c.status === 'done') chip(ver, 'Terminada', 'done');
+    else if (c.status === 'error') chip(ver, 'Con errores', 'error');
+    else chip(ver, 'En curso ' + c.porcentaje + ' %', 'enviada');
+    const acc = tr.insertCell();
+    if (c && c.reporte_url) {
+      const a = document.createElement('a');
+      a.href = c.reporte_url; a.target = '_blank'; a.rel = 'noopener';
+      a.className = 'enlace'; a.textContent = 'Ver reporte';
+      acc.appendChild(a);
+    }
+  }
+}
+cargar();
+setInterval(cargar, 15000);
 </script>
 </body>
 </html>

@@ -56,11 +56,6 @@ def test_planes_con_tildes(app_mod):
     assert not nombres or ("Estandar" not in nombres and "Estándar" in nombres)
 
 
-def test_suscripcion_informa_modo_libre(cliente):
-    d = cliente.get("/api/suscripcion").get_json()
-    assert "modo_libre" in d
-
-
 def test_reportes_devuelven_status(app_mod, cliente):
     jid = str(uuid.uuid4())
     app_mod.db.save_job(jid, {"status": "error", "datos": {"nombre": "X", "empresa_id": cliente.empresa_id},
