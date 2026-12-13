@@ -1,8 +1,10 @@
 import uuid
 import sys
 import os
+import re
 import time
 import random
+import tempfile
 import PyPDF2
 import asyncio
 from datetime import datetime
@@ -10,9 +12,25 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from llm_client import GenerativeModel
 import veredicto as vd
+import captcha_utils as cu
 
 # LLM (OpenAI GPT-5-nano por defecto via llm_client)
 model = GenerativeModel()
+
+# Valores de #ddlTipoID verificados en el portal: CC=1, PEP=0, NIT=2, CE=5, PPT=10
+TIPOS_PORTAL = {"CC": 1, "PEP": 0, "NIT": 2, "CE": 5, "PPT": 10}
+# reCAPTCHA Enterprise v2 del iframe webcert (se lee de la página; este es el respaldo)
+SITEKEY = "6LdMSLQtAAAAAAZ3AxMGOXXAuIRIREv_enlem5Do"
+
+
+def tipo_portal(tipo_documento) -> int:
+    """Convierte tipo de documento (int o sigla CC/NIT/CE/PEP/PPT) al valor de #ddlTipoID."""
+    if isinstance(tipo_documento, int):
+        return tipo_documento
+    s = str(tipo_documento or "CC").strip().upper()
+    if s.isdigit():
+        return int(s)
+    return TIPOS_PORTAL.get(s, 1)
 
 def resolver_captcha_con_gemini(pregunta_captcha: str, numero_documento: str, nombre: str = "") -> str:
     """
@@ -35,10 +53,53 @@ Reglas:
     try:
         response = model.generate_content(prompt)
         # Limpiar la respuesta de cualquier salto de línea o espacios
-        return response.text.strip()
+        resp = (response.text or "").strip()
+        return "" if resp.upper() == "IGNORAR" else resp
     except Exception as e:
         print(f"Error al resolver el captcha con Gemini: {e}")
         return ""
+
+
+def _marco_formulario(page):
+    """Devuelve el objeto Frame del formulario webcert dentro de la página."""
+    for frame in page.frames:
+        if "webcert" in (frame.url or ""):
+            return frame
+    raise RuntimeError("No se encontró el iframe del formulario de la Procuraduría")
+
+
+def _resolver_captcha(page, iframe, numero_documento: str, nombre: str = "") -> bool:
+    """Soporta tanto la pregunta de texto (#lblPregunta, fallback) como el
+    reCAPTCHA Enterprise v2 + campo oculto #foo del portal (diciembre 2026)."""
+    pregunta = iframe.locator("#lblPregunta")
+    if pregunta.count() > 0 and pregunta.first.is_visible():
+        pregunta_captcha = pregunta.first.inner_text()
+        print(f"Pregunta del Captcha encontrada: '{pregunta_captcha}'")
+        print("Resolviendo Captcha con IA...")
+        respuesta = resolver_captcha_con_gemini(pregunta_captcha, numero_documento, nombre)
+        print(f"Respuesta generada: '{respuesta}'")
+        if not respuesta:
+            print("No se pudo obtener la respuesta del captcha.")
+            return False
+        time.sleep(random.uniform(0.8, 1.5))
+        iframe.locator("#txtRespuestaPregunta").type(respuesta, delay=random.randint(30, 80))
+        return True
+
+    frame = _marco_formulario(page)
+    sitekey = SITEKEY
+    try:
+        sitekey = frame.locator("#recaptcha-container").get_attribute("data-sitekey", timeout=5000) or SITEKEY
+    except Exception:
+        pass
+    print("Resolviendo reCAPTCHA Enterprise de Procuraduría con 2Captcha...")
+    token = cu.token_recaptcha_2captcha(sitekey=sitekey, pageurl=frame.url, enterprise=True)
+    if not token:
+        print("No se pudo resolver reCAPTCHA Enterprise de la Procuraduría.")
+        return False
+    cu._inyectar_token(frame, token)
+    # El callback del widget copia el token al campo oculto #foo que valida el formulario
+    frame.evaluate("(t) => { const f = document.getElementById('foo'); if (f) f.value = t; }", token)
+    return True
 
 def analizar_pdf(ruta_archivo: str, numero_documento: str) -> str:
     """Extrae texto del PDF y lo envía a Gemini para saber si la persona tiene antecedentes"""
@@ -86,11 +147,17 @@ def _intentar_procuraduria(tipo_id: int, numero_documento: str, nombre: str = ""
 
 def generar_antecedentes(tipo_id: int, numero_documento: str, nombre: str = "") -> dict:
     """Wrapper con retries para la Procuraduría."""
+    tipo_cod = tipo_portal(tipo_id)
     for intento in range(1, MAX_INTENTOS_BOT + 1):
         print(f"\n{'='*55}\n   PROCURADURÍA — Intento {intento}/{MAX_INTENTOS_BOT}\n{'='*55}")
         try:
-            resultado = _generar_antecedentes_raw(tipo_id, numero_documento, nombre)
-            analisis = resultado.get("analisis", "") if isinstance(resultado, dict) else str(resultado)
+            resultado = _generar_antecedentes_raw(tipo_cod, numero_documento, nombre)
+            if not isinstance(resultado, dict):
+                resultado = {"analisis": vd.formatear(vd.INDETERMINADO, str(resultado or "Sin respuesta del portal.")),
+                             "screenshot_url": ""}
+            if resultado.get("definitivo"):
+                return {"analisis": resultado["analisis"], "screenshot_url": resultado.get("screenshot_url", "")}
+            analisis = resultado.get("analisis", "")
             # Reintentar si no hay un veredicto claro (captcha, tiempo agotado, error)
             if vd.leer(analisis) in (None, vd.INDETERMINADO):
                 print(f"   ❌ Posible fallo de CAPTCHA/formulario intento {intento}. {'Reintentando...' if intento < MAX_INTENTOS_BOT else 'Sin más intentos.'}")
@@ -119,14 +186,20 @@ def _generar_antecedentes_raw(tipo_id: int, numero_documento: str, nombre: str =
     
     _analisis_resultado = ""
     _screenshot_url = ""
+    _definitivo = False
+    tipo_id = tipo_portal(tipo_id)
     asyncio.set_event_loop(asyncio.new_event_loop())
     p = sync_playwright().start()
     try:
         # Modo headless para ejecución en segundo plano
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-blink-features=AutomationControlled"])
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
+        )
         context = browser.new_context(
             viewport={"width": 1280, "height": 800},
-            user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            ignore_https_errors=True,
         )
         page = context.new_page()
         
@@ -147,24 +220,15 @@ def _generar_antecedentes_raw(tipo_id: int, numero_documento: str, nombre: str =
         print(f"Ingresando número de documento: {numero_documento}")
         iframe.locator('#txtNumID').type(numero_documento, delay=random.randint(30, 80))
 
-        # 3. Leer la pregunta del CAPTCHA
+        # 3. Resolver CAPTCHA (reCAPTCHA Enterprise v2 + #foo, o fallback #lblPregunta)
         time.sleep(random.uniform(0.8, 1.5))
-        pregunta_captcha = iframe.locator('#lblPregunta').inner_text()
-        print(f"Pregunta del Captcha encontrada: '{pregunta_captcha}'")
-        
-        # 4. Resolver el CAPTCHA con Gemini
-        print("Resolviendo Captcha con Gemini 2.5 Flash...")
-        respuesta = resolver_captcha_con_gemini(pregunta_captcha, numero_documento, nombre)
-        print(f"Respuesta generada por Gemini: '{respuesta}'")
-        
-        # 5. Escribir la respuesta en el input
-        if respuesta:
-            time.sleep(random.uniform(0.8, 1.5))
-            iframe.locator('#txtRespuestaPregunta').type(respuesta, delay=random.randint(30, 80))
-        else:
-            print("No se pudo obtener la respuesta del captcha. Se aborta.")
+        if not _resolver_captcha(page, iframe, numero_documento, nombre):
+            _analisis_resultado = vd.formatear(
+                vd.INDETERMINADO, "No se pudo resolver el CAPTCHA de la Procuraduría."
+            )
+            print(_analisis_resultado)
             browser.close()
-            return
+            return {"analisis": _analisis_resultado, "screenshot_url": ""}
 
         # 6. Dar clic en el botón "Exportar/Generar"
         time.sleep(random.uniform(1.0, 2.0))
@@ -240,8 +304,10 @@ def _generar_antecedentes_raw(tipo_id: int, numero_documento: str, nombre: str =
                 else:
                     boton_activo = iframe.locator('input[src*="descargar" i]').first
                 
+                _tmp_f = tempfile.NamedTemporaryFile(prefix="procuraduria_", suffix=".pdf", delete=False)
+                pdf_tmp = _tmp_f.name
+                _tmp_f.close()
                 try:
-                    pdf_tmp = f"/tmp/procuraduria_{numero_documento}_{datetime.now().strftime('%Y%m%d%H%M%S')}.pdf"
                     screenshots_dir = Path(__file__).parent.parent / "web" / "static" / "screenshots"
                     screenshots_dir.mkdir(parents=True, exist_ok=True)
                     fname = f"procuraduria_{datetime.now().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:12]}.png"  # sin cédula (BUG-22)
@@ -251,7 +317,7 @@ def _generar_antecedentes_raw(tipo_id: int, numero_documento: str, nombre: str =
                         boton_activo.click()
                     download = download_info.value
                     download.save_as(pdf_tmp)
-                    print(f"\n¡ÉXITO! PDF en /tmp: {pdf_tmp}")
+                    print(f"\n¡ÉXITO! PDF descargado en archivo temporal.")
 
                     # Convertir primera página del PDF a PNG con PyMuPDF
                     try:
@@ -271,38 +337,68 @@ def _generar_antecedentes_raw(tipo_id: int, numero_documento: str, nombre: str =
                         except Exception:
                             _screenshot_url = ""
 
-                    print("\nAnalizando el certificado con Inteligencia Artificial (Gemini)...")
+                    print("\nAnalizando el certificado...")
                     analisis = analizar_pdf(pdf_tmp, numero_documento)
                     _analisis_resultado = analisis
                     print("\n" + "="*60)
-                    print(f"--- REPORTE DE CUMPLIMIENTO (GEMINI) PARA {numero_documento} ---")
+                    print(f"--- REPORTE DE CUMPLIMIENTO PARA {numero_documento} ---")
                     print(analisis)
                     print("="*60 + "\n")
-
+                except Exception as click_err:
+                    _analisis_resultado = vd.formatear(
+                        vd.INDETERMINADO, f"Error al descargar certificado: {click_err}"
+                    )
+                    _screenshot_url = ""
+                    print(_analisis_resultado)
+                finally:
                     try:
-                        Path(pdf_tmp).unlink()
+                        Path(pdf_tmp).unlink(missing_ok=True)
                     except Exception:
                         pass
-                except Exception as click_err:
-                    _analisis_resultado = f"Error al descargar certificado: {click_err}"
-                    _screenshot_url = ""
-                    print(f"Error al intentar hacer clic en el botón de Descargar y capturar el archivo: {click_err}")
                     
             elif encontrado == "error":
-                _analisis_resultado = f"Sin antecedentes: {error_locator.inner_text()}"
-                print(f"\nRESULTADO DE LA PROCURADURÍA: {error_locator.inner_text()}")
+                msg_err = (error_locator.inner_text() or "").strip()
+                _analisis_resultado = vd.formatear(
+                    vd.INDETERMINADO, f"Sin antecedentes / respuesta del portal: {msg_err}"
+                )
+                _definitivo = True
+                print(_analisis_resultado)
                 print("Nota: La respuesta es negativa. El proceso no generó certificado.")
             else:
-                _analisis_resultado = "Tiempo de espera agotado. No cargó el botón Descargar."
+                # Revisar validación del lado del cliente (#ValidationSummary1)
+                val_texto = ""
+                try:
+                    val_loc = iframe.locator("#ValidationSummary1")
+                    if val_loc.is_visible():
+                        val_texto = (val_loc.inner_text() or "").strip()
+                except Exception:
+                    pass
+                if val_texto:
+                    if "CAPTCHA" in vd.normalizar(val_texto):
+                        _analisis_resultado = vd.formatear(
+                            vd.INDETERMINADO, f"El portal no aceptó el CAPTCHA: {val_texto}"
+                        )
+                    else:
+                        _analisis_resultado = vd.formatear(
+                            vd.INDETERMINADO, f"El portal rechazó el documento: {val_texto}"
+                        )
+                        _definitivo = True
+                else:
+                    _analisis_resultado = vd.formatear(
+                        vd.INDETERMINADO, "Tiempo de espera agotado. No cargó el botón Descargar."
+                    )
                 print("\n" + _analisis_resultado)
 
         except Exception as err:
-            _analisis_resultado = f"Error en el flujo: {err}"
-            print(f"Ocurrió un error en el flujo de descarga: {err}")
+            _analisis_resultado = vd.formatear(vd.INDETERMINADO, f"Error en el flujo: {err}")
+            print(_analisis_resultado)
 
         print("\nProceso finalizado. Cerrando el navegador.")
         browser.close()
-        return {"analisis": _analisis_resultado, "screenshot_url": _screenshot_url}
+        out = {"analisis": _analisis_resultado, "screenshot_url": _screenshot_url}
+        if _definitivo:
+            out["definitivo"] = True
+        return out
 
     finally:
         p.stop()

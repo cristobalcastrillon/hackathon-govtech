@@ -11,9 +11,22 @@
   @page {
     @bottom-left { content: "Forseti{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: var(--o-ink-2); }
   }
+  .rpt-origen-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--o-info, #93c5fd);
+    background: var(--o-info-bg, rgba(147, 197, 253, .12));
+    border: 1px solid rgba(147, 197, 253, .35);
+    vertical-align: middle;
+  }
 </style>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/reporte-v2.css?v=20261213d">
+<link rel="stylesheet" href="/static/reporte-v2.css?v=20261213e">
 </head>
 {% from "_logo.html" import isotipo %}<body class="reporte-body rv-body">
 {#- ══════════════════════════════════════════════════════════════════
@@ -90,7 +103,7 @@
   {%- set e = estado_de(r)|trim -%}
   <div class="rpt-subsection rpt-fuente rpt-est-{{ e }}">
     <h3 class="rpt-subsection-title">
-      <span>{{ r.lista_nombre }}</span>
+      <span>{{ r.lista_nombre }}{% if r.origen_fuente %}<span class="rpt-origen-tag">{{ r.origen_fuente }}</span>{% endif %}</span>
       {{ badge(r) }}
     </h3>
     {% if r.sujeto %}<div class="rpt-sujeto">Sujeto consultado: <strong>{{ r.sujeto }}</strong></div>{% endif %}
@@ -108,8 +121,12 @@
       <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos por la fuente o no se solicitó' }}.</p>
     {% elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}
       {{ hallazgos_detalle(r) }}
+    {% elif r.lista_id in ['rues_croma', 'supersociedades_croma'] and r.registros_detalle %}
+      {% if e == 'limpio' %}<p class="rpt-status-clean">{{ r.estado_texto or ('Información societaria consultada' if r.lista_id == 'supersociedades_croma' else 'Sin alertas mercantiles') }}</p>{% endif %}
+      {{ evidencia(r) }}
+      {{ hallazgos_detalle(r) }}
     {% else %}
-      {% if e == 'limpio' %}<p class="rpt-status-clean">No registra en la fuente</p>{% endif %}
+      {% if e == 'limpio' %}<p class="rpt-status-clean">{% if r.lista_id == 'rues_croma' %}{{ r.estado_texto or 'Sin alertas mercantiles' }}{% elif r.lista_id == 'supersociedades_croma' %}{{ r.estado_texto or 'Información societaria consultada' }}{% else %}No registra en la fuente{% endif %}</p>{% endif %}
       {{ evidencia(r) }}
     {% endif %}
     {% if mostrar_captura and r.screenshot_url %}
@@ -136,6 +153,7 @@
       <div class="rpt-subsection rpt-rep-row rpt-est-{{ e }}">
         <div class="rpt-rep-row-head">
           <strong>{{ r.lista_nombre }}</strong>
+          {% if r.origen_fuente %}<span class="rpt-origen-tag">{{ r.origen_fuente }}</span>{% endif %}
           <span class="rpt-rep-sujeto">· {{ r.sujeto or nombre_sujeto }}</span>
           {{ badge(r) }}
         </div>
@@ -146,7 +164,7 @@
           <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos (documento o fecha de expedición)' }}.</p>
         {% else %}
           {% if e == 'coincidencia_nombre' %}<p class="rpt-homonimo-text">B&uacute;squeda por nombre: puede ser un hom&oacute;nimo. Verifique la identidad antes de tomarlo como hallazgo.</p>{% endif %}
-          {% if e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}{{ hallazgos_detalle(r) }}{% else %}{{ evidencia(r) }}{% endif %}
+          {% if (e in ['coincidencia', 'coincidencia_nombre'] or r.lista_id in ['rues_croma', 'supersociedades_croma']) and r.registros_detalle %}{{ hallazgos_detalle(r) }}{% else %}{{ evidencia(r) }}{% endif %}
         {% endif %}
         {% if r.screenshot_url %}
         <figure class="rpt-screenshot-wrap">
@@ -197,6 +215,9 @@
     <p>{{ r.error_msg or 'La fuente no respondió.' }} El resultado es desconocido: no equivale a «sin antecedentes».</p>
   {%- elif e == 'omitida' -%}
     <p>No se consultó: {{ r.detalle or 'faltan datos requeridos por la fuente' }}.</p>
+  {%- elif r.lista_id in ['rues_croma', 'supersociedades_croma'] and r.registros_detalle and e not in ['coincidencia', 'coincidencia_nombre'] -%}
+    <p>{{ r.estado_texto or ('Información societaria consultada' if r.lista_id == 'supersociedades_croma' else 'Sin alertas mercantiles') }}</p>
+    {{ hallazgos_detalle(r) }}
   {%- elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle -%}
     {%- if e == 'coincidencia_nombre' %}<p class="rv-aviso">Búsqueda por nombre: puede ser un homónimo. Verifique la identidad antes de tomarlo como hallazgo.</p>{% endif -%}
     {{ hallazgos_detalle(r) }}
@@ -205,6 +226,7 @@
   {%- else -%}
     <p>No registra en esta lista.</p>
   {%- endif -%}
+  {%- if r.origen_fuente %}<p class="rv-origen">Consultado vía {{ r.origen_fuente }}</p>{% endif -%}
   {%- if r.screenshot_url %}
   <figure class="rv-captura"><img loading="lazy" src="{{ r.screenshot_url }}" alt="Captura de {{ r.lista_nombre }}" class="rpt-screenshot" onclick="this.classList.toggle('rpt-screenshot-expanded')"></figure>
   {%- endif -%}
@@ -255,7 +277,7 @@
 
   <main id="rpt-contenido">
   <!-- ── Resultado: lo primero que se lee ── -->
-  <section class="rv-veredicto rv-n-{{ _nivel }}">
+  <section class="rv-veredicto rv-n-{{ _nivel }} rpt-risk-{{ _nivel }}">
     <div class="rv-v-cab">
       <div>
         <p class="rv-eyebrow">Resultado del análisis de riesgo</p>

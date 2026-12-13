@@ -171,6 +171,11 @@ function ajustarFormAporte() {
   $("ap-nuevo").hidden = retiro || !nuevo;
   $("ap-motivo-wrap").hidden = !retiro;
   $("ap-rubro").disabled = $("ap-tipo").value !== "DIRIGIDO";
+  const btn = $("btn-aporte");
+  if (btn) {
+    btn.dataset.permiso = retiro ? "retirar" : "aportar";
+    aplicarPermisos(btn.parentElement || document);
+  }
 }
 
 function pintarActores() {
@@ -201,7 +206,7 @@ function pintarAsignaciones() {
     b.onclick = () => {
       const id = b.dataset.cerrar;
       const asignado = Number(b.dataset.monto) / 1e6;
-      const texto = prompt(`Cerrar ${id}: ¿cuánto se facturó, en millones? (asignado: ${NUM(0).format(asignado)} M; 0 = cancelar)`, String(asignado));
+      const texto = prompt(`Cerrar ${id}: ¿cuánto se facturó, en millones? (asignado: ${NUM(0).format(asignado)} M; 0 = cancelar)`, String(asignado).replace(".", ","));
       if (texto === null) return;
       let monto;
       try {
@@ -260,6 +265,7 @@ function enviar(idForm, armar) {
     boton.disabled = true;
     const ok = await operar(...pedido);
     boton.disabled = false;
+    aplicarPermisos(ev.target);
     if (ok) ev.target.querySelectorAll("input:not([type=number]):not([data-manual])").forEach((i) => (i.value = ""));
   });
 }

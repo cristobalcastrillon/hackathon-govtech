@@ -133,7 +133,7 @@ function pintarSelector() {
     .join("");
   const listos = lista.filter((e) => e.est === "listo").length;
   $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>${listos} de ${lista.length} pasos andando · cada uno queda en la actividad pública`;
-  $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en el libro). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
+  $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en la actividad). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
   animarAlVer();
 }
 

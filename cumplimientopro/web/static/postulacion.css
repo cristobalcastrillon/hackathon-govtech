@@ -193,3 +193,10 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
 }
 
 .enviada #progreso-relleno { background: var(--o-accent); }
+/* Fuentes que no se pudieron consultar y acciones para corregir */
+.fallas { margin: 0 0 14px; padding-left: 20px; font-size: 14px; color: var(--o-ink-2, var(--s-slate, #425466)); }
+.fallas li { margin: 4px 0; }
+.fallas .causa-datos { color: var(--o-bad, #b91c1c); }
+.acciones-estado { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+
+.solo-lectura .croma-bar, .solo-lectura .rep-croma-bar { display: none !important; }

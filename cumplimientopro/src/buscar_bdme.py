@@ -26,16 +26,9 @@ RECAPTCHA_SITEKEY  = "6LcjpPwUAAAAAITxXi_1WDpOpzXfV0OztgN_Q2es"
 URL_BDME           = "https://eris.contaduria.gov.co/BDME/#"
 URL_BDME_CONSULTA  = "https://eris.contaduria.gov.co/BDME/"
 
-# ── Proxy colombiano ─────────────────────────────────────────
-# Prioridad: variable de entorno > auto-descubrimiento de proxy gratuito
+# ── Proxy colombiano (solo configuración explícita de confianza) ──
+# Nunca usar proxies públicos/anónimos: BDME maneja credenciales reales y PII.
 COLOMBIA_PROXY = os.environ.get("COLOMBIA_PROXY", "")
-
-# URL de API para obtener proxies colombianos frescos
-_PROXY_API_URL = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&country=co&protocol=http&proxy_format=protocolipport&format=text&timeout=5000"
-
-# Cache de proxy funcional (evita re-descubrir en cada intento)
-_working_proxy_cache = {"proxy": "", "ts": 0}
-_PROXY_CACHE_TTL = 300  # 5 minutos
 
 
 def _check_portal_reachable(host: str = "eris.contaduria.gov.co", port: int = 443, timeout: float = 8.0) -> bool:
@@ -50,72 +43,11 @@ def _check_portal_reachable(host: str = "eris.contaduria.gov.co", port: int = 44
 
 def _encontrar_proxy_colombiano() -> str:
     """
-    Busca un proxy HTTP colombiano funcional que pueda alcanzar el portal BDME.
-    Retorna la URL del proxy (ej: 'http://1.2.3.4:8080') o '' si no encuentra.
+    Retorna únicamente el proxy explícitamente configurado en COLOMBIA_PROXY.
+    No descarga ni usa proxies públicos gratuitos para evitar exfiltración de
+    credenciales BDME y PII.
     """
-    import time as _t
-
-    # 1. Si hay proxy configurado por env, usarlo directamente
-    if COLOMBIA_PROXY:
-        return COLOMBIA_PROXY
-
-    # 2. Revisar cache
-    now = _t.time()
-    if _working_proxy_cache["proxy"] and (now - _working_proxy_cache["ts"]) < _PROXY_CACHE_TTL:
-        print(f"   📋 Usando proxy en cache: {_working_proxy_cache['proxy']}")
-        return _working_proxy_cache["proxy"]
-
-    # 3. Descargar lista de proxies colombianos frescos
-    print("   🔍 Buscando proxy colombiano funcional...")
-    try:
-        r = requests.get(_PROXY_API_URL, timeout=10)
-        proxies = [p.strip() for p in r.text.strip().split("\n") if p.strip()]
-    except Exception as e:
-        print(f"   ❌ Error obteniendo lista de proxies: {e}")
-        return ""
-
-    if not proxies:
-        print("   ❌ No se encontraron proxies colombianos disponibles.")
-        return ""
-
-    print(f"   📋 {len(proxies)} proxies colombianos encontrados. Probando...")
-
-    # 4. Pre-filtrar con requests (HTTPS CONNECT rápido) antes de probar Playwright
-    import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-    candidates = []
-    for proxy_url in proxies[:20]:
-        try:
-            resp = requests.get(
-                URL_BDME_CONSULTA,
-                proxies={"http": proxy_url, "https": proxy_url},
-                timeout=12,
-                verify=False,
-            )
-            if resp.status_code in (200, 301, 302) and len(resp.text) > 500:
-                print(f"   ✅ Pre-test OK: {proxy_url} (HTTP {resp.status_code}, {len(resp.text)} bytes)")
-                candidates.append(proxy_url)
-                if len(candidates) >= 3:  # máximo 3 candidatos
-                    break
-        except Exception:
-            pass
-
-    if not candidates:
-        print("   ❌ Ningún proxy colombiano pudo alcanzar el portal BDME.")
-        return ""
-
-    # Ya no validamos con Playwright aquí — el pre-check en requests es suficiente
-    # y la validación con Playwright se hace en _intentar_bdme() directamente
-    if candidates:
-        best = candidates[0]
-        _working_proxy_cache["proxy"] = best
-        _working_proxy_cache["ts"] = now
-        print(f"   ✅ Mejor proxy (requests): {best}")
-        return best
-
-    print("   ❌ Ningún proxy colombiano funciona para BDME.")
-    return ""
+    return (os.environ.get("COLOMBIA_PROXY", "") or COLOMBIA_PROXY or "").strip()
 
 modelo_gemini = GenerativeModel()  # OpenAI GPT-5-nano via llm_client
 
@@ -150,7 +82,7 @@ def resolver_captcha_2captcha(url_pagina: str, sitekey: str, enterprise: int = 0
     print("   🔐 Resolviendo reCAPTCHA con 2Captcha (~60 seg)...")
     try:
         r = requests.post(
-            "http://2captcha.com/in.php",
+            "https://2captcha.com/in.php",
             data={
                 "key": TWOCAPTCHA_API_KEY,
                 "method": "userrecaptcha",
@@ -172,7 +104,7 @@ def resolver_captcha_2captcha(url_pagina: str, sitekey: str, enterprise: int = 0
         for _ in range(50):
             time.sleep(3)
             poll = requests.get(
-                "http://2captcha.com/res.php",
+                "https://2captcha.com/res.php",
                 params={"key": TWOCAPTCHA_API_KEY, "action": "get",
                         "id": captcha_id, "json": 1},
                 timeout=15,
@@ -452,15 +384,12 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
     pw = sync_playwright().start()
     _watchdog_state["pw"] = pw
     try:
-        # ── Proxy colombiano ──
+        # ── Proxy colombiano explícito (si fue configurado) con TLS verificado ──
         launch_args = ["--no-sandbox"]
         proxy_cfg = None
         if proxy_url:
-            print(f"   🌐 Usando proxy: {proxy_url}")
+            print(f"   🌐 Usando proxy configurado: {proxy_url}")
             proxy_cfg = {"server": proxy_url}
-
-        if proxy_url:
-            launch_args.append("--ignore-certificate-errors")
 
         browser = pw.chromium.launch(
             headless=True,
@@ -474,7 +403,7 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"
             ),
             viewport={"width": 1280, "height": 900},
-            ignore_https_errors=True,
+            ignore_https_errors=False,
         )
         page = context.new_page()
 
@@ -495,7 +424,6 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
         if not gwt_loaded:
             print("   ❌ GWT no cargó en 50s")
             try:
-                page.screenshot(path="/tmp/bdme_gwt_fail.png")
                 body = page.evaluate("() => document.body.innerText.substring(0, 300)")
                 print(f"   📄 Contenido: {body[:200]}")
             except Exception:
@@ -540,7 +468,6 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
         except Exception as e:
             print(f"   ❌ Formulario de login no encontrado: {e}")
             try:
-                page.screenshot(path="/tmp/bdme_login_error.png")
                 body = page.evaluate("() => document.body.innerText.substring(0, 300)")
                 print(f"   📄 Contenido visible: {body[:200]}")
             except Exception:
@@ -567,8 +494,6 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
                 # Si era credenciales inválidas, abortar el intento sin esperar más
                 if cerrado == 'credenciales-invalidas':
                     print("   ❌ Credenciales BDME inválidas.")
-                    try: page.screenshot(path="/tmp/bdme_creds_error.png")
-                    except Exception: pass
                     browser.close()
                     return None
                 time.sleep(1)  # dar un tick después de cerrar diálogo
@@ -598,7 +523,6 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
             except Exception as e:
                 print(f"   ❌ Formulario de consulta no apareció: {e}")
                 try:
-                    page.screenshot(path="/tmp/bdme_form_error.png")
                     body = page.evaluate("() => document.body.innerText.substring(0, 300)")
                     print(f"   📄 Contenido visible: {body[:200]}")
                 except Exception:
@@ -636,20 +560,17 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
             }}
         }}""")
         time.sleep(0.5)
-        page.screenshot(path="/tmp/bdme_form_filled.png")
         print("   ✅ Formulario lleno.")
 
         # ── 7. Resolver CAPTCHA (intento 1) ───────────────────────────
         token = resolver_captcha_2captcha(URL_BDME_CONSULTA, RECAPTCHA_SITEKEY)
         if not token:
             print("   ❌ No se pudo resolver CAPTCHA.")
-            page.screenshot(path="/tmp/bdme_captcha_fail.png")
             browser.close()
             return None
 
         print("   💉 Inyectando token CAPTCHA...")
         _inyectar_token_captcha(page, token)
-        page.screenshot(path="/tmp/bdme_captcha_injected.png")
 
         # ── 8. Enviar consulta ────────────────────────────────────────
         print("   🚀 Enviando consulta...")
@@ -694,7 +615,6 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
         page.evaluate("window.scrollTo(0, 300)")
         time.sleep(1)
         screenshot = page.screenshot(full_page=True, type="png")
-        page.screenshot(path="/tmp/bdme_resultado.png")
         print("   📸 Screenshot del resultado capturado.")
         browser.close()
         return screenshot
@@ -715,23 +635,17 @@ def _intentar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
 
 
 def consultar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str = "") -> bytes | None:
-    """Intenta hasta MAX_BDME_INTENTOS veces la consulta BDME."""
-    # If proxy was pre-discovered by the main process, use it directly
-    if proxy_url:
-        print(f"   🌐 Usando proxy pre-descubierto: {proxy_url}")
-        proxy = proxy_url
+    """Intenta hasta MAX_BDME_INTENTOS veces la consulta BDME (conexión directa o
+    proxy explícito en COLOMBIA_PROXY; nunca proxies públicos gratuitos)."""
+    proxy = (proxy_url or "").strip() or _encontrar_proxy_colombiano()
+    if proxy:
+        print(f"   🌐 Usando proxy configurado: {proxy}")
     else:
-        # Fallback: discover proxy in-process (only if called standalone)
         direct = _check_portal_reachable()
         if not direct:
-            print("   ⚠️  Portal BDME no alcanzable directamente. Buscando proxy colombiano...")
-            proxy = _encontrar_proxy_colombiano()
-            if not proxy:
-                print("   ❌ No se pudo encontrar un proxy colombiano funcional.")
-                print("   💡 Configure COLOMBIA_PROXY=http://ip:port en variables de entorno.")
-                return None
-        else:
-            proxy = ""  # Conexión directa funciona
+            print("   ❌ Portal BDME no alcanzable directamente desde esta red.")
+            print("   💡 Configure un proxy de confianza en COLOMBIA_PROXY=http://ip:port.")
+            return None
 
     for intento in range(1, MAX_BDME_INTENTOS + 1):
         print(f"\n{'='*55}\n   BDME — Intento {intento}/{MAX_BDME_INTENTOS}\n{'='*55}")
@@ -739,11 +653,6 @@ def consultar_bdme(tipo_val: str, numero: str, motivo_val: str, proxy_url: str =
         if resultado is not None:
             return resultado
         print(f"   ❌ Intento {intento} fallido. {'Reintentando...' if intento < MAX_BDME_INTENTOS else 'Sin más intentos.'}")
-        # Si el proxy falló, invalidar cache y buscar otro
-        if proxy:
-            _working_proxy_cache["proxy"] = ""
-            _working_proxy_cache["ts"] = 0
-            proxy = _encontrar_proxy_colombiano()
         time.sleep(3)
     return None
 

@@ -34,8 +34,11 @@ RAIZ_REPO = Path(__file__).resolve().parents[2]
 if str(RAIZ_REPO) not in sys.path:
     sys.path.insert(0, str(RAIZ_REPO))
 
-import inicio_web
-import macheo_web
+try:
+    from . import inicio_web, macheo_web
+except ImportError:
+    import inicio_web
+    import macheo_web
 
 from backend.services import secop_procesos
 from backend.services.cupos_libro import GRUPOS, NACION, PERMISOS, PROVEEDOR, ErrorCupo, Libro, permisos_de
@@ -103,9 +106,9 @@ def crear_blueprint(
 
     def yo() -> dict:
         email = usuario_actual()
-        grupo = obtener().grupo_de(email)
-        if grupo is None and proveedor_actual():
-            grupo = PROVEEDOR  # la empresa que se postuló es proveedor sin que nadie la asigne
+        tiene_registro, grupo = obtener().grupo_estado(email)
+        if not tiene_registro and proveedor_actual():
+            grupo = PROVEEDOR  # la empresa que se postuló es proveedor salvo revocación explícita
         admin = bool(es_admin())
         permisos = permisos_de(grupo, admin) | {"nuevo_libro": bool(puede_reiniciar())}
         return {"usuario": email, "grupo": grupo, "admin": admin, "permisos": permisos}
@@ -252,14 +255,16 @@ def crear_blueprint(
     def asignar_grupo():
         exigir("asignar_grupo")
         datos = cuerpo()
+        email_raw = datos.get("email")
+        if not isinstance(email_raw, str):
+            raise ErrorCupo("VALIDATION", "Correo inválido")
+        email = email_raw.strip().lower()
         grupo = datos.get("grupo") or None
         quien = yo()
         libro_ = obtener()
-        if not quien["admin"] and NACION in (grupo, libro_.grupo_de(datos.get("email"))):
+        if not quien["admin"] and NACION in (grupo, libro_.grupo_de(email)):
             raise ErrorCupo("FORBIDDEN", "Solo un administrador pone o quita miembros de la Nación")
-        return jsonify(
-            {"grupos": GRUPOS, "miembros": libro_.asignar_grupo(datos.get("email"), grupo, quien["usuario"])}
-        )
+        return jsonify({"grupos": GRUPOS, "miembros": libro_.asignar_grupo(email, grupo, quien["usuario"])})
 
     @bp.route("/api/caps/recalculate", methods=["POST"])
     @login_required

@@ -5,10 +5,23 @@ Flask app principal
 import os
 import re
 import sqlite3
+import sys
+import unicodedata
 import uuid
 from pathlib import Path
 from functools import wraps
 from datetime import datetime, timedelta, timezone
+
+# Carga opcional de cumplimientopro/.env en ejecución normal (sin pisar variables ya
+# definidas en el entorno ni contaminar ejecuciones de pytest).
+if "pytest" not in sys.modules and not os.environ.get("PYTEST_CURRENT_TEST"):
+    _env_path = Path(__file__).resolve().parent.parent / ".env"
+    if _env_path.is_file():
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(_env_path, override=False)
+        except ImportError:
+            pass
 
 from flask import (Flask, session, redirect, url_for, request,
                    jsonify, render_template, make_response, send_file, abort)
@@ -18,6 +31,24 @@ import database as db
 import buscadores as bus
 import extractor as ext
 from nit import calcular_dv, separar_nit
+
+_CROMA_UNSET = object()
+croma_client = _CROMA_UNSET
+
+
+def _get_croma():
+    """Importa cumplimientopro/src/croma_client.py de forma perezosa si existe."""
+    global croma_client
+    if croma_client is _CROMA_UNSET:
+        src_dir = str(Path(__file__).resolve().parent.parent / "src")
+        if src_dir not in sys.path:
+            sys.path.insert(0, src_dir)
+        try:
+            import croma_client as _cc
+            croma_client = _cc
+        except ImportError:
+            croma_client = None
+    return croma_client
 
 app = Flask(__name__)
 
@@ -200,8 +231,11 @@ if FRAME_ANCESTORS:
 
 @app.after_request
 def _no_cache_static(response):
-    """Fuerza no-cache en JS/CSS y agrega security headers."""
-    if request.path.startswith("/static/") and request.path.endswith((".js", ".css")):
+    """Fuerza no-cache en capturas sensibles (Ley 1581) y JS/CSS, y agrega security headers."""
+    if request.path.startswith("/static/screenshots/"):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Pragma"] = "no-cache"
+    elif request.path.startswith("/static/") and request.path.endswith((".js", ".css")):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
     for h, v in SECURITY_HEADERS.items():
@@ -245,8 +279,11 @@ try:
     _huerfanos = db.marcar_jobs_huerfanos_como_error()
     if _huerfanos:
         print(f"[init] {_huerfanos} job(s) huérfano(s) marcados como error al arrancar", flush=True)
+    _atascadas = db.recuperar_postulaciones_enviando()
+    if _atascadas:
+        print(f"[init] {_atascadas} postulación(es) atascada(s) en 'enviando' recuperada(s)", flush=True)
 except Exception as _e:
-    print(f"[init] No se pudo recuperar jobs huérfanos: {_e}", flush=True)
+    print(f"[init] No se pudo recuperar jobs/postulaciones huérfanas: {_e}", flush=True)
 
 
 def _icij_background_loader():
@@ -497,9 +534,9 @@ def health():
         pass
     # La base de datos debe responder: si no, el healthcheck de Docker marca "unhealthy"
     try:
-        conn = db.get_db()
-        conn.execute("SELECT 1").fetchone()
-        conn.close()
+        from contextlib import closing
+        with closing(db.get_db()) as conn:
+            conn.execute("SELECT 1").fetchone()
         info["db"] = "ok"
     except Exception as e:
         info["db"] = f"error: {e}"
@@ -552,7 +589,7 @@ def login():
     if request.method == "GET":
         return render_template("login.html")
 
-    data = request.get_json() or request.form
+    data = request.get_json(silent=True) or request.form
     email = str(data.get("email", "")).strip().lower()
     password = str(data.get("password", ""))
 
@@ -627,7 +664,7 @@ def api_me():
 @login_required
 def api_analizar():
     usuario, empresa = get_current_user()
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
 
     # Solo listas que existen, sin repetir (repetir una lista multiplicaba captchas y costo)
     listas = data.get("listas", [])
@@ -881,9 +918,10 @@ _TZ_CO = timezone(timedelta(hours=-5))  # Colombia no tiene horario de verano
 # Nivel de una coincidencia confirmada según la fuente (las de solo nombre son informativas)
 _NIVEL_COINCIDENCIA = {
     "ofac": "alto", "onu": "alto", "fsf": "alto", "europol": "alto", "interpol": "alto",
-    "inhabilidades": "alto", "dian": "alto",
+    "inhabilidades": "alto", "dian": "alto", "supersociedades_croma": "alto",
     "policia": "medio", "procuraduria": "medio", "contraloria": "medio", "registraduria": "medio",
     "bdme": "medio", "bm": "medio", "bid": "medio", "pep": "medio",
+    "pep_funcion_publica": "medio", "rues_croma": "medio",
 }
 _NIVEL_LABEL = {"alto": "Alto", "medio": "Medio", "bajo": "Bajo", "informativa": "Informativa",
                 "no_consultada": "No consultada"}
@@ -908,6 +946,17 @@ _ETIQUETAS_CAMPO = {
     "programa": "Programa", "nacionalidad": "Nacionalidad", "fecha_nacimiento": "Fecha de nacimiento",
     "observaciones": "Observaciones", "fuente": "Fuente", "id_ofac": "ID OFAC",
     "id_interpol": "ID Interpol", "url": "Ficha",
+    "razon_social": "Razón social", "sigla": "Sigla", "nit": "NIT",
+    "camara_comercio": "Cámara de Comercio", "matricula": "Matrícula",
+    "estado_matricula": "Estado matrícula", "fecha_matricula": "Fecha matrícula",
+    "ultimo_ano_renovado": "Último año renovado", "organizacion_juridica": "Organización jurídica",
+    "ciiu_principal": "CIIU principal", "ciiu": "CIIU", "extincion_dominio": "Extinción de dominio",
+    "activos": "Activos", "pasivos": "Pasivos", "patrimonio": "Patrimonio",
+    "ingresos": "Ingresos", "utilidad": "Utilidad",
+    "cargo": "Cargo", "entidad": "Entidad", "pep_activo": "PEP activo",
+    "familiar_pep": "Familiar PEP", "exposed_now": "PEP activo",
+    "related_to_exposed_now": "Familiar / relacionado PEP", "estado_cedula": "Estado cédula",
+    "proceso": "Proceso", "radicado": "Radicado", "estado_proceso": "Estado del proceso",
 }
 # Internos: ya quedan explicados en "Por qué coincide"
 _CAMPOS_OCULTOS = {"match_on", "valor_coincidente", "tipo_notificacion", "raw"}
@@ -949,21 +998,40 @@ def _entrada_reporte(r):
         detalle = first["analisis"] or " | ".join(str(v)[:60] for v in list(first["campos"].values())[:3])
     if estado == "omitida":
         detalle = r.get("motivo") or detalle
+    origen_fuente = (
+        r.get("origen_fuente")
+        or r.get("fuente_api")
+        or r.get("origen_datos")
+        or r.get("origen")
+        or meta.get("origen")
+        or ""
+    )
+    portal = r.get("portal") or meta.get("portal", "")
+    if str(origen_fuente).strip().lower() == "croma":
+        origen_fuente = "Croma API"
+    elif not origen_fuente and (
+        str(r.get("via") or "").lower() == "croma"
+        or "croma" in str(portal).lower()
+        or lid in ("pep_funcion_publica", "rues_croma", "supersociedades_croma")
+    ):
+        origen_fuente = "Croma API"
     return {
         "lista_id": lid,
         "lista_nombre": r.get("lista_nombre", meta.get("nombre", lid)),
         "estado": estado,
         "estado_texto": r.get("estado_texto", ""),
         "encontrados": r.get("encontrados", 0),
+        "alerta_critica": bool(r.get("alerta_critica")),
         "error": estado == "no_consultada",
         "error_msg": str(r.get("error") or "")[:300],
         "omitida": estado == "omitida",
-        "portal": meta.get("portal", ""),
+        "portal": portal,
+        "origen_fuente": origen_fuente,
         "registros_detalle": registros_detalle,
         "screenshot_url": screenshot_url,
         "detalle": detalle[:500],
         "sujeto": r.get("sujeto") or r.get("representante") or "",
-        "busca_por_nombre": set(meta.get("req", [])) == {"nombre"},
+        "busca_por_nombre": set(meta.get("req", [])) == {"nombre"} and not r.get("por_documento"),
     }
 
 
@@ -981,7 +1049,7 @@ def _hallazgo_de(e):
                 "descripcion": f"{e['lista_nombre']}{sujeto}: {e['encontrados']} coincidencia(s) solo por "
                                f"nombre (posible homónimo — verificar)."}
     if e["estado"] == "coincidencia":
-        nivel = _NIVEL_COINCIDENCIA.get(e["lista_id"], "medio")
+        nivel = "alto" if e.get("alerta_critica") else _NIVEL_COINCIDENCIA.get(e["lista_id"], "medio")
         return {"nivel": nivel, "nivel_label": _NIVEL_LABEL[nivel],
                 "descripcion": f"{e['lista_nombre']}{sujeto}: {e['encontrados']} coincidencia(s)."}
     return None
@@ -1023,7 +1091,36 @@ def _generar_reporte(job_id):
             if lid in bus.LISTAS and lid not in hechas:
                 resultados.append(bus._finalizar_resultado(lid, {
                     "error": "La consulta se interrumpió antes de terminar esta fuente",
-                    "encontrados": 0, "registros": []}))
+                    "encontrados": 0, "registros": [], "interrumpida": True}))
+    else:
+        hechas_jur = {
+            (bool(r.get("es_empresa")), (r.get("representante") or r.get("sujeto") or "").strip().lower(), r.get("lista_id"))
+            for r in resultados
+        }
+        reps_lista = datos.get("representantes_legales") or []
+        for p in job.get("progreso", []):
+            if p.get("es_separador"):
+                continue
+            prog_id = str(p.get("lista") or "")
+            m = re.match(r"^(emp|rep(\d+))_(.+)$", prog_id)
+            if not m or m.group(3) not in bus.LISTAS:
+                continue
+            lid = m.group(3)
+            es_emp = m.group(1) == "emp"
+            if es_emp:
+                sujeto = (datos.get("nombre") or "").strip()
+            else:
+                ridx = int(m.group(2))
+                rep_info = reps_lista[ridx] if ridx < len(reps_lista) and isinstance(reps_lista[ridx], dict) else {}
+                sujeto = (rep_info.get("nombre") or "").strip()
+            clave = (es_emp, sujeto.lower(), lid)
+            if clave not in hechas_jur:
+                extra = {"es_empresa": True} if es_emp else {"representante": sujeto}
+                resultados.append(bus._finalizar_resultado(lid, {
+                    "error": "La consulta se interrumpió antes de terminar esta fuente",
+                    "encontrados": 0, "registros": [], "interrumpida": True,
+                    "sujeto": sujeto, **extra}))
+                hechas_jur.add(clave)
 
     nombre = datos.get("nombre", "N/D")
     tipo_doc = datos.get("tipo_documento", "CC")
@@ -1062,7 +1159,7 @@ def _generar_reporte(job_id):
     # ── Agrupar por categoría ────────────────────────────────────
     grupos = {"internacional": [], "offshore": [], "colombia": [], "pep": [], "eeuu": []}
     for e in entradas:
-        cat = "pep" if e["lista_id"] == "pep" else bus.LISTAS.get(e["lista_id"], {}).get("cat", "internacional")
+        cat = "pep" if e["lista_id"] in ("pep", "pep_funcion_publica") else bus.LISTAS.get(e["lista_id"], {}).get("cat", "internacional")
         grupos.get(cat, grupos["internacional"]).append(e)
 
     # ── Bloques por sujeto (jurídica): empresa y representantes ──
@@ -1076,12 +1173,37 @@ def _generar_reporte(job_id):
     empresa_reporte = None
     representantes_reporte = []
     if es_juridica:
-        if datos.get("empresa_resultados"):
-            empresa_reporte = _bloque(nombre, datos["empresa_resultados"], nit=nit)
-        for rep_data in datos.get("representantes_resultados", []):
-            representantes_reporte.append(_bloque(
-                rep_data.get("nombre", ""), rep_data.get("resultados", []),
-                cedula=rep_data.get("cedula", ""), cargo=rep_data.get("cargo", "")))
+        emp_res = list(datos.get("empresa_resultados") or [])
+        emp_lids = {r.get("lista_id") for r in emp_res if isinstance(r, dict)}
+        for r in resultados:
+            if r.get("es_empresa") and r.get("lista_id") not in emp_lids:
+                emp_res.append(r)
+                emp_lids.add(r.get("lista_id"))
+        if emp_res:
+            empresa_reporte = _bloque(nombre, emp_res, nit=nit)
+
+        reps_datos = datos.get("representantes_resultados") or []
+        if reps_datos:
+            for rep_data in reps_datos:
+                rnom = (rep_data.get("nombre") or "").strip()
+                r_res = list(rep_data.get("resultados") or [])
+                r_lids = {r.get("lista_id") for r in r_res if isinstance(r, dict)}
+                for r in resultados:
+                    if not r.get("es_empresa") and (r.get("representante") or r.get("sujeto") or "").strip().lower() == rnom.lower():
+                        if r.get("lista_id") not in r_lids:
+                            r_res.append(r)
+                            r_lids.add(r.get("lista_id"))
+                representantes_reporte.append(_bloque(
+                    rnom, r_res,
+                    cedula=rep_data.get("cedula", ""), cargo=rep_data.get("cargo", "")))
+        else:
+            por_rep = {}
+            for r in resultados:
+                if not r.get("es_empresa") and (r.get("representante") or r.get("sujeto")):
+                    rnom = (r.get("representante") or r.get("sujeto") or "").strip()
+                    por_rep.setdefault(rnom, []).append(r)
+            for rnom, r_res in por_rep.items():
+                representantes_reporte.append(_bloque(rnom, r_res, cedula="", cargo=""))
 
     # ── Analisis financiero ──────────────────────────────────────────
     analisis_financiero = None
@@ -1165,7 +1287,8 @@ LISTAS_POSTULACION = [l for l in bus.LISTAS_NACIONAL if l in bus.LISTAS]
 _RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _RE_TEXTO_PROHIBIDO = re.compile(r"[<>`\\]")
 _CAMPOS_EMPRESA = ("razon_social", "ciudad", "direccion", "tipo_empresa", "objeto_social", "fecha_constitucion")
-_CAMPOS_REP = ("nombre", "cedula", "cargo", "fecha_expedicion")
+_CAMPOS_REP = ("nombre", "cedula", "cargo", "fecha_expedicion", "tipo_documento")
+_TIPOS_DOC_REP = {"CC", "CE", "PA", "PPT", "PEP", "TI"}
 
 
 def _texto(v, n=200):
@@ -1186,13 +1309,23 @@ def _limpiar_postulacion(data):
         if not isinstance(r, dict):
             continue
         rep = {k: _texto(r.get(k)) for k in _CAMPOS_REP if r.get(k)}
+        tipo_doc = (rep.get("tipo_documento") or "CC").upper()
+        if tipo_doc not in _TIPOS_DOC_REP:
+            errores[f"rep.{i}.tipo_documento"] = "Tipo de documento inválido (usa CC, CE, PA o PPT)."
+            tipo_doc = "CC"
+        elif rep.get("tipo_documento"):
+            rep["tipo_documento"] = tipo_doc
         if rep.get("nombre") and _RE_TEXTO_PROHIBIDO.search(rep["nombre"]):
             errores[f"rep.{i}.nombre"] = "No puede contener < > ` \\"
         if rep.get("cedula"):
             try:
-                rep["cedula"] = _normalizar_documento(rep["cedula"], "CC")
+                rep["cedula"] = _normalizar_documento(rep["cedula"], tipo_doc)
             except ValueError:
-                errores[f"rep.{i}.cedula"] = "Cédula inválida: solo dígitos (3 a 20)."
+                errores[f"rep.{i}.cedula"] = (
+                    "Documento inválido: letras y dígitos (3 a 20)."
+                    if tipo_doc in _DOCS_ALFANUMERICOS
+                    else "Cédula inválida: solo dígitos (3 a 20)."
+                )
         if rep.get("fecha_expedicion"):
             try:
                 rep["fecha_expedicion"] = _normalizar_fecha(rep["fecha_expedicion"])
@@ -1212,6 +1345,7 @@ def _info_documentos(empresa_id, documentos):
     """Lo que se muestra de cada documento (sin rutas del servidor)."""
     return {t: {"archivo": d.get("archivo"), "subido": d.get("subido"), "reconocido": d.get("reconocido"),
                 "nit": d.get("nit"),
+                **({"error": d.get("error")} if d.get("error") else {}),
                 "url": url_for("descargar_documento", empresa_id=empresa_id, tipo=t)}
             for t, d in (documentos or {}).items() if t in DOCUMENTOS_POSTULACION}
 
@@ -1222,7 +1356,22 @@ def _errores_documentos(documentos, nit_cuenta):
         d = (documentos or {}).get(t)
         if not d:
             errores[f"documentos.{t}"] = f"Sube el PDF del {nombre}."
-        elif d.get("nit") and nit_cuenta and separar_nit(d["nit"], nit_cuenta)[0] != nit_cuenta:
+        elif d.get("error"):
+            errores[f"documentos.{t}"] = (
+                f"No se pudo validar el {nombre} ({d['error']}). "
+                "Sube un PDF legible y válido de tu empresa."
+            )
+        elif not d.get("reconocido"):
+            errores[f"documentos.{t}"] = (
+                f"El archivo subido no se reconoció como {nombre}. "
+                "Verifica que sea el documento correcto y legible."
+            )
+        elif not d.get("nit"):
+            errores[f"documentos.{t}"] = (
+                f"No se pudo verificar el NIT en el {nombre}. "
+                "Sube un PDF legible donde aparezca el NIT de tu empresa."
+            )
+        elif nit_cuenta and separar_nit(d["nit"], nit_cuenta)[0] != nit_cuenta:
             # Se vuelve a separar el DV: documentos guardados antes de este cambio lo traen pegado
             errores[f"documentos.{t}"] = (f"El NIT del {nombre} ({d['nit']}) no coincide con el de la cuenta "
                                           f"({nit_cuenta}). Sube el documento de tu empresa.")
@@ -1245,6 +1394,42 @@ def _faltantes_para_enviar(datos, reps):
     return errores
 
 
+# Respuestas de los portales que indican un dato mal escrito (número o fecha de expedición),
+# no una falla del portal: el proveedor puede corregirlo y volver a enviar.
+_RE_ERROR_DE_DATOS = re.compile(
+    r"rechaz[óo] el documento|no se encuentra registrad|no existe|no coincide|fecha de expedici[óo]n"
+    r"|documento (?:es )?(?:inv[áa]lido|no v[áa]lido|incorrecto)|n[úu]mero de (?:documento|c[ée]dula) inv[áa]lido",
+    re.I)
+
+
+def _causa_falla(motivo: str) -> str:
+    """'interrumpida' (reinicio del servidor), 'datos' (el portal rechazó el dato) o 'fuente'
+    (el portal no respondió, captcha, tiempo agotado)."""
+    if re.search(r"interrump|se reinici", motivo or "", re.I):
+        return "interrumpida"
+    return "datos" if _RE_ERROR_DE_DATOS.search(motivo or "") else "fuente"
+
+
+def _fallas_consulta(job: dict) -> tuple:
+    """(fuentes que no se pudieron consultar, causa principal) para explicárselo al proveedor."""
+    fallidas = []
+    for r in job.get("resultados") or []:
+        if isinstance(r, dict) and r.get("estado") == "no_consultada":
+            motivo = re.sub(r"^No se pudo consultar[^:]*:\s*", "", str(r.get("error") or "")).strip()
+            fallidas.append({"fuente": r.get("lista_nombre") or r.get("lista_id") or "",
+                             "sujeto": r.get("sujeto") or "", "motivo": motivo[:240],
+                             "causa": _causa_falla(motivo)})
+    if job.get("status") == "error" and re.search(r"interrump|reinici", job.get("resumen") or "", re.I):
+        causa = "interrumpida"
+    elif any(f["causa"] == "datos" for f in fallidas):
+        causa = "datos"
+    elif job.get("status") == "error" or fallidas:
+        causa = "fuente"
+    else:
+        causa = None
+    return fallidas, causa
+
+
 def _estado_consulta(job_id):
     """Resumen del avance de la consulta en listas para la pantalla del proveedor."""
     job = bus.get_job(job_id) if job_id else None
@@ -1253,6 +1438,8 @@ def _estado_consulta(job_id):
     hechas, total = db.contadores_job(job)
     total = job.get("total_listas") or total
     hechas = job.get("completadas") or hechas
+    terminada = job.get("status") in ("done", "error")
+    fallidas, causa = _fallas_consulta(job) if terminada else ([], None)
     return {
         "job_id": job_id,
         "status": job.get("status"),
@@ -1260,6 +1447,10 @@ def _estado_consulta(job_id):
         "total": total,
         "porcentaje": round(hechas / total * 100) if total else 0,
         "reporte_url": url_for("reporte", job_id=job_id) if job.get("status") == "done" else None,
+        "fallidas": fallidas,
+        "causa": causa,
+        # Con una falla, el proveedor puede reabrir la postulación, corregir y volver a enviar
+        "puede_corregir": bool(causa),
     }
 
 
@@ -1375,7 +1566,8 @@ def api_postulacion_enviar():
         **{k: datos[k] for k in ("ciudad", "tipo_empresa", "objeto_social", "fecha_constitucion") if datos.get(k)},
         "empresa_id": empresa["id"],
     }
-    reps_job = [{"nombre": r["nombre"], "cedula": r["cedula"], "tipo_documento": "CC",
+    reps_job = [{"nombre": r["nombre"], "cedula": r["cedula"],
+                 "tipo_documento": (r.get("tipo_documento") or "CC").upper(),
                  "fecha_expedicion": r["fecha_expedicion"], **({"cargo": r["cargo"]} if r.get("cargo") else {})}
                 for r in reps]
     try:
@@ -1385,6 +1577,28 @@ def api_postulacion_enviar():
         raise
     db.completar_envio_postulacion(empresa["id"], job_id)
     return jsonify({"ok": True, "consulta": _estado_consulta(job_id)})
+
+
+@app.route("/api/postulacion/reabrir", methods=["POST"])
+@rate_limit("10 per hour")
+@login_required
+def api_postulacion_reabrir():
+    """Vuelve la postulación a borrador cuando la verificación falló (reinicio, portal caído o
+    dato rechazado), para corregir los datos y enviarla de nuevo. Se conservan datos y PDF."""
+    usuario, empresa = get_current_user()
+    post = db.get_postulacion(empresa["id"])
+    if not post:
+        return jsonify({"error": "Esta cuenta no tiene una postulación."}), 404
+    if post["estado"] != "enviada":
+        return jsonify({"error": "La postulación no está enviada."}), 409
+    consulta = _estado_consulta(post.get("job_id"))
+    if consulta and consulta["status"] not in ("done", "error"):
+        return jsonify({"error": "La verificación sigue en curso: espera a que termine."}), 409
+    if consulta and not consulta["puede_corregir"]:
+        return jsonify({"error": "La verificación terminó sin fallas: no hace falta corregir nada."}), 409
+    if not db.reabrir_postulacion(empresa["id"]):
+        return jsonify({"error": "La postulación no está enviada."}), 409
+    return jsonify({"ok": True})
 
 
 @app.route("/api/postulacion/documento", methods=["POST"])
@@ -1406,18 +1620,28 @@ def api_postulacion_documento():
     if not f or not f.filename:
         return jsonify({"error": "No se envió ningún archivo."}), 400
     contenido = f.read()
+    if len(contenido) < 100:
+        return jsonify({"error": "El archivo PDF está vacío o corrupto."}), 400
     if not contenido.startswith(b"%PDF-") or not f.filename.lower().endswith(".pdf"):
         return jsonify({"error": "El documento debe ser un PDF."}), 400
     if len(contenido) > 20 * 1024 * 1024:
         return jsonify({"error": "El archivo supera 20 MB."}), 413
 
     datos = ext.extraer_camara_comercio(contenido)
+    if not isinstance(datos, dict):
+        datos = {"error": "No se pudo interpretar el PDF."}
     es_rut = datos.get("tipo_documento_fuente") == "RUT"
+    es_camara = (not es_rut) and bool(
+        datos.get("tipo_documento_fuente") == "CAMARA_COMERCIO"
+        or datos.get("representantes_legales")
+        or datos.get("objeto_social")
+        or datos.get("matricula")
+        or datos.get("camara_comercio")
+    )
     if tipo == "camara_comercio" and es_rut:
         return jsonify({"error": "Este documento es un RUT. Súbelo en la casilla del RUT y aquí el certificado "
                                  "de Cámara de Comercio."}), 400
-    if tipo == "rut" and not es_rut and not datos.get("error") and (datos.get("representantes_legales")
-                                                                  or datos.get("objeto_social")):
+    if tipo == "rut" and es_camara:
         return jsonify({"error": "Este documento parece un certificado de Cámara de Comercio. Súbelo en su "
                                  "casilla y aquí el RUT de la DIAN."}), 400
 
@@ -1428,15 +1652,323 @@ def api_postulacion_documento():
     doc_id = db.guardar_documento(empresa_id=empresa["id"], nombre_archivo=nombre, tipo=tipo,
                                   ruta=str(ruta), datos_extraidos=datos)
     # El OCR trae el NIT con o sin DV y con cualquier separador: se compara sin DV
+    error_ext = str(datos.get("error") or "").strip()
     nit_doc = separar_nit(datos.get("nit"), empresa.get("nit"))[0] if datos.get("nit") else ""
+    reconocido = (not error_ext) and (es_rut if tipo == "rut" else bool(datos.get("razon_social")))
     info = {"documento_id": doc_id, "archivo": nombre,
             "subido": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "reconocido": es_rut if tipo == "rut" else bool(datos.get("razon_social") and not datos.get("error")),
-            "nit": nit_doc}
+            "reconocido": reconocido,
+            "nit": nit_doc,
+            "error": error_ext}
     if not db.guardar_documento_postulacion(empresa["id"], tipo, info):
         return jsonify({"error": "La postulación ya fue enviada: los documentos ya no se cambian."}), 409
     return jsonify({"ok": True, "tipo": tipo, "datos": datos,
                     "documento": _info_documentos(empresa["id"], {tipo: info})[tipo]})
+
+
+# ── API: Autollenado y verificación con Croma API ────────────────
+def _clave_nombre_rep(nombre: str) -> str:
+    """Normaliza nombre sin tildes ni orden de palabras para evitar duplicados."""
+    n = unicodedata.normalize("NFD", str(nombre or ""))
+    n = "".join(c for c in n if unicodedata.category(c) != "Mn").upper()
+    return " ".join(sorted(w for w in re.split(r"\s+", n) if w))
+
+
+def _croma_error_response(exc: Exception, cc):
+    """Traduce excepciones de CromaError a JSON limpio (402/502/503) sin HTTP 500."""
+    credits_cls = getattr(cc, "CromaCreditsError", ())
+    auth_cls = getattr(cc, "CromaAuthError", ())
+    upstream_cls = getattr(cc, "CromaUpstreamError", ())
+    if credits_cls and isinstance(exc, credits_cls):
+        return jsonify({"ok": False, "error": "Sin créditos disponibles en Croma API."}), 402
+    if auth_cls and isinstance(exc, auth_cls):
+        return jsonify({"ok": False, "error": "Servicio Croma API no autorizado o mal configurado."}), 503
+    if upstream_cls and isinstance(exc, upstream_cls):
+        return jsonify({"ok": False, "error": "La fuente consultada por Croma API no respondió correctamente."}), 502
+    return jsonify({"ok": False, "error": "No se pudo completar la consulta en Croma API."}), 502
+
+
+def _merge_rues_en_borrador(empresa_id: int, empresa_norm: dict) -> tuple[bool, int]:
+    """Pre-llena de forma NO destructiva el borrador de la postulación actual en SQLite."""
+    post = db.get_postulacion(empresa_id)
+    if not post or post.get("estado") != "borrador":
+        return False, 0
+
+    datos = dict(post.get("datos") or {})
+    cambios = False
+
+    candidatos_datos = {
+        "razon_social": _texto(empresa_norm.get("razon_social"), 150),
+        "tipo_empresa": _texto(empresa_norm.get("organizacion_juridica"), 50),
+    }
+    fecha_mat = empresa_norm.get("fecha_matricula")
+    if fecha_mat:
+        try:
+            candidatos_datos["fecha_constitucion"] = _normalizar_fecha(fecha_mat)
+        except ValueError:
+            pass
+
+    for k, val in candidatos_datos.items():
+        if val and not datos.get(k) and not _RE_TEXTO_PROHIBIDO.search(val):
+            datos[k] = val
+            cambios = True
+
+    reps = [dict(r) for r in (post.get("representantes") or []) if isinstance(r, dict)]
+    por_cedula = {}
+    por_nombre = {}
+    for rep in reps:
+        ced = str(rep.get("cedula") or "").strip().upper()
+        if ced:
+            por_cedula[ced] = rep
+        cnom = _clave_nombre_rep(rep.get("nombre") or "")
+        if cnom:
+            por_nombre[cnom] = rep
+
+    agregados = 0
+    for r in (empresa_norm.get("representantes_legales") or []):
+        if not isinstance(r, dict):
+            continue
+        nombre_rep = _texto(r.get("nombre"), 120)
+        if nombre_rep and _RE_TEXTO_PROHIBIDO.search(nombre_rep):
+            nombre_rep = ""
+        tipo_doc = str(r.get("tipo_documento") or "CC").strip().upper() or "CC"
+        if tipo_doc not in _TIPOS_DOC_REP:
+            tipo_doc = "CC"
+        raw_doc = r.get("numero_documento") or r.get("cedula") or ""
+        try:
+            ced_rep = _normalizar_documento(raw_doc, tipo_doc) if raw_doc else ""
+        except ValueError:
+            ced_rep = ""
+        cargo_rep = _texto(r.get("cargo"), 80)
+        if cargo_rep and _RE_TEXTO_PROHIBIDO.search(cargo_rep):
+            cargo_rep = ""
+
+        if not nombre_rep and not ced_rep:
+            continue
+
+        cnom = _clave_nombre_rep(nombre_rep)
+        existente = (por_cedula.get(ced_rep) if ced_rep else None) or (por_nombre.get(cnom) if cnom else None)
+        if existente is not None:
+            # Completar solo campos vacíos sin sobrescribir lo que editó el usuario
+            if nombre_rep and not existente.get("nombre"):
+                existente["nombre"] = nombre_rep
+                cambios = True
+            if ced_rep and not existente.get("cedula"):
+                existente["cedula"] = ced_rep
+                por_cedula[ced_rep] = existente
+                cambios = True
+            if cargo_rep and not existente.get("cargo"):
+                existente["cargo"] = cargo_rep
+                cambios = True
+            if tipo_doc and (not existente.get("tipo_documento") or (existente.get("tipo_documento") == "CC" and tipo_doc != "CC")):
+                existente["tipo_documento"] = tipo_doc
+                cambios = True
+        elif len(reps) < MAX_REPRESENTANTES:
+            nuevo = {"tipo_documento": tipo_doc}
+            if nombre_rep:
+                nuevo["nombre"] = nombre_rep
+            if ced_rep:
+                nuevo["cedula"] = ced_rep
+            if cargo_rep:
+                nuevo["cargo"] = cargo_rep
+            reps.append(nuevo)
+            if ced_rep:
+                por_cedula[ced_rep] = nuevo
+            if cnom:
+                por_nombre[cnom] = nuevo
+            agregados += 1
+            cambios = True
+
+    if not cambios:
+        return False, 0
+
+    datos_limpios, reps_limpios, errores = _limpiar_postulacion({"datos": datos, "representantes": reps})
+    if errores:
+        return False, 0
+    return bool(db.guardar_postulacion(empresa_id, datos_limpios, reps_limpios)), agregados
+
+
+def _interpretar_registraduria_croma(raw) -> dict:
+    payload = raw if isinstance(raw, dict) else {}
+    inner = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    person = inner.get("person") if isinstance(inner.get("person"), dict) else {}
+    raw_status = str(
+        inner.get("status")
+        or inner.get("vital_status")
+        or inner.get("estado")
+        or person.get("status")
+        or person.get("vital_status")
+        or payload.get("status")
+        or payload.get("vital_status")
+        or payload.get("estado")
+        or ""
+    ).strip().upper()
+
+    if raw_status in ("ALIVE", "VIGENTE", "ACTIVA"):
+        estado = "ALIVE"
+    elif raw_status in ("DECEASED", "FALLECIDO", "CANCELADA_MUERTE") or "DECEASED" in raw_status or "MUERTE" in raw_status or "FALLEC" in raw_status:
+        estado = "DECEASED"
+    elif raw_status in ("NO_ENCONTRADA", "NOT_FOUND", "NO_EXISTE") or "NOT_FOUND" in raw_status or "NO_ENCONTRAD" in raw_status or inner.get("found") is False or payload.get("found") is False:
+        estado = "NO_ENCONTRADA"
+    else:
+        estado = raw_status or "NO_ENCONTRADA"
+
+    return {
+        "consultada": True,
+        "status": estado,
+        "estado": estado,
+        "raw": payload,
+    }
+
+
+def _interpretar_pep_croma(raw) -> dict:
+    payload = raw if isinstance(raw, dict) else {}
+    inner = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    person = inner.get("person") if isinstance(inner.get("person"), dict) else {}
+    if isinstance(inner.get("results"), list) and inner["results"] and isinstance(inner["results"][0], dict):
+        first = inner["results"][0]
+    else:
+        first = {}
+
+    def _pick(*keys):
+        for src in (inner, person, payload, first):
+            if isinstance(src, dict):
+                for k in keys:
+                    if src.get(k) not in (None, ""):
+                        return src[k]
+        return None
+
+    exposed_now = bool(_pick("exposed_now", "is_pep", "pep_activo"))
+    related_now = bool(_pick("related_to_exposed_now", "related_pep", "familiar_pep"))
+    exposed_before = bool(_pick("exposed_before", "was_exposed"))
+    nombre = str(_pick("nombre", "name", "full_name", "fullName") or "").strip()
+
+    return {
+        "consultada": True,
+        "exposed_now": exposed_now,
+        "related_to_exposed_now": related_now,
+        "exposed_before": exposed_before,
+        "nombre": nombre,
+        "raw": payload,
+    }
+
+
+@app.route("/api/croma/estado")
+@login_required
+def api_croma_estado():
+    cc = _get_croma()
+    disponible = False
+    if cc is not None:
+        try:
+            disponible = bool(cc.croma_disponible())
+        except Exception:
+            disponible = False
+    return jsonify({"disponible": disponible})
+
+
+@app.route("/api/croma/autollenar-empresa", methods=["POST"])
+@rate_limit("30 per hour")
+@login_required
+def api_croma_autollenar_empresa():
+    usuario, empresa = get_current_user()
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        data = {}
+
+    nit_cuenta = (empresa or {}).get("nit") or ""
+    nit_entrada = str(data.get("nit") or "").strip()
+    nit, _dv = separar_nit(nit_entrada or nit_cuenta, nit_cuenta)
+    if not re.fullmatch(r"\d{6,15}", nit):
+        return jsonify({"ok": False, "error": "NIT inválido o no disponible."}), 400
+
+    cc = _get_croma()
+    if cc is None or not cc.croma_disponible():
+        return jsonify({"ok": False, "error": "Croma API no está configurada o disponible."}), 503
+
+    croma_err = getattr(cc, "CromaError", Exception)
+    try:
+        raw = cc.consultar_rues_por_nit(nit)
+        empresa_norm = cc.normalizar_rues_empresa(raw)
+    except croma_err as exc:
+        return _croma_error_response(exc, cc)
+
+    if not isinstance(empresa_norm, dict) or not empresa_norm.get("encontrado"):
+        return jsonify({
+            "ok": False,
+            "encontrado": False,
+            "empresa": empresa_norm if isinstance(empresa_norm, dict) else {"encontrado": False},
+            "error": "No se encontró información en RUES para ese NIT.",
+        }), 404
+
+    resp = {"ok": True, "empresa": empresa_norm}
+    if data.get("guardar_borrador") and empresa:
+        actualizado, agregados = _merge_rues_en_borrador(empresa["id"], empresa_norm)
+        resp["borrador_actualizado"] = actualizado
+        resp["representantes_agregados"] = agregados
+    return jsonify(resp)
+
+
+@app.route("/api/croma/autollenar-persona", methods=["POST"])
+@rate_limit("60 per hour")
+@login_required
+def api_croma_autollenar_persona():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "error": "Cuerpo JSON inválido."}), 400
+
+    tipo_doc = str(data.get("tipo_documento") or "CC").strip().upper() or "CC"
+    if tipo_doc not in _TIPOS_DOC_REP:
+        return jsonify({"ok": False, "error": "Tipo de documento inválido (usa CC, CE, PA, PPT, PEP o TI)."}), 400
+
+    raw_num = data.get("numero_documento") if data.get("numero_documento") not in (None, "") else data.get("cedula")
+    if not raw_num:
+        return jsonify({"ok": False, "error": "El número de documento es obligatorio."}), 400
+    try:
+        num_doc = _normalizar_documento(raw_num, tipo_doc)
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    cc = _get_croma()
+    if cc is None or not cc.croma_disponible():
+        return jsonify({"ok": False, "error": "Croma API no está configurada o disponible."}), 503
+
+    croma_err = getattr(cc, "CromaError", Exception)
+    alertas = []
+
+    try:
+        if tipo_doc == "CC" and re.fullmatch(r"[1-9]\d{4,11}", num_doc):
+            reg_raw = cc.consultar_registraduria(num_doc)
+            registraduria = _interpretar_registraduria_croma(reg_raw)
+            if registraduria["estado"] == "DECEASED":
+                alertas.append({"codigo": "CEDULA_FALLECIDO", "nivel": "alto", "texto": "Cédula cancelada (fallecido)"})
+            elif registraduria["estado"] == "NO_ENCONTRADA":
+                alertas.append({"codigo": "CEDULA_NO_ENCONTRADA", "nivel": "medio", "texto": "Cédula no encontrada en Registraduría"})
+        else:
+            registraduria = {
+                "consultada": False,
+                "status": "NO_APLICA",
+                "estado": "NO_APLICA",
+                "motivo": "Registraduría solo aplica para CC de 5 a 12 dígitos sin cero inicial.",
+            }
+
+        pep_raw = cc.consultar_pep(num_doc)
+        pep = _interpretar_pep_croma(pep_raw)
+        if pep["exposed_now"]:
+            alertas.append({"codigo": "PEP_ACTIVO", "nivel": "medio", "texto": "PEP activo"})
+        if pep["related_to_exposed_now"]:
+            alertas.append({"codigo": "FAMILIAR_PEP", "nivel": "medio", "texto": "Familiar PEP"})
+    except croma_err as exc:
+        return _croma_error_response(exc, cc)
+
+    return jsonify({
+        "ok": True,
+        "tipo_documento": tipo_doc,
+        "numero_documento": num_doc,
+        "nombre": pep.get("nombre") or "",
+        "registraduria": registraduria,
+        "pep": pep,
+        "alertas": alertas,
+    })
 
 
 @app.route("/documentos/<int:empresa_id>/<tipo>")
@@ -1480,6 +2012,9 @@ def api_admin_postulaciones():
             "creada": p["created_at"], "enviada": p.get("enviada_at"),
             "consulta": _estado_consulta(p.get("job_id")),
             "documentos": _info_documentos(p["empresa_id"], p.get("documentos")),
+            # Verificaciones que fallaron y el proveedor reabrió para corregir
+            "intentos_anteriores": [{"reporte_url": c["reporte_url"], "causa": c["causa"]}
+                                    for c in map(_estado_consulta, p.get("jobs_anteriores") or []) if c],
         })
     return jsonify(out)
 

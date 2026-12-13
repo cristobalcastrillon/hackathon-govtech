@@ -5,14 +5,20 @@ const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
 const PASOS = ['cuenta', 'empresa', 'representantes', 'enviar'];
 const CAMPOS_EMPRESA = ['razon_social', 'ciudad', 'direccion', 'tipo_empresa', 'fecha_constitucion', 'objeto_social'];
-const CAMPOS_REP = ['nombre', 'cargo', 'cedula', 'fecha_expedicion'];
+const CAMPOS_REP = ['nombre', 'cargo', 'tipo_documento', 'cedula', 'fecha_expedicion'];
+const CAMPOS_REP_CONTENIDO = ['nombre', 'cargo', 'cedula', 'fecha_expedicion'];
+const MAX_REPS = 10;
+const DOCS_ALFANUM = new Set(['PA', 'CE', 'PPT', 'PEP']);
 const ETIQUETAS = {
   razon_social: 'Razón social', ciudad: 'Ciudad', direccion: 'Dirección', tipo_empresa: 'Tipo de sociedad',
   fecha_constitucion: 'Fecha de constitución', objeto_social: 'Objeto social',
-  nombre: 'Nombre', cargo: 'Cargo', cedula: 'Cédula', fecha_expedicion: 'Fecha de expedición',
+  nombre: 'Nombre', cargo: 'Cargo', tipo_documento: 'Tipo de documento', cedula: 'Documento', fecha_expedicion: 'Fecha de expedición',
 };
 
-const state = { estado: null, nit: '', datos: {}, reps: [], documentos: {}, consulta: null, sondeo: null };
+const state = {
+  estado: null, nit: '', datos: {}, reps: [], documentos: {}, consulta: null, sondeo: null,
+  cromaDisponible: false, cromaAutoIntentado: false, ruesEmpresa: null, repVerificaciones: {},
+};
 
 // ── Utilidades ─────────────────────────────────────────────────────
 async function api(url, { method = 'GET', json, form } = {}) {
@@ -82,7 +88,10 @@ function mostrarErroresCampos(campos) {
     const m = clave.match(/^rep\.(\d+)\.(\w+)$/);
     if (m) {
       // El servidor numera solo los representantes con datos (los bloques vacíos no se envían)
-      const fs = $$('#lista-reps .rep').filter(f => $$('[data-r]', f).some(i => i.value.trim()))[Number(m[1])];
+      const fs = $$('#lista-reps .rep').filter(f => CAMPOS_REP_CONTENIDO.some(k => {
+        const el = $(`[data-r="${k}"]`, f);
+        return el && el.value.trim();
+      }))[Number(m[1])];
       if (fs) marcarError($(`[data-err-r="${m[2]}"]`, fs), $(`[data-r="${m[2]}"]`, fs), msg);
       paso = paso || 'representantes';
     } else if (clave === 'representantes') {
@@ -155,6 +164,11 @@ function leerReps() {
   return $$('#lista-reps .rep').map(fs => {
     const r = {};
     $$('[data-r]', fs).forEach(i => { const v = i.value.trim(); if (v) r[i.dataset.r] = v; });
+    const tieneContenido = CAMPOS_REP_CONTENIDO.some(k => r[k]);
+    if (!tieneContenido) return {};
+    if (!r.tipo_documento && fs.dataset.tipoDocumento) {
+      r.tipo_documento = fs.dataset.tipoDocumento;
+    }
     return r;
   });
 }
@@ -168,11 +182,28 @@ let _contadorRep = 0;
 function agregarRep(r = {}) {
   const fs = $('#tpl-rep').content.firstElementChild.cloneNode(true);
   const n = ++_contadorRep;
+  const tipoDoc = String(r.tipo_documento || 'CC').trim().toUpperCase() || 'CC';
+  fs.dataset.tipoDocumento = tipoDoc;
   $$('[data-r]', fs).forEach(i => {
     i.id = `rep${n}-${i.dataset.r}`;
     i.previousElementSibling.htmlFor = i.id;
-    i.value = r[i.dataset.r] || '';
+    i.value = i.dataset.r === 'tipo_documento' ? tipoDoc : (r[i.dataset.r] || '');
   });
+  const selTipo = $('[data-r="tipo_documento"]', fs);
+  if (selTipo) {
+    selTipo.addEventListener('change', () => { fs.dataset.tipoDocumento = selTipo.value || 'CC'; });
+  }
+  const cromaBar = $('.rep-croma-bar', fs);
+  if (cromaBar) {
+    cromaBar.hidden = !state.cromaDisponible;
+    const btnVer = $('.btn-verificar-rep', fs);
+    if (btnVer) btnVer.addEventListener('click', () => verificarPersonaRep(fs));
+    const docLimpio = limpiarDoc(r.cedula || r.numero_documento || '', tipoDoc);
+    const claveVer = docLimpio ? `${tipoDoc}:${docLimpio}` : '';
+    if (claveVer && state.repVerificaciones[claveVer]) {
+      pintarBadgesRep($('.rep-badges', fs), state.repVerificaciones[claveVer]);
+    }
+  }
   $('.quitar', fs).addEventListener('click', () => { fs.remove(); numerarReps(); });
   $('#lista-reps').appendChild(fs);
   numerarReps();
@@ -252,6 +283,11 @@ async function guardarBorrador() {
 
 // ── Autocompletar con RUT o Cámara de Comercio ─────────────────────
 function soloDigitos(s) { return String(s || '').split('-')[0].replace(/\D/g, ''); }
+function limpiarDoc(s, tipo) {
+  const t = String(tipo || 'CC').trim().toUpperCase();
+  const raw = String(s || '').trim().toUpperCase();
+  return DOCS_ALFANUM.has(t) ? raw.replace(/[^0-9A-Z]/g, '') : soloDigitos(raw);
+}
 
 const NOMBRE_DOC = { rut: 'RUT', camara_comercio: 'certificado de Cámara de Comercio' };
 
@@ -328,15 +364,27 @@ async function subirDocumento(tipo, archivo) {
   // Representantes: el mismo nombre se completa (p. ej. la cédula de la Cámara); los demás se agregan
   const extraidos = (Array.isArray(d.representantes_legales) ? d.representantes_legales : [])
     .filter(r => r && String(r.nombre || '').trim())
-    .map(r => ({ nombre: String(r.nombre).trim(), cargo: String(r.cargo || '').trim(),
-                 cedula: soloDigitos(r.cedula || r.numero_documento) }));
+    .map(r => {
+      const tipoDoc = String(r.tipo_documento || 'CC').trim().toUpperCase() || 'CC';
+      return {
+        nombre: String(r.nombre).trim(),
+        cargo: String(r.cargo || '').trim(),
+        tipo_documento: tipoDoc,
+        cedula: limpiarDoc(r.cedula || r.numero_documento, tipoDoc),
+      };
+    });
   const reps = leerReps().filter(r => Object.keys(r).length);
   let nuevos = 0, completados = 0;
   extraidos.forEach(x => {
     const igual = reps.find(r => claveNombre(r.nombre) === claveNombre(x.nombre));
     if (!igual) { reps.push(x); nuevos++; return; }
     let cambio = false;
-    ['cedula', 'cargo'].forEach(k => { if (x[k] && !igual[k]) { igual[k] = x[k]; cambio = true; } });
+    ['cedula', 'cargo', 'tipo_documento'].forEach(k => {
+      if (x[k] && (!igual[k] || (k === 'tipo_documento' && igual[k] === 'CC' && x[k] !== 'CC'))) {
+        igual[k] = x[k];
+        cambio = true;
+      }
+    });
     if (cambio) completados++;
   });
   state.reps = reps;
@@ -359,12 +407,327 @@ async function subirDocumento(tipo, archivo) {
   }
 }
 
+// ── Autollenado y verificación con Croma API (RUES + CC/PEP) ───────
+function _crearBadge(texto, tipo = 'info') {
+  const span = document.createElement('span');
+  span.className = `croma-badge croma-badge-${tipo}`;
+  span.textContent = texto;
+  return span;
+}
+
+function _formatoCOP(valor) {
+  if (valor === null || valor === undefined || valor === '') return null;
+  const num = Number(valor);
+  if (!Number.isFinite(num)) return null;
+  try {
+    return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(num);
+  } catch (e) {
+    return `$${Math.round(num).toLocaleString('es-CO')}`;
+  }
+}
+
+function _fechaDDMMAAAA(v) {
+  const s = String(v || '').trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+  return '';
+}
+
+function _setEstadoCroma(clase, msg) {
+  ['#croma-rues-status', '#croma-reps-status'].forEach(sel => {
+    const el = $(sel);
+    if (!el) return;
+    el.className = 'croma-status' + (clase ? ` ${clase}` : '');
+    el.textContent = msg || '';
+  });
+}
+
+function pintarTarjetaRues(emp) {
+  const card = $('#croma-rues-card');
+  if (!card) return;
+  card.textContent = '';
+  if (!emp || !emp.encontrado) { card.hidden = true; return; }
+
+  const head = document.createElement('div');
+  head.className = 'croma-card-head';
+  const left = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'croma-card-title';
+  title.textContent = emp.razon_social || 'Información RUES (Croma)';
+  const sub = document.createElement('div');
+  sub.className = 'croma-card-sub';
+  const nitTxt = emp.nit ? `NIT ${emp.nit}${emp.dv ? '-' + emp.dv : ''}` : '';
+  const siglaTxt = emp.sigla ? ` · Sigla: ${emp.sigla}` : '';
+  sub.textContent = `${nitTxt}${siglaTxt} · Fuente: RUES (Croma API)`.replace(/^\s*·\s*/, '');
+  left.append(title, sub);
+
+  const estadoMat = String(emp.estado_matricula || '').trim().toUpperCase();
+  const esActiva = estadoMat === 'ACTIVA';
+  head.append(left, _crearBadge(estadoMat ? `Matrícula ${estadoMat}` : 'Estado no informado', esActiva ? 'ok' : 'danger'));
+  card.appendChild(head);
+
+  // Alertas destacadas
+  const alertas = [];
+  const anoActual = new Date().getFullYear();
+  const ultRen = emp.ultimo_ano_renovado ? Number(emp.ultimo_ano_renovado) : null;
+  if (emp.extincion_dominio === true) {
+    alertas.push({ tipo: 'danger', texto: 'Alerta crítica: la empresa registra anotación de extinción de dominio en RUES.' });
+  }
+  if (estadoMat && !esActiva) {
+    alertas.push({ tipo: 'danger', texto: `Matrícula mercantil no activa (${estadoMat}).` });
+  }
+  if (!ultRen || ultRen < anoActual - 1) {
+    alertas.push({ tipo: 'warn', texto: ultRen ? `Matrícula vencida: último año renovado ${ultRen}.` : 'Sin año de renovación registrado en RUES.' });
+  }
+  if (alertas.length) {
+    const wrap = document.createElement('div');
+    wrap.className = 'croma-alerts';
+    alertas.forEach(a => {
+      const div = document.createElement('div');
+      div.className = `croma-alert croma-alert-${a.tipo}`;
+      div.textContent = a.texto;
+      wrap.appendChild(div);
+    });
+    card.appendChild(wrap);
+  }
+
+  // Datos mercantiles
+  const ciiusTxt = Array.isArray(emp.ciius) && emp.ciius.length
+    ? emp.ciius.join(', ')
+    : [emp.ciiu_principal, emp.ciiu_secundario].filter(Boolean).join(', ');
+  const pares = [
+    ['Cámara de Comercio', emp.camara_comercio],
+    ['Matrícula', emp.matricula],
+    ['Último año renovado', ultRen ? String(ultRen) : ''],
+    ['Organización jurídica', emp.organizacion_juridica],
+    ['Fecha de matrícula', emp.fecha_matricula],
+    ['CIIU', ciiusTxt],
+  ].filter(([, v]) => v);
+  if (pares.length) {
+    const grid = document.createElement('div');
+    grid.className = 'croma-grid';
+    pares.forEach(([k, v]) => {
+      const box = document.createElement('div');
+      box.className = 'croma-kv';
+      const dk = document.createElement('div');
+      dk.className = 'croma-k';
+      dk.textContent = k;
+      const dv = document.createElement('div');
+      dv.className = 'croma-v';
+      dv.textContent = String(v);
+      box.append(dk, dv);
+      grid.appendChild(box);
+    });
+    card.appendChild(grid);
+  }
+
+  // Resumen financiero si existe
+  const fin = emp.financieros;
+  if (fin && typeof fin === 'object') {
+    const finPares = [
+      ['Activos', _formatoCOP(fin.activos)],
+      ['Pasivos', _formatoCOP(fin.pasivos)],
+      ['Patrimonio', _formatoCOP(fin.patrimonio)],
+      ['Ingresos', _formatoCOP(fin.ingresos)],
+      ['Utilidad', _formatoCOP(fin.utilidad)],
+    ].filter(([, v]) => v);
+    if (finPares.length) {
+      const finBox = document.createElement('div');
+      finBox.className = 'croma-fin';
+      const ft = document.createElement('div');
+      ft.className = 'croma-fin-title';
+      ft.textContent = fin.ano ? `Resumen financiero reportado (${fin.ano})` : 'Resumen financiero reportado';
+      const fgrid = document.createElement('div');
+      fgrid.className = 'croma-grid';
+      finPares.forEach(([k, v]) => {
+        const box = document.createElement('div');
+        box.className = 'croma-kv';
+        const dk = document.createElement('div');
+        dk.className = 'croma-k';
+        dk.textContent = k;
+        const dv = document.createElement('div');
+        dv.className = 'croma-v';
+        dv.textContent = v;
+        box.append(dk, dv);
+        fgrid.appendChild(box);
+      });
+      finBox.append(ft, fgrid);
+      card.appendChild(finBox);
+    }
+  }
+
+  card.hidden = false;
+}
+
+async function autocompletarConRues({ automatico = false } = {}) {
+  if (!state.cromaDisponible || state.estado !== 'borrador') return;
+  const botones = [$('#btn-croma-rues'), $('#btn-croma-rues-reps')].filter(Boolean);
+  botones.forEach(b => { b.disabled = true; });
+  _setEstadoCroma('', 'Consultando RUES en Croma…');
+
+  const { ok, status, data } = await api('/api/croma/autollenar-empresa', {
+    method: 'POST',
+    json: { guardar_borrador: true },
+  });
+  botones.forEach(b => { b.disabled = false; });
+  if (status === 401) { location.href = '/login'; return; }
+  if (!ok || !data.ok || !data.empresa) {
+    const msg = data.error || 'No se pudo consultar RUES en Croma.';
+    _setEstadoCroma(automatico ? '' : 'error', automatico ? `RUES automático no disponible: ${msg}` : msg);
+    return;
+  }
+
+  const emp = data.empresa;
+  state.ruesEmpresa = emp;
+  pintarTarjetaRues(emp);
+
+  // Llenado NO destructivo de datos de la empresa
+  const empresa = leerEmpresa();
+  let llenadosEmp = 0;
+  const mapaEmp = {
+    razon_social: String(emp.razon_social || '').trim(),
+    tipo_empresa: String(emp.organizacion_juridica || '').trim().slice(0, 50),
+    fecha_constitucion: _fechaDDMMAAAA(emp.fecha_matricula),
+  };
+  Object.entries(mapaEmp).forEach(([k, v]) => {
+    if (v && !empresa[k]) { empresa[k] = v; llenadosEmp++; }
+  });
+  state.datos = empresa;
+  pintarEmpresa();
+
+  // Auto-poblar representantes legales evitando duplicados por número de documento o nombre
+  const extraidos = (Array.isArray(emp.representantes_legales) ? emp.representantes_legales : [])
+    .filter(r => r && (String(r.nombre || '').trim() || String(r.numero_documento || r.cedula || '').trim()))
+    .map(r => {
+      const tipoDoc = String(r.tipo_documento || 'CC').trim().toUpperCase() || 'CC';
+      return {
+        nombre: String(r.nombre || '').trim(),
+        cargo: String(r.cargo || '').trim(),
+        tipo_documento: tipoDoc,
+        cedula: limpiarDoc(r.numero_documento || r.cedula, tipoDoc),
+      };
+    });
+
+  const reps = leerReps().filter(r => Object.keys(r).length);
+  let nuevos = 0, completados = 0;
+  extraidos.forEach(x => {
+    const igual = reps.find(r =>
+      (x.cedula && r.cedula && limpiarDoc(r.cedula, r.tipo_documento) === x.cedula)
+      || (x.nombre && r.nombre && claveNombre(r.nombre) === claveNombre(x.nombre))
+    );
+    if (!igual) {
+      if (reps.length < MAX_REPS) { reps.push(x); nuevos++; }
+      return;
+    }
+    let cambio = false;
+    ['nombre', 'cedula', 'cargo', 'tipo_documento'].forEach(k => {
+      if (x[k] && (!igual[k] || (k === 'tipo_documento' && igual[k] === 'CC' && x[k] !== 'CC'))) {
+        igual[k] = x[k];
+        cambio = true;
+      }
+    });
+    if (cambio) completados++;
+  });
+  state.reps = reps;
+  pintarReps();
+
+  const partes = [];
+  if (llenadosEmp) partes.push(`${llenadosEmp} campo(s) de la empresa`);
+  if (nuevos) partes.push(`${nuevos} representante(s) legal(es)`);
+  if (completados) partes.push(`datos de ${completados} representante(s)`);
+  _setEstadoCroma('ok', partes.length
+    ? `RUES cargado: se completaron ${partes.join(', ')}.`
+    : 'Información RUES consultada (sin campos vacíos por completar).');
+}
+
+function pintarBadgesRep(contenedor, resultado) {
+  if (!contenedor) return;
+  contenedor.textContent = '';
+  if (!resultado) return;
+  if (resultado.error) {
+    contenedor.appendChild(_crearBadge(resultado.error, 'danger'));
+    return;
+  }
+
+  const reg = resultado.registraduria || {};
+  const est = String(reg.estado || reg.status || '').toUpperCase();
+  if (reg.consultada) {
+    if (est === 'ALIVE') contenedor.appendChild(_crearBadge('Cédula vigente', 'ok'));
+    else if (est === 'DECEASED') contenedor.appendChild(_crearBadge('Cédula cancelada (fallecido)', 'danger'));
+    else if (est === 'NO_ENCONTRADA') contenedor.appendChild(_crearBadge('Cédula no encontrada', 'warn'));
+    else if (est) contenedor.appendChild(_crearBadge(`Registraduría: ${est}`, 'info'));
+  }
+
+  const pep = resultado.pep || {};
+  if (pep.consultada) {
+    if (pep.exposed_now) contenedor.appendChild(_crearBadge('PEP activo', 'danger'));
+    if (pep.related_to_exposed_now) contenedor.appendChild(_crearBadge('Familiar PEP', 'warn'));
+    if (!pep.exposed_now && !pep.related_to_exposed_now) {
+      contenedor.appendChild(_crearBadge('Sin alerta PEP', 'ok'));
+    }
+  }
+}
+
+async function verificarPersonaRep(fs) {
+  const btn = $('.btn-verificar-rep', fs);
+  const badges = $('.rep-badges', fs);
+  const tipoEl = $('[data-r="tipo_documento"]', fs);
+  const docEl = $('[data-r="cedula"]', fs);
+  const nomEl = $('[data-r="nombre"]', fs);
+  const tipoDoc = String((tipoEl && tipoEl.value) || fs.dataset.tipoDocumento || 'CC').trim().toUpperCase() || 'CC';
+  const numDoc = limpiarDoc(docEl ? docEl.value : '', tipoDoc);
+  if (!numDoc) {
+    pintarBadgesRep(badges, { error: 'Ingresa el número de documento para verificar.' });
+    if (docEl) docEl.focus();
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (badges) {
+    badges.textContent = '';
+    badges.appendChild(_crearBadge('Verificando CC/PEP…', 'info'));
+  }
+
+  const { ok, status, data } = await api('/api/croma/autollenar-persona', {
+    method: 'POST',
+    json: { tipo_documento: tipoDoc, numero_documento: numDoc },
+  });
+  if (btn) btn.disabled = false;
+  if (status === 401) { location.href = '/login'; return; }
+  if (!ok || !data.ok) {
+    pintarBadgesRep(badges, { error: data.error || 'No se pudo verificar el documento.' });
+    return;
+  }
+
+  state.repVerificaciones[`${tipoDoc}:${numDoc}`] = data;
+  pintarBadgesRep(badges, data);
+  if (data.nombre && nomEl && !nomEl.value.trim()) {
+    nomEl.value = data.nombre;
+  }
+}
+
+async function verificarEstadoCroma() {
+  const { ok, data } = await api('/api/croma/estado');
+  state.cromaDisponible = !!(ok && data && data.disponible);
+  const barEmp = $('#croma-rues-bar');
+  const barReps = $('#croma-reps-bar');
+  if (barEmp) barEmp.hidden = !state.cromaDisponible;
+  if (barReps) barReps.hidden = !state.cromaDisponible;
+  $$('#lista-reps .rep-croma-bar').forEach(el => { el.hidden = !state.cromaDisponible; });
+  if (state.cromaDisponible && state.estado === 'borrador' && state.reps.length === 0 && !state.cromaAutoIntentado) {
+    state.cromaAutoIntentado = true;
+    await autocompletarConRues({ automatico: true });
+  }
+}
+
 // ── Estado después del envío ───────────────────────────────────────
 function pintarEstado() {
   const c = state.consulta;
   $('#estado-fecha').textContent = state.enviada_at
     ? `Enviada el ${new Date(state.enviada_at).toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' })}` : '';
   $('#enviada').hidden = false;
+  $('#paso-estado').hidden = false;
   const relleno = $('#progreso-relleno');
   const detalle = $('#estado-detalle');
   const btn = $('#btn-reporte');
@@ -372,28 +735,115 @@ function pintarEstado() {
     detalle.textContent = 'La verificación está por iniciar.';
     return;
   }
+  state.consultaAnterior = c;
+  pintarFallas(c);
   relleno.style.width = `${c.porcentaje || 0}%`;
   $('#progreso').setAttribute('aria-valuenow', c.porcentaje || 0);
   if (c.status === 'done') {
     $('#estado-titulo').textContent = 'Verificación terminada';
-    detalle.textContent = 'Ya puedes ver el reporte con el resultado de cada lista consultada.';
+    detalle.textContent = c.fallidas && c.fallidas.length
+      ? `Ya puedes ver el reporte. ${TEXTO_CAUSA[c.causa] || ''}`
+      : 'Ya puedes ver el reporte con el resultado de cada lista consultada.';
     relleno.style.width = '100%';
     btn.href = c.reporte_url; btn.hidden = false;
   } else if (c.status === 'error') {
     $('#estado-titulo').textContent = 'La verificación tuvo un problema';
-    detalle.textContent = 'Algunas fuentes no respondieron. El equipo de cumplimiento revisará tu postulación.';
+    detalle.textContent = TEXTO_CAUSA[c.causa] || TEXTO_CAUSA.fuente;
   } else {
     detalle.textContent = `Consultando fuentes: ${c.completadas || 0} de ${c.total || '…'}. Puede tardar varios minutos; puedes cerrar esta página y volver después.`;
   }
 }
 
+// Qué pasó, en palabras del proveedor, según la causa que calcula el servidor
+const TEXTO_CAUSA = {
+  interrumpida: 'La verificación se interrumpió porque el servidor se reinició mientras consultaba. '
+    + 'No fue por tus datos: vuelve a enviar la postulación para repetirla.',
+  datos: 'Una fuente rechazó un dato de la postulación (abajo verás cuál). Revisa el número de documento '
+    + 'o la fecha de expedición, corrígelo y vuelve a enviar.',
+  fuente: 'Algunas fuentes oficiales no respondieron (portal caído, captcha o tiempo agotado). No es un problema '
+    + 'de tus datos: el equipo de cumplimiento revisará esas fuentes. Si quieres, puedes volver a enviar para repetirlas.',
+};
+
+function pintarFallas(c) {
+  const lista = $('#estado-fallas');
+  const acciones = $('#acciones-falla');
+  lista.replaceChildren();
+  const fallidas = (c && c.fallidas) || [];
+  fallidas.forEach(f => {
+    const li = document.createElement('li');
+    if (f.causa === 'datos') li.className = 'causa-datos';
+    li.textContent = `${f.fuente}${f.sujeto ? ` (${f.sujeto})` : ''}: ${f.motivo || 'no respondió'}`;
+    lista.appendChild(li);
+  });
+  lista.hidden = !fallidas.length;
+  acciones.hidden = !(c && c.puede_corregir);
+  // Si un dato fue rechazado, corregir es lo principal; si no, repetir el envío
+  $('#btn-corregir').className = c && c.causa === 'datos' ? 'btn' : 'btn secundario';
+  $('#btn-reintentar').className = c && c.causa === 'datos' ? 'btn secundario' : 'btn';
+}
+
+async function reabrir() {
+  const { ok, data } = await api('/api/postulacion/reabrir', { method: 'POST' });
+  if (!ok) { errorGeneral(data.error); return false; }
+  clearTimeout(state.sondeo);
+  state.estado = 'borrador';
+  state.consulta = null;
+  state.maxPaso = PASOS.indexOf('enviar');
+  // Sale del modo lectura: se puede corregir y volver a enviar
+  document.body.classList.remove('solo-lectura');
+  $$('main input, main select, main textarea').forEach(i => { i.disabled = false; });
+  $('#enviada').hidden = true;
+  $('#paso-estado').hidden = true;
+  $('#enviar-h1').textContent = 'Revisa y envía tu postulación';
+  $('#enviar-sub').textContent = 'Al enviarla se consulta a la empresa y a sus representantes en las listas restrictivas. Después de enviarla ya no se puede modificar.';
+  $('#acepto').checked = false;
+  $('#btn-enviar').disabled = true;
+  return true;
+}
+
+$('#btn-corregir').addEventListener('click', async () => {
+  if (!(await reabrir())) return;
+  pintarEmpresa();
+  pintarDocumentos();
+  pintarReps();
+  const c = state.consultaAnterior;
+  // Si el dato rechazado es de un representante (cédula, fecha), se abre ese paso
+  const empresa = String(state.datos.razon_social || '').trim().toUpperCase();
+  const deRep = c && (c.fallidas || []).some(f => f.causa === 'datos' && f.sujeto
+    && f.sujeto.trim().toUpperCase() !== empresa);
+  irA(deRep ? 'representantes' : 'empresa');
+});
+
+$('#btn-reintentar').addEventListener('click', async () => {
+  const btn = $('#btn-reintentar');
+  btn.disabled = true;
+  const listo = await reabrir();
+  btn.disabled = false;
+  if (!listo) return;
+  pintarEmpresa();
+  pintarDocumentos();
+  pintarReps();
+  irA('enviar');
+});
+
 function sondear() {
   clearTimeout(state.sondeo);
+  state.sondeo = null;
   const c = state.consulta;
-  if (c && ['done', 'error'].includes(c.status)) return;
+  if (!c || ['done', 'error'].includes(c.status)) return;
   state.sondeo = setTimeout(async () => {
-    const { ok, data } = await api('/api/postulacion');
-    if (ok) { state.consulta = data.consulta; pintarEstado(); }
+    const { ok, status, data } = await api('/api/postulacion');
+    if (status === 401) {
+      clearTimeout(state.sondeo);
+      state.sondeo = null;
+      location.href = '/login';
+      return;
+    }
+    if (ok) {
+      state.consulta = data.consulta || null;
+      pintarEstado();
+      if (!state.consulta || ['done', 'error'].includes(state.consulta.status)) return;
+    }
     sondear();
   }, 5000);
 }
@@ -431,6 +881,7 @@ async function cargar() {
     const destino = PASOS_EDITABLES.includes(enUrl) && PASOS.indexOf(enUrl) <= state.maxPaso ? enUrl : 'empresa';
     state.paso = null;
     irA(destino);
+    verificarEstadoCroma();
   } else {
     // Enviada: se puede recorrer cada paso en modo lectura
     document.body.classList.add('solo-lectura');
@@ -480,6 +931,13 @@ $('#btn-agregar-rep').addEventListener('click', () => {
   const fs = agregarRep();
   $('[data-r="nombre"]', fs).focus();
 });
+
+if ($('#btn-croma-rues')) {
+  $('#btn-croma-rues').addEventListener('click', () => autocompletarConRues({ automatico: false }));
+}
+if ($('#btn-croma-rues-reps')) {
+  $('#btn-croma-rues-reps').addEventListener('click', () => autocompletarConRues({ automatico: false }));
+}
 
 $('#btn-reps-continuar').addEventListener('click', async () => {
   if (await guardarBorrador()) {

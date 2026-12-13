@@ -126,9 +126,55 @@ _TIPOS_SOPORTADOS = {
     "bdme":          {"CC", "NIT", "TI", "CE", "PA", "PPT"},
     "procuraduria":  {"CC", "PEP", "NIT", "CE", "PPT"},
 }
+_TIPOS_SOPORTADOS_CROMA = {
+    "contraloria":           {"CC", "CE", "TI", "PA", "PEP", "PPT"},
+    "policia":               {"CC", "CE", "PA", "DPO"},
+    "inhabilidades":         {"CC", "CE", "PA"},
+    "registraduria":         {"CC"},
+    "bdme":                  {"CC", "NIT", "TI", "CE", "PA", "RC", "PPT"},
+    "procuraduria":          {"CC", "PEP", "NIT", "CE", "PPT"},
+    "rama_judicial":         {"CC", "NIT", "CE", "TI", "PA", "RC", "PEP", "PPT"},
+    "pep_funcion_publica":   {"CC", "CE", "TI", "PA", "PEP", "PPT", "RC"},
+    "rues_croma":            {"NIT"},
+    "supersociedades_croma": {"NIT"},
+}
 _PROC_TIPO = {"CC": 1, "PEP": 0, "NIT": 2, "CE": 5, "PPT": 10}
+_PROC_TIPO_INV = {v: k for k, v in _PROC_TIPO.items()}
 _NOMBRE_CAMPO = {"numero_documento": "número de documento", "fecha_expedicion": "fecha de expedición",
                  "tipo_documento": "tipo de documento", "nombre": "nombre"}
+
+# Fuentes reemplazadas y añadidas cuando Croma API está configurada
+_FUENTES_CROMA_REEMPLAZO = {
+    "procuraduria", "registraduria", "contraloria", "policia", "bdme", "rama_judicial",
+}
+_FUENTES_CROMA_NUEVAS = {
+    "pep_funcion_publica", "rues_croma", "supersociedades_croma",
+}
+
+
+def _croma_disponible() -> bool:
+    try:
+        import croma_client as cc
+        return bool(cc.croma_disponible())
+    except Exception:
+        return False
+
+
+def _supersociedades_habilitada() -> bool:
+    raw = (os.environ.get("CROMA_ENABLE_SUPERSOCIEDADES", "1") or "1").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _usa_croma(lista_id: str, datos: dict | None = None) -> bool:
+    if not _croma_disponible():
+        return False
+    if lista_id in _FUENTES_CROMA_NUEVAS:
+        return True
+    if lista_id == "rama_judicial":
+        if datos is None:
+            return True
+        return bool(str(datos.get("numero_documento") or datos.get("nit") or "").strip())
+    return lista_id in _FUENTES_CROMA_REEMPLAZO
 
 
 def nuevo_job(datos: dict = None) -> str:
@@ -186,6 +232,27 @@ LISTAS = {
                       "portal": "https://www.procuraduria.gov.co/Pages/Generacion-de-antecedentes.aspx"},
     "nsopw":         {"nombre": "NSOPW – Registro Sexual EE.UU.",   "cat": "eeuu",          "req": ["nombre"], "captcha": False},
     "dian":          {"nombre": "DIAN – Proveedores Ficticios",     "cat": "colombia",      "req": ["nombre"], "captcha": False},
+    "pep_funcion_publica": {
+        "nombre": "PEP Función Pública (Decreto 830)",
+        "cat": "pep",
+        "req": ["numero_documento"],
+        "captcha": False,
+        "solo_croma": True,
+    },
+    "rues_croma": {
+        "nombre": "RUES – Registro Mercantil",
+        "cat": "colombia",
+        "req": ["numero_documento"],
+        "captcha": False,
+        "solo_croma": True,
+    },
+    "supersociedades_croma": {
+        "nombre": "Supersociedades – Accionistas",
+        "cat": "colombia",
+        "req": ["numero_documento"],
+        "captcha": False,
+        "solo_croma": True,
+    },
 }
 
 # Nota: "bdme" NO va en la preselección por defecto (portal lento, ~5 min).
@@ -195,6 +262,24 @@ LISTAS_NACIONAL      = ["ofac","onu","bm","bid","pep","contraloria","policia",
 LISTAS_INTERNACIONAL = ["ofac","onu","bm","bid","fsf","interpol","cia","icij"]
 # "europol" se conserva en LISTAS solo para mostrar consultas antiguas: era una copia de FSF.
 LISTAS_OCULTAS = {"europol"}
+
+
+def listas_activas(origen: str = "nacional", tipo_persona: str = "natural") -> list:
+    """Devuelve las listas recomendadas, enriquecidas con fuentes Croma si está activo."""
+    base = list(LISTAS_NACIONAL if origen == "nacional" else LISTAS_INTERNACIONAL)
+    if not _croma_disponible() or origen != "nacional":
+        return base
+    if tipo_persona == "juridica":
+        extras = ["bdme", "rues_croma"]
+        if _supersociedades_habilitada():
+            extras.append("supersociedades_croma")
+        extras.append("pep_funcion_publica")
+    else:
+        extras = ["bdme", "pep_funcion_publica"]
+    for lid in extras:
+        if lid not in base:
+            base.append(lid)
+    return base
 
 
 # ── Normalización ──────────────────────────────────────────────────
@@ -736,10 +821,138 @@ def buscar_icij(nombre: str) -> dict:
         return {"error": str(e), "encontrados": 0, "registros": []}
 
 
+# ── Helpers Croma API ──────────────────────────────────────────────
+def _error_croma(fuente: str, err: Exception) -> dict:
+    """Respuesta fail-closed uniforme ante cualquier error de Croma API (nunca 'limpio')."""
+    try:
+        import croma_client as cc
+        es_auth = isinstance(err, cc.CromaAuthError)
+        es_cred = isinstance(err, cc.CromaCreditsError)
+    except Exception:
+        es_auth = es_cred = False
+    if es_auth:
+        msg = f"Autenticación rechazada por Croma API al consultar {fuente}. Verifica CROMA_API_KEY."
+    elif es_cred:
+        msg = f"Sin créditos disponibles en Croma API al consultar {fuente}."
+    else:
+        msg = f"No se pudo consultar {fuente} vía Croma API: {err}"
+    return {
+        "error": msg,
+        "estado": "no_consultada",
+        "encontrados": 0,
+        "registros": [],
+        "resumen": msg,
+        "detalle": msg,
+        "veredicto": "INDETERMINADO",
+        "fuente_api": "croma",
+        "origen_fuente": "Croma API",
+    }
+
+
+def _resultado_croma(
+    estado: str,
+    encontrados: int,
+    registros: list,
+    resumen: str,
+    veredicto: str,
+    **extra,
+) -> dict:
+    res = {
+        "estado": estado,
+        "encontrados": int(encontrados),
+        "registros": registros,
+        "resumen": resumen,
+        "detalle": resumen,
+        "veredicto": veredicto,
+        "fuente_api": "croma",
+        "origen_fuente": "Croma API",
+    }
+    res.update(extra)
+    return res
+
+
+def _extraer_lista(data: dict, *claves: str) -> list:
+    for k in claves:
+        v = data.get(k)
+        if isinstance(v, list):
+            return v
+    return []
+
+
+def _formatear_cop(valor) -> str:
+    if valor is None:
+        return "N/D"
+    try:
+        return f"${float(valor):,.0f}".replace(",", ".")
+    except (TypeError, ValueError):
+        return str(valor)
+
+
 # ── Rama Judicial ──────────────────────────────────────────────────
-def buscar_rama_judicial(nombre: str) -> dict:
-    """Procesos por nombre (API pública). Más de 1.000 resultados = consulta no
-    completada (se pide un nombre más específico), nunca "limpio"."""
+def _buscar_rama_judicial_croma(tipo_doc: str, numero_doc: str) -> dict:
+    try:
+        import croma_client as cc
+        tipo = (tipo_doc or "CC").strip().upper()
+        data = cc.consultar_rama_judicial_por_documento(numero_doc, tipo)
+        if not isinstance(data, dict):
+            return _error_croma("la Rama Judicial", RuntimeError("Respuesta inválida"))
+        casos = _extraer_lista(data, "cases", "processes", "procesos", "records")
+        pag = data.get("pagination") if isinstance(data.get("pagination"), dict) else {}
+        total = int(pag.get("total") or data.get("total") or len(casos))
+        if total > 0 or casos:
+            encontrados = max(total, len(casos))
+            registros = []
+            for c in casos[:20]:
+                if not isinstance(c, dict):
+                    continue
+                radicado = str(c.get("registration_number") or c.get("radicado") or c.get("id") or "").strip()
+                despacho = str(c.get("court") or c.get("despacho") or "").strip()
+                depto = str(c.get("department") or c.get("departamento") or "").strip()
+                inicio = str(c.get("start_date") or c.get("fecha_inicio") or "").strip()
+                ultima = str(c.get("last_action_date") or c.get("ultima_actuacion") or "").strip()
+                partes = str(c.get("parties_text") or c.get("sujetos") or "").strip()
+                resumen_caso = " · ".join(
+                    x for x in (
+                        f"Radicado {radicado}" if radicado else "",
+                        despacho,
+                        depto,
+                        f"Última actuación: {ultima}" if ultima else "",
+                    ) if x
+                )
+                registros.append({
+                    "radicado": radicado,
+                    "despacho": despacho,
+                    "departamento": depto,
+                    "fecha_inicio": inicio,
+                    "ultima_actuacion": ultima,
+                    "sujetos": partes,
+                    "privado": bool(c.get("is_private", False)),
+                    "analisis": resumen_caso or "Proceso judicial registrado",
+                })
+            resumen = (
+                f"Rama Judicial (documento {tipo} {numero_doc}): "
+                f"{encontrados} proceso(s) judicial(es) asociado(s)."
+            )
+            return _resultado_croma(
+                "coincidencia", encontrados, registros, resumen, "HALLAZGO", por_documento=True
+            )
+        resumen = (
+            f"Rama Judicial (documento {tipo} {numero_doc}): "
+            f"no registra procesos judiciales asociados."
+        )
+        return _resultado_croma(
+            "limpio", 0, [{"analisis": resumen, "documento": numero_doc, "tipo_documento": tipo}],
+            resumen, "LIMPIO", por_documento=True,
+        )
+    except Exception as e:
+        return _error_croma("la Rama Judicial", e)
+
+
+def buscar_rama_judicial(nombre: str = "", tipo_doc: str = "", numero_doc: str = "") -> dict:
+    """Procesos judiciales: vía Croma por documento exacto si está activo, o API pública por nombre."""
+    doc_limpio = str(numero_doc or "").strip()
+    if _croma_disponible() and doc_limpio:
+        return _buscar_rama_judicial_croma(tipo_doc or "CC", doc_limpio)
     try:
         import rama_judicial_bot as rj
         data = rj.buscar_procesos_api(nombre, "nat")  # lanza RamaJudicialError / DemasiadosResultados
@@ -832,7 +1045,62 @@ def _analisis_y_url(res):
     return (res or ""), ""
 
 
+def _buscar_contraloria_croma(tipo_doc: str, numero_doc: str) -> dict:
+    try:
+        import croma_client as cc
+        tipo = (tipo_doc or "CC").strip().upper()
+        data = cc.consultar_contraloria(numero_doc, tipo)
+        if not isinstance(data, dict):
+            return _error_croma("la Contraloría", RuntimeError("Respuesta inválida"))
+        records = _extraer_lista(data, "records", "entries", "findings", "fallos")
+        liable = data.get("is_fiscally_liable")
+        if liable is None:
+            liable = data.get("has_records")
+        if liable is None:
+            liable = data.get("has_fiscal_records")
+        if liable is None:
+            liable = data.get("reported")
+        full_name = str(data.get("full_name") or data.get("name") or "").strip()
+
+        if records or liable is True:
+            encontrados = max(len(records), 1)
+            registros = []
+            for rec in records[:20]:
+                if isinstance(rec, dict):
+                    item = dict(rec)
+                    item.setdefault(
+                        "analisis",
+                        str(rec.get("summary") or rec.get("description") or rec.get("entity") or "Registro fiscal vigente"),
+                    )
+                    registros.append(item)
+                else:
+                    registros.append({"analisis": str(rec)})
+            if not registros:
+                registros = [{"analisis": f"Reportado con responsabilidad fiscal vigente ({tipo} {numero_doc})."}]
+            resumen = (
+                f"Contraloría (SIBOR): registra {encontrados} fallo(s) con responsabilidad fiscal vigente "
+                f"({full_name or numero_doc})."
+            )
+            return _resultado_croma("coincidencia", encontrados, registros, resumen, "HALLAZGO")
+
+        if liable is False or (data.get("found") is True and not records):
+            resumen = (
+                f"Contraloría (SIBOR): no aparece reportado como responsable fiscal "
+                f"({full_name or f'{tipo} {numero_doc}'})."
+            )
+            return _resultado_croma(
+                "limpio", 0, [{"analisis": resumen, "documento": numero_doc, "tipo_documento": tipo}],
+                resumen, "LIMPIO",
+            )
+
+        return _error_croma("la Contraloría", RuntimeError("Respuesta no concluyente de Croma"))
+    except Exception as e:
+        return _error_croma("la Contraloría", e)
+
+
 def buscar_contraloria(tipo_doc: str, numero_doc: str) -> dict:
+    if _croma_disponible():
+        return _buscar_contraloria_croma(tipo_doc, numero_doc)
     try:
         import contraloria_bot as cb
         return _resultado_bot("la Contraloría", *_analisis_y_url(
@@ -841,7 +1109,65 @@ def buscar_contraloria(tipo_doc: str, numero_doc: str) -> dict:
         return {"error": f"No se pudo consultar la Contraloría: {e}", "encontrados": 0, "registros": []}
 
 
+def _buscar_policia_croma(tipo_doc: str, numero_doc: str) -> dict:
+    try:
+        import croma_client as cc
+        tipo = (tipo_doc or "CC").strip().upper()
+        data = cc.consultar_policia(numero_doc, tipo)
+        if not isinstance(data, dict):
+            return _error_croma("la Policía Nacional", RuntimeError("Respuesta inválida"))
+        records = _extraer_lista(data, "records", "entries", "warrants")
+        has_rec = data.get("has_criminal_record")
+        if has_rec is None:
+            has_rec = data.get("has_records")
+        if has_rec is None:
+            has_rec = data.get("has_warrants")
+        status_txt = str(data.get("status") or data.get("message") or "").strip()
+        status_up = status_txt.upper()
+        full_name = str(data.get("full_name") or data.get("name") or "").strip()
+
+        es_limpio_txt = ("NO TIENE" in status_up or "NO REGISTRA" in status_up or "SIN ANTECEDENTES" in status_up)
+        es_hallazgo_txt = (
+            not es_limpio_txt
+            and any(k in status_up for k in ("TIENE ASUNTOS", "REGISTRA ANTECEDENTES", "REQUERIDO", "PENDIENTE"))
+        )
+
+        if records or has_rec is True or es_hallazgo_txt:
+            encontrados = max(len(records), 1)
+            registros = []
+            for rec in records[:20]:
+                if isinstance(rec, dict):
+                    item = dict(rec)
+                    item.setdefault("analisis", str(rec.get("description") or rec.get("status") or "Asunto judicial pendiente"))
+                    registros.append(item)
+                else:
+                    registros.append({"analisis": str(rec)})
+            if not registros:
+                registros = [{"analisis": status_txt or f"Registra antecedentes judiciales ({tipo} {numero_doc})."}]
+            resumen = (
+                f"Policía Nacional: registra asuntos pendientes con autoridades judiciales "
+                f"({status_txt or full_name or numero_doc})."
+            )
+            return _resultado_croma("coincidencia", encontrados, registros, resumen, "HALLAZGO")
+
+        if has_rec is False or es_limpio_txt:
+            resumen = (
+                f"Policía Nacional: no tiene asuntos pendientes con las autoridades judiciales "
+                f"({full_name or f'{tipo} {numero_doc}'})."
+            )
+            return _resultado_croma(
+                "limpio", 0, [{"analisis": resumen, "documento": numero_doc, "tipo_documento": tipo, "estado_policia": status_txt}],
+                resumen, "LIMPIO",
+            )
+
+        return _error_croma("la Policía Nacional", RuntimeError("Respuesta no concluyente de Croma"))
+    except Exception as e:
+        return _error_croma("la Policía Nacional", e)
+
+
 def buscar_policia(tipo_doc: str, numero_doc: str) -> dict:
+    if _croma_disponible():
+        return _buscar_policia_croma(tipo_doc, numero_doc)
     try:
         import policia_bot as pb
         return _resultado_bot("la Policía Nacional", *_analisis_y_url(
@@ -869,7 +1195,77 @@ def buscar_inhabilidades(tipo_doc: str, numero_doc: str, fecha_exp: str) -> dict
         return {"error": f"No se pudo consultar Inhabilidades: {e}", "encontrados": 0, "registros": []}
 
 
-def buscar_registraduria(numero_doc: str, fecha_exp: str) -> dict:
+def _buscar_registraduria_croma(numero_doc: str) -> dict:
+    try:
+        import croma_client as cc
+        data = cc.consultar_registraduria(numero_doc)
+        if not isinstance(data, dict):
+            return _error_croma("la Registraduría", RuntimeError("Respuesta inválida"))
+        status_raw = str(
+            data.get("status") or data.get("vital_status") or data.get("estado") or ""
+        ).strip()
+        status_up = status_raw.upper()
+        alive = data.get("alive") if "alive" in data else data.get("is_alive")
+        deceased = data.get("deceased") if "deceased" in data else data.get("is_deceased")
+        found = data.get("found")
+        full_name = str(data.get("full_name") or data.get("name") or "").strip()
+        fecha_exp = str(data.get("expedition_date") or data.get("issue_date") or "").strip()
+        lugar_exp = str(data.get("expedition_place") or data.get("issue_place") or "").strip()
+
+        base_reg = {
+            "documento": numero_doc,
+            "estado_vital": status_raw or ("ALIVE" if alive is True else ("DECEASED" if deceased is True else "")),
+        }
+        if full_name:
+            base_reg["nombre"] = full_name
+        if fecha_exp:
+            base_reg["fecha_expedicion"] = fecha_exp
+        if lugar_exp:
+            base_reg["lugar_expedicion"] = lugar_exp
+
+        if (
+            status_up in {"DECEASED", "FALLECIDO", "CANCELADA", "CANCELADA POR MUERTE", "CANCELLED", "DEAD"}
+            or "MUERTE" in status_up
+            or "FALLEC" in status_up
+            or deceased is True
+            or alive is False
+        ):
+            resumen = (
+                f"ALERTA Registraduría: cédula {numero_doc} cancelada por fallecimiento "
+                f"({status_raw or 'DECEASED'})."
+            )
+            return _resultado_croma(
+                "coincidencia", 1, [{**base_reg, "analisis": resumen}], resumen, "HALLAZGO",
+                estado_vital="DECEASED",
+            )
+
+        if (
+            status_up in {"ALIVE", "VIGENTE", "VIVO", "ACTIVE", "ACTIVA"}
+            or "VIGENTE" in status_up
+            or alive is True
+        ):
+            extra_info = f" ({full_name})" if full_name else ""
+            resumen = f"Registraduría: cédula {numero_doc} vigente (ALIVE){extra_info}."
+            return _resultado_croma(
+                "limpio", 0, [{**base_reg, "analisis": resumen}], resumen, "LIMPIO",
+                estado_vital="ALIVE",
+            )
+
+        if found is False or status_up in {"NOT_FOUND", "NO_ENCONTRADA", "INEXISTENTE"}:
+            resumen = f"ALERTA Registraduría: la cédula {numero_doc} no figura registrada ({status_raw or 'NO_ENCONTRADA'})."
+            return _resultado_croma(
+                "coincidencia", 1, [{**base_reg, "analisis": resumen}], resumen, "HALLAZGO",
+                estado_vital="NO_ENCONTRADA",
+            )
+
+        return _error_croma("la Registraduría", RuntimeError(f"Estado vital no reconocido: {status_raw or 'vacío'}"))
+    except Exception as e:
+        return _error_croma("la Registraduría", e)
+
+
+def buscar_registraduria(numero_doc: str, fecha_exp: str = "") -> dict:
+    if _croma_disponible():
+        return _buscar_registraduria_croma(numero_doc)
     try:
         import registraduria_bot as rb
         return _resultado_bot("la Registraduría", *_analisis_y_url(
@@ -878,7 +1274,76 @@ def buscar_registraduria(numero_doc: str, fecha_exp: str) -> dict:
         return {"error": f"No se pudo consultar la Registraduría: {e}", "encontrados": 0, "registros": []}
 
 
-def buscar_procuraduria(tipo_doc: int, numero_doc: str, nombre: str = "") -> dict:
+def _buscar_procuraduria_croma(tipo_doc, numero_doc: str, nombre: str = "") -> dict:
+    try:
+        import croma_client as cc
+        if isinstance(tipo_doc, int):
+            tipo = _PROC_TIPO_INV.get(tipo_doc, "CC")
+        else:
+            tipo = str(tipo_doc or "CC").strip().upper()
+            if tipo.isdigit():
+                tipo = _PROC_TIPO_INV.get(int(tipo), "CC")
+        data = cc.consultar_procuraduria(numero_doc, tipo)
+        if not isinstance(data, dict):
+            return _error_croma("la Procuraduría", RuntimeError("Respuesta inválida"))
+        entries = _extraer_lista(data, "entries", "records", "sanctions", "sanciones", "inhabilidades")
+        has_rec = data.get("has_records")
+        if has_rec is None:
+            has_rec = data.get("has_sanctions")
+        if has_rec is None:
+            has_rec = data.get("tiene_antecedentes")
+        full_name = str(data.get("full_name") or data.get("name") or nombre or "").strip()
+
+        if entries or has_rec is True:
+            encontrados = max(len(entries), 1)
+            registros = []
+            for ent in entries[:20]:
+                if isinstance(ent, dict):
+                    item = dict(ent)
+                    item.setdefault(
+                        "analisis",
+                        str(
+                            ent.get("description")
+                            or ent.get("sanction")
+                            or ent.get("type")
+                            or ent.get("summary")
+                            or "Antecedente disciplinario/inhabilidad registrado"
+                        ),
+                    )
+                    registros.append(item)
+                else:
+                    registros.append({"analisis": str(ent)})
+            if not registros:
+                registros = [{"analisis": f"Registra antecedentes en Procuraduría ({tipo} {numero_doc})."}]
+            resumen = (
+                f"Procuraduría (SIRI): registra {encontrados} antecedente(s) disciplinario(s) o "
+                f"inhabilidad(es) para {tipo} {numero_doc}"
+                + (f" ({full_name})" if full_name else "")
+                + "."
+            )
+            return _resultado_croma("coincidencia", encontrados, registros, resumen, "HALLAZGO")
+
+        if has_rec is False or (data.get("found") is True and not entries):
+            resumen = (
+                f"Procuraduría (SIRI): no registra sanciones ni inhabilidades vigentes "
+                f"para {tipo} {numero_doc}"
+                + (f" ({full_name})" if full_name else "")
+                + "."
+            )
+            return _resultado_croma(
+                "limpio", 0,
+                [{"analisis": resumen, "documento": numero_doc, "tipo_documento": tipo, "nombre": full_name}],
+                resumen, "LIMPIO",
+            )
+
+        return _error_croma("la Procuraduría", RuntimeError("Respuesta no concluyente de Croma"))
+    except Exception as e:
+        return _error_croma("la Procuraduría", e)
+
+
+def buscar_procuraduria(tipo_doc, numero_doc: str, nombre: str = "") -> dict:
+    if _croma_disponible():
+        return _buscar_procuraduria_croma(tipo_doc, numero_doc, nombre)
     try:
         import procuraduria_bot as proc
         return _resultado_bot("la Procuraduría", *_analisis_y_url(
@@ -887,7 +1352,66 @@ def buscar_procuraduria(tipo_doc: int, numero_doc: str, nombre: str = "") -> dic
         return {"error": f"No se pudo consultar la Procuraduría: {e}", "encontrados": 0, "registros": []}
 
 
+def _buscar_bdme_croma(tipo_doc: str, numero_doc: str) -> dict:
+    try:
+        import croma_client as cc
+        tipo = (tipo_doc or "CC").strip().upper()
+        data = cc.consultar_bdme(numero_doc, tipo)
+        if not isinstance(data, dict):
+            return _error_croma("el BDME", RuntimeError("Respuesta inválida"))
+        records = _extraer_lista(data, "debtor_records", "records", "obligations", "entries")
+        is_debtor = data.get("is_debtor")
+        if is_debtor is None:
+            is_debtor = data.get("is_delinquent")
+        if is_debtor is None:
+            is_debtor = data.get("has_records")
+        periodo = str(data.get("bulletin_period") or data.get("period") or "").strip()
+
+        if records or is_debtor is True:
+            encontrados = max(len(records), 1)
+            registros = []
+            for rec in records[:20]:
+                if isinstance(rec, dict):
+                    item = dict(rec)
+                    entidad = str(rec.get("creditor_entity") or rec.get("entity") or rec.get("entidad") or "").strip()
+                    estado_d = str(rec.get("status") or rec.get("obligation_type") or "").strip()
+                    item.setdefault(
+                        "analisis",
+                        " · ".join(x for x in (entidad, estado_d) if x) or "Deuda morosa reportada al Estado",
+                    )
+                    registros.append(item)
+                else:
+                    registros.append({"analisis": str(rec)})
+            if not registros:
+                registros = [{"analisis": f"Reportado en el BDME ({tipo} {numero_doc})."}]
+            resumen = (
+                f"BDME (Contaduría): reportado como deudor moroso del Estado "
+                f"({encontrados} obligación(es))"
+                + (f" · Corte {periodo}" if periodo else "")
+                + "."
+            )
+            return _resultado_croma("coincidencia", encontrados, registros, resumen, "HALLAZGO")
+
+        if is_debtor is False or (data.get("found") is True and not records):
+            resumen = (
+                f"BDME (Contaduría): no aparece reportado en el Boletín de Deudores Morosos del Estado "
+                f"({tipo} {numero_doc})"
+                + (f" · Corte {periodo}" if periodo else "")
+                + "."
+            )
+            return _resultado_croma(
+                "limpio", 0, [{"analisis": resumen, "documento": numero_doc, "tipo_documento": tipo}],
+                resumen, "LIMPIO",
+            )
+
+        return _error_croma("el BDME", RuntimeError("Respuesta no concluyente de Croma"))
+    except Exception as e:
+        return _error_croma("el BDME", e)
+
+
 def buscar_bdme(tipo_doc: str, numero_doc: str, proxy_url: str = "") -> dict:
+    if _croma_disponible():
+        return _buscar_bdme_croma(tipo_doc, numero_doc)
     # Mapeo de tipo_documento estándar → ID GWT del portal BDME
     _BDME_TIPO = {
         "CC": "28979", "NIT": "28980", "TI": "28981",
@@ -917,6 +1441,301 @@ def buscar_bdme(tipo_doc: str, numero_doc: str, proxy_url: str = "") -> dict:
         return {"error": f"No se pudo consultar el BDME: {e}", "encontrados": 0, "registros": []}
 
 
+# ── Nuevas fuentes enriquecidas vía Croma API ──────────────────────
+
+def buscar_pep_funcion_publica(numero_doc: str, nombre: str = "") -> dict:
+    """Consulta PEP oficial (Función Pública, Decreto 830/2021) vía Croma."""
+    if not _croma_disponible():
+        return {"omitida": True, "motivo": "Requiere Croma API configurada (CROMA_API_KEY)",
+                "encontrados": 0, "registros": []}
+    try:
+        import croma_client as cc
+        data = cc.consultar_pep(numero_doc)
+        if not isinstance(data, dict):
+            return _error_croma("PEP Función Pública", RuntimeError("Respuesta inválida"))
+        exposed_now = bool(data.get("exposed_now"))
+        related_now = bool(data.get("related_to_exposed_now"))
+        exposed_until = str(data.get("exposed_until") or "").strip()
+        pep_name = str(data.get("name") or data.get("full_name") or nombre or "").strip()
+        positions = _extraer_lista(data, "positions", "cargos")
+        related_to = _extraer_lista(data, "related_to", "relatives", "vinculos")
+        declarations = _extraer_lista(data, "declarations")
+
+        if exposed_now or related_now:
+            registros = []
+            etiquetas = []
+            if exposed_now:
+                etiquetas.append("PEP activo (Decreto 830/2021)")
+                for pos in positions[:10]:
+                    if isinstance(pos, dict):
+                        cargo = str(pos.get("position") or pos.get("cargo") or "").strip()
+                        entidad = str(pos.get("entity") or pos.get("entidad") or "").strip()
+                        desde = str(pos.get("start_date") or "").strip()
+                        hasta = str(pos.get("end_date") or "").strip()
+                        registros.append({
+                            "tipo": "PEP activo",
+                            "nombre": pep_name,
+                            "cargo": cargo,
+                            "entidad": entidad,
+                            "desde": desde,
+                            "hasta": hasta or exposed_until,
+                            "analisis": " · ".join(x for x in ("PEP activo", cargo, entidad) if x),
+                        })
+                if not registros:
+                    registros.append({
+                        "tipo": "PEP activo",
+                        "nombre": pep_name,
+                        "expuesto_hasta": exposed_until,
+                        "analisis": f"PEP activo según Función Pública (Decreto 830/2021)"
+                                    + (f" hasta {exposed_until}" if exposed_until else ""),
+                    })
+            if related_now:
+                etiquetas.append("Familiar/cónyuge de PEP activo (Decreto 830/2021)")
+                added_rel = False
+                for rel in related_to[:10]:
+                    if isinstance(rel, dict):
+                        rnom = str(rel.get("name") or rel.get("pep_name") or "").strip()
+                        vinculo = str(rel.get("relationship") or rel.get("relation") or rel.get("kinship") or "Familiar/cónyuge").strip()
+                        rent = str(rel.get("entity") or rel.get("position") or "").strip()
+                        registros.append({
+                            "tipo": "Familiar/Cónyuge PEP",
+                            "vinculo": vinculo,
+                            "pep_relacionado": rnom,
+                            "entidad": rent,
+                            "analisis": " · ".join(x for x in (f"Vinculado a PEP ({vinculo})", rnom, rent) if x),
+                        })
+                        added_rel = True
+                if not added_rel:
+                    registros.append({
+                        "tipo": "Familiar/Cónyuge PEP",
+                        "nombre": pep_name,
+                        "analisis": "Reportado como cónyuge o familiar de una Persona Expuesta Políticamente activa (Decreto 830/2021).",
+                    })
+            resumen = (
+                f"PEP Función Pública: {' y '.join(etiquetas)} — {pep_name or numero_doc}"
+                + (f" (exposición hasta {exposed_until})" if exposed_until else "")
+                + "."
+            )
+            return _resultado_croma(
+                "coincidencia", max(len(registros), 1), registros, resumen, "HALLAZGO",
+                exposed_now=exposed_now, related_to_exposed_now=related_now,
+                exposed_until=exposed_until, nombre_pep=pep_name,
+                declaraciones=len(declarations),
+            )
+
+        if data.get("found") is True and positions:
+            resumen = (
+                f"PEP Función Pública: {pep_name or numero_doc} registra historial previo sin exposición "
+                f"vigente (exposed_now=False, Decreto 830/2021)."
+            )
+        else:
+            resumen = (
+                f"PEP Función Pública (Decreto 830/2021): documento {numero_doc} no figura "
+                f"como PEP activo ni familiar de PEP."
+            )
+        return _resultado_croma(
+            "limpio", 0, [{"analisis": resumen, "documento": numero_doc, "nombre": pep_name}],
+            resumen, "LIMPIO",
+            exposed_now=False, related_to_exposed_now=False,
+            exposed_until=exposed_until, nombre_pep=pep_name,
+        )
+    except Exception as e:
+        return _error_croma("PEP Función Pública", e)
+
+
+def buscar_rues_croma(nit: str) -> dict:
+    """Valida registro mercantil en RUES vía Croma: estado, renovación, extinción de dominio,
+    financieros y representantes legales."""
+    if not _croma_disponible():
+        return {"omitida": True, "motivo": "Requiere Croma API configurada (CROMA_API_KEY)",
+                "encontrados": 0, "registros": []}
+    try:
+        import croma_client as cc
+        data = cc.consultar_rues_por_nit(nit)
+        norm = cc.normalizar_rues_empresa(data)
+
+        if not norm["encontrado"]:
+            resumen = f"RUES (Croma): no se encontró matrícula mercantil para el NIT {nit}."
+            return _resultado_croma(
+                "coincidencia", 1, [{"analisis": resumen, "nit": nit}], resumen, "HALLAZGO",
+                rues=norm,
+            )
+
+        estado_mat = (norm["estado_matricula"] or "").strip()
+        estado_up = estado_mat.upper()
+        ext_dom = norm["extincion_dominio"]
+        alertas = []
+        alerta_critica = False
+
+        if ext_dom is True:
+            alerta_critica = True
+            alertas.append({
+                "tipo": "EXTINCIÓN DE DOMINIO",
+                "severidad": "CRÍTICA",
+                "analisis": "ALERTA CRÍTICA: La sociedad registra medida de EXTINCIÓN DE DOMINIO en RUES.",
+            })
+
+        if any(k in estado_up for k in ("CANCELAD", "LIQUIDAD", "INACTIV")):
+            alertas.append({
+                "tipo": "ESTADO MATRÍCULA",
+                "severidad": "ALTA",
+                "analisis": f"ALERTA: Matrícula mercantil en estado {estado_mat}.",
+            })
+
+        nit_txt = f"{norm['nit']}-{norm['dv']}" if norm["dv"] else norm["nit"]
+        partes_info = [
+            norm["razon_social"] or f"NIT {nit_txt}",
+            f"Estado: {estado_mat or 'N/D'}",
+            f"Último año renovado: {norm['ultimo_ano_renovado'] or 'N/D'}",
+        ]
+        if norm["camara_comercio"]:
+            partes_info.append(f"Cámara: {norm['camara_comercio']}")
+        if norm["ciiu_principal"]:
+            partes_info.append(f"CIIU: {norm['ciiu_principal']}")
+        if ext_dom is not None:
+            partes_info.append(f"Extinción de dominio: {'SÍ (ALERTA CRÍTICA)' if ext_dom else 'No'}")
+
+        fin = norm["financieros"]
+        if isinstance(fin, dict):
+            fin_partes = []
+            if fin.get("ano"):
+                fin_partes.append(f"Año {fin['ano']}")
+            if fin.get("activos") is not None:
+                fin_partes.append(f"Activos {_formatear_cop(fin['activos'])}")
+            if fin.get("patrimonio") is not None:
+                fin_partes.append(f"Patrimonio {_formatear_cop(fin['patrimonio'])}")
+            if fin.get("ingresos") is not None:
+                fin_partes.append(f"Ingresos {_formatear_cop(fin['ingresos'])}")
+            if fin_partes:
+                partes_info.append("Financieros: " + ", ".join(fin_partes))
+
+        reps = norm["representantes_legales"]
+        if reps:
+            nombres_reps = ", ".join(r["nombre"] for r in reps[:4] if r.get("nombre"))
+            partes_info.append(f"Representantes legales ({len(reps)}): {nombres_reps}")
+
+        resumen_base = "RUES (Croma): " + " · ".join(partes_info) + "."
+        if alerta_critica:
+            resumen = "⚠️ ALERTA CRÍTICA EXTINCIÓN DE DOMINIO — " + resumen_base
+        elif alertas:
+            resumen = f"⚠️ ALERTA MERCANTIL ({estado_mat}) — " + resumen_base
+        else:
+            resumen = resumen_base
+
+        registros = list(alertas)
+        registros.append({
+            "analisis": resumen_base,
+            "razon_social": norm["razon_social"],
+            "nit": nit_txt,
+            "camara_comercio": norm["camara_comercio"],
+            "matricula": norm["matricula"],
+            "estado_matricula": estado_mat,
+            "ultimo_ano_renovado": norm["ultimo_ano_renovado"],
+            "ciiu_principal": norm["ciiu_principal"],
+            "extincion_dominio": ext_dom,
+            "financieros": fin,
+            "representantes_legales": reps,
+        })
+
+        if alertas:
+            return _resultado_croma(
+                "coincidencia", len(alertas), registros, resumen, "HALLAZGO",
+                alerta_critica=alerta_critica, rues=norm,
+            )
+        return _resultado_croma(
+            "limpio", 0, registros, resumen, "LIMPIO",
+            alerta_critica=False, rues=norm,
+        )
+    except Exception as e:
+        return _error_croma("RUES (Croma)", e)
+
+
+def buscar_supersociedades_croma(nit: str) -> dict:
+    """Consulta accionistas/beneficiarios reales, filiales y revisores fiscales en Supersociedades vía Croma."""
+    if not _croma_disponible():
+        return {"omitida": True, "motivo": "Requiere Croma API configurada (CROMA_API_KEY)",
+                "encontrados": 0, "registros": []}
+    if not _supersociedades_habilitada():
+        return {"omitida": True, "motivo": "Supersociedades deshabilitada por CROMA_ENABLE_SUPERSOCIEDADES=0",
+                "encontrados": 0, "registros": []}
+    try:
+        import croma_client as cc
+        data = cc.consultar_supersociedades_accionistas(nit)
+        if not isinstance(data, dict):
+            return _error_croma("Supersociedades", RuntimeError("Respuesta inválida"))
+
+        if data.get("found") is False:
+            resumen = f"Supersociedades (Croma): NIT {nit} no registra reporte de composición accionaria publicado."
+            return _resultado_croma(
+                "limpio", 0, [{"analisis": resumen, "nit": nit}], resumen, "LIMPIO",
+                accionistas=[], filiales=[], revisores_fiscales=[],
+            )
+
+        filing = data.get("filing") if isinstance(data.get("filing"), dict) else {}
+        ano = filing.get("year") or data.get("year") or ""
+        shareholders = _extraer_lista(data, "shareholders", "accionistas", "partners")
+        subsidiaries = _extraer_lista(data, "subsidiaries", "subordinates", "filiales", "associates")
+        auditors = _extraer_lista(data, "statutory_auditors", "auditors", "revisores_fiscales")
+
+        registros = []
+        for sh in shareholders[:20]:
+            if not isinstance(sh, dict):
+                continue
+            snom = str(sh.get("name") or sh.get("nombre") or "").strip()
+            sdoc_tipo = str(sh.get("document_type") or sh.get("tipo_documento") or "").strip()
+            sdoc_num = str(sh.get("document_number") or sh.get("numero_documento") or "").strip()
+            pct = sh.get("ownership_percentage") if sh.get("ownership_percentage") is not None else sh.get("percentage")
+            pct_txt = f"{pct}%" if pct is not None else ""
+            registros.append({
+                "tipo": "Accionista",
+                "nombre": snom,
+                "documento": f"{sdoc_tipo} {sdoc_num}".strip(),
+                "participacion": pct_txt,
+                "analisis": " · ".join(x for x in ("Accionista", snom, pct_txt) if x),
+            })
+        for sub in subsidiaries[:10]:
+            if isinstance(sub, dict):
+                sub_nom = str(sub.get("name") or sub.get("nombre") or "").strip()
+                sub_pct = sub.get("ownership_percentage") if sub.get("ownership_percentage") is not None else sub.get("percentage")
+                registros.append({
+                    "tipo": "Filial / Subordinada",
+                    "nombre": sub_nom,
+                    "participacion": f"{sub_pct}%" if sub_pct is not None else "",
+                    "analisis": f"Filial: {sub_nom}" + (f" ({sub_pct}%)" if sub_pct is not None else ""),
+                })
+        for aud in auditors[:10]:
+            if isinstance(aud, dict):
+                anom = str(aud.get("name") or aud.get("firm") or aud.get("nombre") or "").strip()
+                arol = str(aud.get("role") or "Revisor Fiscal").strip()
+                registros.append({
+                    "tipo": arol,
+                    "nombre": anom,
+                    "analisis": f"{arol}: {anom}",
+                })
+
+        principales = ", ".join(
+            f"{r['nombre']} ({r['participacion']})" if r.get("participacion") else r["nombre"]
+            for r in registros if r.get("tipo") == "Accionista" and r.get("nombre")
+        )[:180]
+        ano_txt = f" (año {ano})" if ano else ""
+        resumen = (
+            f"Supersociedades{ano_txt}: {len(shareholders)} accionista(s), "
+            f"{len(subsidiaries)} filial(es), {len(auditors)} revisor(es) fiscal(es)"
+            + (f". Principales: {principales}" if principales else "")
+            + "."
+        )
+        if not registros:
+            registros = [{"analisis": resumen, "nit": nit}]
+
+        return _resultado_croma(
+            "limpio", 0, registros, resumen, "LIMPIO",
+            accionistas=shareholders, filiales=subsidiaries,
+            revisores_fiscales=auditors, reporte_financiero=filing,
+        )
+    except Exception as e:
+        return _error_croma("Supersociedades", e)
+
+
 # ── Despacho central ───────────────────────────────────────────────
 _DESPACHADORES = {
     "ofac":          lambda d: buscar_ofac(d.get("nombre", ""), d.get("numero_documento", "") or d.get("nit", "")),
@@ -929,15 +1748,22 @@ _DESPACHADORES = {
     "cia":           lambda d: buscar_cia(d.get("nombre", "")),
     "icij":          lambda d: buscar_icij(d.get("nombre", "")),
     "pep":           lambda d: buscar_pep(d.get("nombre", ""), d.get("numero_documento", "")),
-    "rama_judicial": lambda d: buscar_rama_judicial(d.get("nombre", "")),
+    "rama_judicial": lambda d: buscar_rama_judicial(
+        d.get("nombre", ""),
+        d.get("tipo_documento", "NIT" if d.get("nit") and not d.get("numero_documento") else "CC"),
+        d.get("numero_documento", "") or d.get("nit", ""),
+    ),
     "contraloria":   lambda d: buscar_contraloria(d.get("tipo_documento","CC"), d.get("numero_documento","")),
     "policia":       lambda d: buscar_policia(d.get("tipo_documento","CC"), d.get("numero_documento","")),
     "inhabilidades": lambda d: buscar_inhabilidades(d.get("tipo_documento","CC"), d.get("numero_documento",""), d.get("fecha_expedicion","")),
     "registraduria": lambda d: buscar_registraduria(d.get("numero_documento",""), d.get("fecha_expedicion","")),
-    "bdme":          lambda d: buscar_bdme(d.get("tipo_documento","CC"), d.get("numero_documento","")),
-    "procuraduria":  lambda d: buscar_procuraduria(_PROC_TIPO.get(d.get("tipo_documento", "CC").upper(), 1), d.get("numero_documento",""), d.get("nombre","")),
+    "bdme":          lambda d: buscar_bdme(d.get("tipo_documento","CC"), d.get("numero_documento","") or d.get("nit","")),
+    "procuraduria":  lambda d: buscar_procuraduria(_PROC_TIPO.get(d.get("tipo_documento", "CC").upper(), 1), d.get("numero_documento","") or d.get("nit",""), d.get("nombre","")),
     "nsopw":         lambda d: buscar_nsopw(d.get("nombre", "")),
     "dian":          lambda d: buscar_dian(d.get("nombre", ""), d.get("nit", "") or d.get("numero_documento", "")),
+    "pep_funcion_publica":   lambda d: buscar_pep_funcion_publica(d.get("numero_documento", ""), d.get("nombre", "")),
+    "rues_croma":            lambda d: buscar_rues_croma(d.get("nit", "") or d.get("numero_documento", "")),
+    "supersociedades_croma": lambda d: buscar_supersociedades_croma(d.get("nit", "") or d.get("numero_documento", "")),
 }
 
 
@@ -997,161 +1823,18 @@ def _bdme_portal_direct() -> bool:
         return False
 
 
-# Cache de proxy BDME — en memoria (por worker) + archivo (compartido entre workers/reinicios)
-_BDME_PROXY_CACHE = {"proxy": "", "ts": 0.0}
-_BDME_PROXY_TTL = 600   # 10 min en memoria
-_BDME_PROXY_FILE = "/tmp/bdme_proxy_cache.txt"  # formato: "proxy|timestamp"
-
-
-def _proxy_cache_load():
-    """Lee proxy cacheado en disco. Retorna (proxy, ts) o ("", 0)."""
-    try:
-        with open(_BDME_PROXY_FILE) as f:
-            parts = f.read().strip().split("|")
-            if len(parts) == 2:
-                return parts[0], float(parts[1])
-    except Exception:
-        pass
-    return "", 0.0
-
-
-def _proxy_cache_save(proxy: str):
-    """Persiste proxy en disco para que lo usen otros workers."""
-    try:
-        with open(_BDME_PROXY_FILE, "w") as f:
-            f.write(f"{proxy}|{time.time()}")
-    except Exception:
-        pass
-
-
 def _bdme_find_proxy_fast() -> str:
     """
-    Busca un proxy colombiano funcional usando requests en PARALELO.
-    Se ejecuta en el proceso principal ANTES de lanzar el subprocess de BDME.
-    Cachea el último proxy funcional 10 min; si DNS falla, reutiliza el cache aunque expirara.
+    Devuelve únicamente el proxy explícitamente configurado en COLOMBIA_PROXY,
+    o '' para usar conexión directa con TLS verificado.
+    Nunca descarga ni enruta credenciales BDME por proxies públicos gratuitos.
     """
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
-    _BDME_URL = "https://eris.contaduria.gov.co/BDME/"
-    _GWT_JS_URL = "https://eris.contaduria.gov.co/BDME/bdme/bdme.nocache.js"
-    _PROXY_API = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&country=co&protocol=http&proxy_format=protocolipport&format=text&timeout=5000"
-
-    # Check if portal is directly reachable
-    try:
-        sock = socket.create_connection(("eris.contaduria.gov.co", 443), timeout=8)
-        sock.close()
-        print("   ✅ Portal BDME alcanzable directamente")
-        return ""  # no proxy needed
-    except (socket.timeout, socket.error, OSError):
-        pass
-
-    env_proxy = os.environ.get("COLOMBIA_PROXY", "")
+    env_proxy = os.environ.get("COLOMBIA_PROXY", "").strip()
     if env_proxy:
         print(f"   🌐 Usando proxy de env: {env_proxy}")
         return env_proxy
-
-    # Cache en memoria (mismo worker)
-    now = time.time()
-    if _BDME_PROXY_CACHE["proxy"] and (now - _BDME_PROXY_CACHE["ts"]) < _BDME_PROXY_TTL:
-        print(f"   ⚡ Proxy cacheado (memoria): {_BDME_PROXY_CACHE['proxy']}")
-        return _BDME_PROXY_CACHE["proxy"]
-
-    # Cache en disco (compartido entre workers y reinicios)
-    disk_proxy, disk_ts = _proxy_cache_load()
-    if disk_proxy and (now - disk_ts) < _BDME_PROXY_TTL:
-        _BDME_PROXY_CACHE["proxy"] = disk_proxy
-        _BDME_PROXY_CACHE["ts"] = disk_ts
-        print(f"   ⚡ Proxy cacheado (disco): {disk_proxy}")
-        return disk_proxy
-
-    _DEADLINE = 20  # segundos máximos para todo el proceso de descubrimiento
-    _deadline_ts = time.time() + _DEADLINE
-    print(f"   🔍 Buscando proxy colombiano (deadline {_DEADLINE}s)...")
-
-    import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-    # Fetch de las 3 fuentes en PARALELO (antes era secuencial: 3×10s = 30s)
-    fuentes = [
-        _PROXY_API,
-        "https://api.proxyscrape.com/v2/?request=displayproxies&country=co&protocol=http&proxy_format=protocolipport&format=text&timeout=6000",
-        "https://proxylist.geonode.com/api/proxy-list?country=CO&protocols=http%2Chttps&limit=100&page=1&sort_by=lastChecked&sort_type=desc",
-    ]
-
-    def _fetch_source(src):
-        try:
-            r = requests.get(src, timeout=7)
-            if "geonode" in src:
-                data = r.json().get("data", [])
-                return [f"http://{d['ip']}:{d['port']}" for d in data if d.get("ip") and d.get("port")]
-            return [p.strip() for p in r.text.strip().split("\n") if p.strip() and ":" in p]
-        except Exception:
-            return []
-
-    proxies = []
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        for result in pool.map(_fetch_source, fuentes):
-            proxies += result
-
-    # Deduplicar y normalizar
-    seen, unique = set(), []
-    for p in proxies:
-        if not p.startswith("http"):
-            p = "http://" + p
-        if p not in seen:
-            seen.add(p)
-            unique.append(p)
-    proxies = unique
-
-    if not proxies:
-        print("   ❌ No hay proxies colombianos disponibles")
-        if _BDME_PROXY_CACHE["proxy"]:
-            return _BDME_PROXY_CACHE["proxy"]
-        return ""
-
-    # Tiempo restante del deadline para la fase de test
-    remaining = _deadline_ts - time.time()
-    if remaining < 3:
-        print("   ⏰ Sin tiempo para testar proxies, usando cache expirado si existe")
-        return _BDME_PROXY_CACHE.get("proxy", "")
-
-    print(f"   📋 {len(proxies)} proxies. Probando en paralelo ({int(remaining)}s restantes)...")
-
-    def _test_proxy(proxy_url):
-        test_timeout = min(8, max(3, _deadline_ts - time.time() - 0.5))
-        if test_timeout < 1:
-            return None
-        try:
-            resp = requests.get(
-                _BDME_URL,
-                proxies={"http": proxy_url, "https": proxy_url},
-                timeout=test_timeout, verify=False,
-            )
-            if resp.status_code in (200, 301, 302) and len(resp.text) > 500:
-                return proxy_url
-        except Exception:
-            pass
-        return None
-
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        futures = {pool.submit(_test_proxy, p): p for p in proxies[:50]}
-        for future in as_completed(futures, timeout=max(1, _deadline_ts - time.time())):
-            result = future.result()
-            if result:
-                print(f"   ✅ Proxy funcional: {result}")
-                for f in futures:
-                    f.cancel()
-                _BDME_PROXY_CACHE["proxy"] = result
-                _BDME_PROXY_CACHE["ts"] = time.time()
-                _proxy_cache_save(result)
-                return result
-
-    # Último recurso: cache expirado
-    if _BDME_PROXY_CACHE["proxy"]:
-        print(f"   ⚠️ Ningún proxy nuevo, reusando cache expirado: {_BDME_PROXY_CACHE['proxy']}")
-        return _BDME_PROXY_CACHE["proxy"]
-
-    print("   ❌ Ningún proxy alcanzó el portal BDME")
+    if _bdme_portal_direct():
+        print("   ✅ Portal BDME alcanzable directamente")
     return ""
 
 
@@ -1162,12 +1845,11 @@ def _run_en_subprocess(lista_id: str, datos: dict, timeout: int = 300) -> dict:
     """
     import subprocess, json as _json
 
-    # Pre-discover proxy for BDME (fast, requests-only, in main process)
+    # BDME: usa COLOMBIA_PROXY explícito o conexión directa (nunca proxies públicos)
     if lista_id == "bdme":
         proxy = _bdme_find_proxy_fast()
         if proxy == "" and not _bdme_portal_direct():
-            # No proxy found and portal unreachable
-            return {"error": "Portal BDME no disponible (requiere IP colombiana). No se encontró proxy funcional.",
+            return {"error": "Portal BDME no alcanzable directamente. Configure un proxy de confianza en COLOMBIA_PROXY.",
                     "encontrados": 0, "registros": []}
         datos = {**datos, "_bdme_proxy": proxy}
 
@@ -1346,14 +2028,28 @@ def _finalizar_resultado(lista_id: str, r) -> dict:
         if r.get("omitida"):
             r["estado"] = "omitida"
         elif n > 0:
-            r["estado"] = ("coincidencia_nombre"
-                           if lista_id in _LISTAS_HOMONIMO or r.get("solo_nombre") else "coincidencia")
+            es_homonimo = (lista_id in _LISTAS_HOMONIMO and not r.get("por_documento")) or bool(r.get("solo_nombre"))
+            r["estado"] = "coincidencia_nombre" if es_homonimo else "coincidencia"
         else:
             r["estado"] = "limpio"
     r["estado_texto"] = _ESTADO_TEXTO[r["estado"]]
     r["lista_id"] = lista_id
     r["lista_nombre"] = nombre_lista
     return r
+
+
+def _req_efectivos(lista_id: str, datos: dict, usa_croma: bool) -> list:
+    meta = LISTAS.get(lista_id, {})
+    if usa_croma:
+        if lista_id == "registraduria":
+            return ["numero_documento"]
+        if lista_id == "rama_judicial":
+            return []
+        if lista_id in ("rues_croma", "supersociedades_croma"):
+            if str(datos.get("nit") or "").strip() or str(datos.get("numero_documento") or "").strip():
+                return []
+            return ["numero_documento"]
+    return list(meta.get("req", []))
 
 
 def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
@@ -1369,15 +2065,25 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
     if not fn:
         return _finalizar_resultado(lista_id, {"error": "Lista no implementada", "encontrados": 0, "registros": []})
 
+    if lista_id in _FUENTES_CROMA_NUEVAS and not _croma_disponible():
+        motivo = "Requiere Croma API configurada (CROMA_API_KEY)"
+        _job_log(job, pkey, f"Omitida: {motivo}")
+        return _finalizar_resultado(lista_id, {"omitida": True, "motivo": motivo,
+                                               "encontrados": 0, "registros": []})
+
+    usa_croma = _usa_croma(lista_id, datos)
+
     # ── Datos requeridos y tipo de documento: si no aplican, "omitida" (nunca limpio) ──
-    faltan = [c for c in meta.get("req", []) if not str(datos.get(c, "") or "").strip()]
+    faltan = [c for c in _req_efectivos(lista_id, datos, usa_croma) if not str(datos.get(c, "") or "").strip()]
     if faltan:
         motivo = "Falta " + ", ".join(_NOMBRE_CAMPO.get(c, c) for c in faltan)
         _job_log(job, pkey, f"Omitida: {motivo}")
         return _finalizar_resultado(lista_id, {"omitida": True, "motivo": motivo,
                                                "encontrados": 0, "registros": []})
-    tipos = _TIPOS_SOPORTADOS.get(lista_id)
-    tipo_doc = str(datos.get("tipo_documento") or "CC").upper()
+    tipos = (_TIPOS_SOPORTADOS_CROMA if usa_croma else _TIPOS_SOPORTADOS).get(lista_id)
+    tipo_doc = str(datos.get("tipo_documento") or ("NIT" if lista_id in ("rues_croma", "supersociedades_croma") and datos.get("nit") else "CC")).upper()
+    if lista_id in ("rues_croma", "supersociedades_croma") and datos.get("nit"):
+        tipo_doc = "NIT"
     if tipos and tipo_doc not in tipos:
         motivo = f"El portal no admite el tipo de documento {tipo_doc}"
         _job_log(job, pkey, f"Omitida: {motivo}")
@@ -1385,7 +2091,7 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
                                                "encontrados": 0, "registros": []})
 
     # ── Cache ──
-    if lista_id not in _NO_CACHE:
+    if lista_id not in _NO_CACHE and not usa_croma:
         cached = _cache_get(lista_id, datos)
         if cached is not None:
             resultado = cached.copy()
@@ -1394,11 +2100,12 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
             return _finalizar_resultado(lista_id, resultado)
 
     # ── Ejecutar ──
+    es_captcha = bool(meta.get("captcha")) and not usa_croma
     _job_log(job, pkey, "Consultando...", status="buscando")
     _t0 = time.time()
     print(f"[{lista_id}] inicio ({_telemetria()})", file=sys.__stdout__, flush=True)
     try:
-        if meta.get("captcha"):
+        if es_captcha:
             if lista_id in _CAPTCHA_SUBPROCESS:
                 resultado = _run_en_subprocess(lista_id, datos)
             else:
@@ -1409,9 +2116,10 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
             with _playwright_semaphore:
                 resultado = _run_con_timeout(fn, datos, 150)
         else:
-            # Bots rápidos (APIs/archivos): timeout duro para que un portal
+            # Bots rápidos / APIs Croma: timeout duro para que un portal
             # colgado no bloquee el job entero indefinidamente.
-            resultado = _run_con_timeout(fn, datos, _TIMEOUTS_RAPIDOS.get(lista_id, _FAST_TIMEOUT))
+            timeout_s = 135 if usa_croma else _TIMEOUTS_RAPIDOS.get(lista_id, _FAST_TIMEOUT)
+            resultado = _run_con_timeout(fn, datos, timeout_s)
         print(f"[{lista_id}] fin en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
     except TimeoutError as e:
         print(f"[{lista_id}] TIMEOUT en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
@@ -1421,12 +2129,12 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
         resultado = {"error": f"Error interno al consultar {nombre_lista}", "encontrados": 0, "registros": []}
     finally:
         # Limpieza automática: /tmp + screenshots > 5
-        if meta.get("captcha"):
+        if es_captcha:
             _limpiar_archivos()
 
     resultado = _finalizar_resultado(lista_id, resultado)
     # Cache solo resultados completos de listas/APIs estables
-    if resultado["estado"] in ("limpio", "coincidencia", "coincidencia_nombre") and lista_id not in _NO_CACHE:
+    if resultado["estado"] in ("limpio", "coincidencia", "coincidencia_nombre") and lista_id not in _NO_CACHE and not usa_croma:
         _cache_set(lista_id, datos, resultado)
     return resultado
 
@@ -1454,6 +2162,17 @@ def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int 
     previos = previos or {}
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
+    listas = list(listas)
+    if _croma_disponible() and not previos:
+        tipo_doc = str(datos.get("tipo_documento") or "CC").upper()
+        if tipo_doc != "NIT" and "pep" in listas and "pep_funcion_publica" not in listas:
+            listas.append("pep_funcion_publica")
+        if tipo_doc == "NIT" and any(l in listas for l in ("dian", "procuraduria", "rama_judicial", "bdme")):
+            if "rues_croma" not in listas:
+                listas.append("rues_croma")
+            if _supersociedades_habilitada() and "supersociedades_croma" not in listas:
+                listas.append("supersociedades_croma")
+
     job = _jobs[job_id]
     job["status"] = "running"
     job["listas"] = list(listas)   # única fuente de verdad de lo que se ejecutó (BUG-10)
@@ -1462,9 +2181,9 @@ def ejecutar_busquedas(job_id: str, listas: list, datos: dict, consulta_id: int 
     _progress_lock = threading.Lock()
     orig_stdout = sys.stdout
 
-    # Separar listas rápidas (paralelas) de pesadas (secuenciales)
-    fast_listas = [lid for lid in listas if not LISTAS.get(lid, {}).get("captcha")]
-    heavy_listas = [lid for lid in listas if LISTAS.get(lid, {}).get("captcha")]
+    # Separar listas rápidas (paralelas/Croma) de pesadas (CAPTCHA/Playwright)
+    fast_listas = [lid for lid in listas if not (LISTAS.get(lid, {}).get("captcha") and not _usa_croma(lid, datos))]
+    heavy_listas = [lid for lid in listas if (LISTAS.get(lid, {}).get("captcha") and not _usa_croma(lid, datos))]
 
     # Inicializar progreso para TODAS las listas
     for lid in listas:
@@ -1668,6 +2387,7 @@ def lanzar_busquedas_juridica(listas: list, datos: dict, representantes: list,
 
 # Listas que aplican a la EMPRESA (razón social o NIT); las demás son de personas
 _LISTAS_EMPRESA = {"ofac", "onu", "bm", "bid", "fsf", "dian", "icij", "procuraduria", "bdme"}
+_LISTAS_EMPRESA_CROMA = _LISTAS_EMPRESA | {"rama_judicial", "bdme", "rues_croma", "supersociedades_croma"}
 
 
 def _consultar_sujeto(job, job_id, prefijo, titulo, datos_sujeto, listas, orig_stdout):
@@ -1675,9 +2395,11 @@ def _consultar_sujeto(job, job_id, prefijo, titulo, datos_sujeto, listas, orig_s
     job["progreso"].append({"lista": f"_{prefijo}", "nombre": titulo, "status": "buscando",
                             "log": "Iniciando análisis...", "es_separador": True})
     save_job(job_id, job)
-    orden = ([l for l in listas if not LISTAS.get(l, {}).get("captcha") and l != "icij"]
-             + [l for l in listas if LISTAS.get(l, {}).get("captcha")]
-             + [l for l in listas if l == "icij"])
+    orden = (
+        [l for l in listas if not (LISTAS.get(l, {}).get("captcha") and not _usa_croma(l, datos_sujeto)) and l != "icij"]
+        + [l for l in listas if (LISTAS.get(l, {}).get("captcha") and not _usa_croma(l, datos_sujeto))]
+        + [l for l in listas if l == "icij"]
+    )
     resultados = []
     for lista_id in orden:
         prog_id = f"{prefijo}_{lista_id}"
@@ -1724,9 +2446,25 @@ def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
     nombre_empresa = (datos_empresa.get("nombre") or "").strip()
     nit = re.sub(r"\D", "", str(datos_empresa.get("nit") or datos_empresa.get("numero_documento") or ""))
     nit = nit[:9] if len(nit) == 10 else nit  # sin dígito de verificación
-    listas_empresa = [l for l in listas if l in _LISTAS_EMPRESA]
+    if _croma_disponible():
+        listas_empresa = [l for l in listas if l in _LISTAS_EMPRESA_CROMA]
+        es_nacional = datos_empresa.get("origen", "nacional") == "nacional" or any(
+            l in listas for l in ("procuraduria", "rama_judicial", "dian", "pep", "bdme", "rues_croma")
+        )
+        if es_nacional:
+            for extra_emp in ("rama_judicial", "bdme", "rues_croma"):
+                if extra_emp not in listas_empresa:
+                    listas_empresa.append(extra_emp)
+            if _supersociedades_habilitada() and "supersociedades_croma" not in listas_empresa:
+                listas_empresa.append("supersociedades_croma")
+        listas_rep = [l for l in listas if l not in ("rues_croma", "supersociedades_croma")]
+        if ("pep" in listas_rep or es_nacional) and "pep_funcion_publica" not in listas_rep:
+            listas_rep.append("pep_funcion_publica")
+    else:
+        listas_empresa = [l for l in listas if l in _LISTAS_EMPRESA]
+        listas_rep = list(listas)
     reps = [r for r in representantes if (r.get("nombre") or "").strip()]
-    job["total_listas"] = len(listas_empresa) + len(listas) * len(reps)
+    job["total_listas"] = len(listas_empresa) + len(listas_rep) * len(reps)
     job["completadas"] = 0
     save_job(job_id, job)
 
@@ -1751,7 +2489,7 @@ def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
             "origen": datos_empresa.get("origen", "nacional"),
         }
         rep_resultados = _consultar_sujeto(job, job_id, f"rep{idx}", f"👤 {nombre_rep} ({cargo_rep})",
-                                           datos_rep, listas, orig_stdout)
+                                           datos_rep, listas_rep, orig_stdout)
         all_rep_results.append({"nombre": nombre_rep, "cedula": cedula_rep, "cargo": cargo_rep,
                                 "resultados": rep_resultados})
         save_job(job_id, job)
