@@ -178,8 +178,12 @@ const REGLAS_LIBRO = [
   ["PROCESO_DUPLICADO", "Un proceso que SECOP II publicó más de una vez se reserva, se contrata y recibe a cada empresa una sola vez."],
   ["CAPACIDAD_RESIDUAL", "Una empresa no toma más de lo que su capacidad financiera permite: lo que aún le deben pagar de sus contratos abiertos cuenta."],
   ["ARCHIVO_REPETIDO", "Un mismo soporte o factura (su huella SHA-256) no respalda dos contratos."],
+  ["RECIBIDO_POR_QUIEN_ASIGNA", "Quien adjudicó un contrato no firma su constancia de recibido: la firma otra persona de la entidad."],
+  ["SOPORTE_RECIBIDO_REPETIDO", "Cada constancia de recibido lleva su propia acta o sus propias fotos."],
+  ["RECIBIDO_SOBRE_CONTRATO", "Lo recibido en un contrato no pasa su valor."],
   ["FACTURA_REPETIDA", "Una factura, por su CUFE o su número, se presenta una sola vez."],
   ["FACTURA_SOBRE_CONTRATO", "Lo facturado en un contrato no pasa su valor."],
+  ["PAGO_SIN_RECIBIDO", "No se paga lo que la entidad no ha recibido: se paga lo menor entre lo aprobado y lo recibido."],
   ["PAGO_SOBRE_FACTURA", "Con una factura no se paga más de lo que ella vale."],
 ];
 function pintarIntegridad(ig) {
@@ -288,6 +292,7 @@ const PESTANAS = [
   ["cronograma", "Cronograma"],
   ["estado", "Estado"],
   ["finanzas", "Finanzas"],
+  ["recibido", "Recibido"],
   ["facturas", "Facturas"],
   ["documentos", "Documentos"],
   ["historial", "Historial"],
@@ -319,6 +324,8 @@ function mostrarDetalle(d, desplazar = true) {
   caja.hidden = false;
   caja.innerHTML = htmlDetalle(d);
   aplicarPermisos(caja);
+  // aplicarPermisos habilita lo que el grupo puede hacer; lo que hoy no aplica (nada por pagar o por recibir) sigue apagado
+  caja.querySelectorAll("[data-apagado]").forEach((b) => (b.disabled = true));
   activarPestana(PESTANA);
   if (desplazar) caja.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -369,6 +376,7 @@ function htmlDetalle(d) {
     cronograma: d.hitos.filter((h) => h.en_revision).length,
     estado: d.estados.length,
     finanzas: d.gastos.length + d.pagos.length,
+    recibido: d.recibidos.length,
     facturas: d.revisiones_precio.length,
     documentos: d.documentos.length,
   };
@@ -397,6 +405,7 @@ function htmlDetalle(d) {
   ${panel("cronograma", htmlCronograma(d, vivo))}
   ${panel("estado", htmlEstado(d, vivo))}
   ${panel("finanzas", htmlFinanzas(d, vivo))}
+  ${panel("recibido", htmlRecibido(d, vivo))}
   ${panel("facturas", htmlFacturas(d, vivo))}
   ${panel("documentos", htmlDocumentos(d, vivo))}
   ${panel("historial", htmlHistorial(d))}`;
@@ -412,7 +421,7 @@ function htmlResumen(d, vivo) {
       ${tile("Valor del contrato", plata(d.valor), pesos(d.valor))}
       ${tile("Avance aprobado", porc(i.pct_fisico), `${plata(i.ganado)} · con lo que está en revisión ${porc(i.pct_reportado)}`)}
       ${tile(`Planeado al ${fechaCorta(i.corte)}`, porc(i.pct_planeado), i.spi === null ? "aún no empieza" : `SPI ${NUM(2).format(i.spi)} (al día desde ${NUM(2).format(i.reglas.spi_al_dia)})`)}
-      ${tile("Pagado", porc(i.pct_financiero), `${plata(i.pagado)} · ${plata(i.saldo_por_pagar)} aprobado sin pagar`)}
+      ${tile("Pagado", porc(i.pct_financiero), `${plata(i.pagado)} · ${plata(i.saldo_por_pagar)} aprobado y recibido sin pagar`)}
       ${tile("Gastado según la empresa", porc(i.pct_gastado), `${plata(i.gastado)} en ${d.gastos.length} gasto(s) con soporte`)}
       ${tile("Plazo", `${i.dias_transcurridos} de ${i.dias_plazo} días`, `${fechaCorta(d.fecha_inicio)} a ${fechaCorta(d.fecha_fin)}${i.atraso_dias ? ` · ${i.atraso_dias} días de atraso` : ""}`)}
     </div>
@@ -667,16 +676,18 @@ function htmlFinanzas(d, vivo) {
     ["Valor del contrato", pesos(d.valor), `cupo reservado en el rubro ${d.proyecto.rubro_id || ""}`],
     ["Gastado según la empresa", pesos(i.gastado), `${porc(i.pct_gastado)} · lo que reporta, con soporte`],
     ["Avance aprobado (valor ganado)", pesos(i.ganado), porc(i.pct_fisico)],
+    ["Recibido por la entidad", pesos(i.recibido), `${porc(i.pct_recibido)} · con constancia de recibido (pestaña Recibido)`],
     ["Facturado", pesos(i.facturado), `${porc(i.pct_facturado)} · facturas que pasaron el validador (pestaña Facturas)`],
     ["Pagado", pesos(i.pagado), porc(i.pct_financiero)],
-    ["Aprobado sin pagar", pesos(i.saldo_por_pagar), "lo máximo que se puede pagar hoy"],
+    ["Se puede pagar hoy", pesos(i.saldo_por_pagar), "lo menor entre lo aprobado y lo recibido, menos lo pagado"],
     ["Por ejecutar", pesos(i.por_ejecutar), ""],
   ];
+  if (i.sin_recibido) filas.splice(filas.length - 1, 0, ["Aprobado sin constancia de recibido", pesos(i.sin_recibido), "se paga cuando la entidad confirme lo recibido"]);
   if (d.estado === "CLOSED" || d.estado === "CANCELLED") filas.push(["Devuelto al cupo del rubro", pesos(i.liberado), "al finalizar"]);
   return `
   <section class="panel" data-seccion="presupuesto">
     <h2>Presupuesto y consumo</h2>
-    <p class="muted">Todo en pesos, sobre el mismo eje. Lo gastado es lo que dice la empresa con sus facturas; lo aprobado, lo que validó la auditoría; lo pagado, lo que giró la entidad. Regla: no se paga lo que no está auditado.</p>
+    <p class="muted">Todo en pesos, sobre el mismo eje. Lo gastado es lo que dice la empresa con sus facturas; lo aprobado, lo que validó la auditoría; lo pagado, lo que giró la entidad. Regla: no se paga lo que no está auditado ni lo que la entidad no ha recibido.</p>
     ${grafico}
     <div class="tabla-wrap"><table><tbody>${filas.map(([a, b, c]) => `<tr><td>${esc(a)}</td><td class="n"><b>${esc(b)}</b></td><td class="muted">${esc(c)}</td></tr>`).join("")}</tbody></table></div>
   </section>
@@ -698,6 +709,113 @@ function barrasPesos(barras) {
       ([n, v, color, p]) => `<div class="f-fila"><span class="f-n">${esc(n)}</span><span class="f-pista"><span class="f-barra" style="width:${(v * 100) / maximo}%;background:${color}" title="${esc(n)}: ${esc(pesos(v))}"></span></span><span class="f-v"><b>${esc(plata(v))}</b> <span class="muted">${esc(p)}</span></span></div>`,
     )
     .join("")}</div>`;
+}
+
+/* ── Recibido: constancia de la entidad (cruce de tres vías: contrato, recibido y factura) ── */
+const SOPORTE_RECIBIDO = ["ACTA_RECIBO", "REGISTRO_FOTOGRAFICO"];
+function htmlRecibido(d, vivo) {
+  const i = d.pmo;
+  const usados = new Set(d.soportes_recibido_usados);
+  const libres = (x) => SOPORTE_RECIBIDO.includes(x.tipo_documento) && !usados.has(x.hash);
+  const falta = Math.max(0, d.valor - i.recibido);
+  const sugerido = Math.max(0, Math.min(i.ganado, d.valor) - i.recibido);
+  const kpis = `<div class="ej-kpis">
+    ${tile("Valor del contrato", plata(d.valor), pesos(d.valor))}
+    ${tile("Recibido por la entidad", porc(i.pct_recibido), `${plata(i.recibido)} en ${d.recibidos.length} constancia(s)`)}
+    ${tile("Facturado", porc(i.pct_facturado), `${plata(i.facturado)} · facturas validadas`)}
+    ${tile("Avance aprobado", porc(i.pct_fisico), plata(i.ganado))}
+    ${tile("Pagado", porc(i.pct_financiero), plata(i.pagado))}
+    ${tile("Se puede pagar hoy", plata(i.saldo_por_pagar), "lo menor entre aprobado y recibido, menos lo pagado")}
+  </div>`;
+  let form = "";
+  if (EMPRESA) {
+    form = `<p class="muted">La constancia la firma la entidad cuando recibe la obra o los bienes, con el acta o las fotos de la entrega y la ubicación. Se le paga lo aprobado que la entidad ya recibió.</p>`;
+  } else if (!vivo) {
+    form = "";
+  } else if (d.adjudico_usted) {
+    form = `<p class="aviso pend">Usted adjudicó este contrato: la constancia de recibido la firma otra persona de la entidad o la Nación (segregación de funciones). Si la intenta firmar, el libro la bloquea y deja constancia del intento.</p>`;
+  } else {
+    const hitos = d.hitos.map((h) => `<option value="${esc(h.hito_id)}">${esc(h.nombre)} (${h.peso} %)</option>`).join("");
+    const soportes = d.documentos.filter(libres);
+    form = `<h3 class="ej-paso">1 · Cargue el acta o las fotos de la entrega</h3>
+    <form class="ej-form" data-accion="recibido-soporte">
+      <label>Tipo de soporte<select name="tipo_documento"><option value="ACTA_RECIBO">${esc(DATOS.tipos_documento.ACTA_RECIBO)}</option><option value="REGISTRO_FOTOGRAFICO">${esc(DATOS.tipos_documento.REGISTRO_FOTOGRAFICO)}</option></select></label>
+      <label class="ej-ancho">Acta o fotos de la entrega (PDF, JPG o PNG, hasta 15 MB)<input name="archivo" type="file" accept=".pdf,.jpg,.jpeg,.png" required></label>
+      <div class="ej-botones"><button class="btn-sec btn-pq" data-permiso="cargar_documento">Cargar el soporte</button></div>
+    </form>
+    <h3 class="ej-paso">2 · Firme la constancia</h3>
+    <form class="ej-form" data-accion="recibido">
+      <label>Valor recibido (pesos)<input name="valor" type="number" min="1" max="${falta}" step="1" value="${sugerido || ""}" required></label>
+      <label>Fecha de recibo<input name="fecha" type="date" value="${hoyISO()}" min="${esc(d.fecha_inicio)}" max="${hoyISO()}" required></label>
+      <label>Hito (opcional)<select name="hito_id"><option value="">Todo el contrato</option>${hitos}</select></label>
+      <label class="ej-ancho">Qué se recibió y en qué estado<textarea name="descripcion" rows="2" minlength="10" maxlength="500" required></textarea></label>
+      <fieldset class="ej-ancho"><legend>Acta o fotos de la entrega (obligatorio)</legend>${
+        soportes.length
+          ? soportes
+              .map(
+                (x) => `<label class="ej-check"><input type="checkbox" name="doc" value="${esc(x.hash)}" checked> ${esc(x.tipo_nombre)} · ${esc(x.nombre || x.hash.slice(0, 12))} <span class="muted">${esc(dia(x.creado))}</span></label>`,
+              )
+              .join("")
+          : '<p class="muted">Cargue arriba el acta o las fotos: cada constancia lleva sus propios soportes.</p>'
+      }</fieldset>
+      <fieldset class="ej-ancho ej-gps"><legend>Dónde se recibió (obligatorio)</legend>
+        <button type="button" class="btn-sec btn-pq" data-gps>Usar mi ubicación</button>
+        <label>Latitud<input name="lat" type="number" step="any" min="-4.3" max="13.5" required></label>
+        <label>Longitud<input name="lon" type="number" step="any" min="-82" max="-66.8" required></label>
+        <span class="muted ej-gps-estado" aria-live="polite">Al libro va la ubicación redondeada a unos 1 km, su distancia al sitio del proceso y la huella SHA-256 del punto exacto.</span>
+      </fieldset>
+      <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="confirmar_recibido" ${falta ? "" : "disabled data-apagado"}>Firmar la constancia en el libro</button>
+        <span class="muted">Puede recibir hasta ${esc(pesos(falta))}. Quien adjudicó el contrato no la puede firmar.</span></div>
+    </form>`;
+  }
+  const filas = d.recibidos
+    .map((x) => {
+      const u = x.ubicacion || {};
+      const lugar = u.lat !== undefined ? `${NUM(2).format(u.lat)}, ${NUM(2).format(u.lon)}` : "—";
+      const dist = u.distancia_km === null || u.distancia_km === undefined ? "" : `<br><span class="muted">a ${NUM(1).format(u.distancia_km)} km del sitio</span>`;
+      return `<tr><td>${esc(x.recibido_id)}</td><td>${esc(fechaCorta(x.fecha))}</td><td>${esc(x.quien)}</td><td>${esc(x.hito_nombre || "Todo el contrato")}</td><td>${esc(x.descripcion || "")}</td>
+        <td class="n">${esc(pesos(x.valor))}</td><td>${x.documentos.map((h) => enlaceDoc(d, h)).join(", ")}</td>
+        <td>${esc(lugar)}${dist}${u.lejos ? ` ${chip(["Lejos del sitio", "s-SOFT_ALERT_AUDIT"])}` : ""}</td>
+        <td class="n">#${esc(x.seq)}<br><span class="ej-hash">${esc(String(x.evento_hash || "").slice(0, 10))}…</span></td></tr>`;
+    })
+    .join("");
+  return `<section class="panel" data-seccion="recibido-cruce">
+    <h2>Constancia de recibido</h2>
+    <p class="muted">Cruce de tres vías: lo que dice el contrato, lo que la entidad recibió y lo que la empresa factura. Se paga lo menor entre el avance aprobado y lo recibido. La constancia la firma alguien de la entidad que no adjudicó el contrato, con el acta o las fotos de la entrega y el lugar.</p>
+    ${kpis}
+    ${i.sin_recibido ? `<p class="aviso pend">${esc(pesos(i.sin_recibido))} del avance aprobado no tienen constancia de recibido: no se pueden pagar hasta que la entidad la firme.</p>` : ""}
+  </section>
+  ${form ? `<section class="panel" data-seccion="recibido-firmar"><h2>Firmar una constancia</h2>${form}</section>` : ""}
+  <section class="panel" data-seccion="recibidos">
+    <h2>Constancias en el libro <span class="muted">· ${esc(pesos(i.recibido))} de ${esc(pesos(d.valor))}</span></h2>
+    <div class="tabla-wrap"><table><thead><tr><th>Constancia</th><th>Fecha</th><th>Firmó</th><th>Hito</th><th>Qué se recibió</th><th class="n">Valor</th><th>Soportes</th><th>Lugar</th><th class="n">Evento</th></tr></thead>
+    <tbody>${filas || '<tr><td colspan="9" class="muted">Aún no hay constancias de recibido.</td></tr>'}</tbody></table></div>
+  </section>`;
+}
+
+function usarUbicacion(boton) {
+  const form = boton.closest("form");
+  const estado = form.querySelector(".ej-gps-estado");
+  if (!window.isSecureContext || !navigator.geolocation) {
+    estado.textContent = "Este navegador no da la ubicación aquí (hace falta HTTPS): escriba la latitud y la longitud.";
+    return;
+  }
+  boton.disabled = true;
+  estado.textContent = "Pidiendo la ubicación…";
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      form.querySelector('[name="lat"]').value = pos.coords.latitude.toFixed(6);
+      form.querySelector('[name="lon"]').value = pos.coords.longitude.toFixed(6);
+      form.dataset.fuente = "NAVEGADOR";
+      estado.textContent = `Ubicación del navegador (precisión de unos ${Math.round(pos.coords.accuracy)} m).`;
+      boton.disabled = false;
+    },
+    (err) => {
+      estado.textContent = `No se pudo leer la ubicación (${err.message || "permiso negado"}): escríbala a mano.`;
+      boton.disabled = false;
+    },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+  );
 }
 
 /* ── Facturas: subir, validar contra el avance y verificar en el libro ── */
@@ -728,7 +846,7 @@ function htmlFacturas(d, vivo) {
     : "";
   return `<section class="panel" data-seccion="facturas-avance">
     <h2>Facturado frente al avance</h2>
-    <p class="muted">Todo en pesos, sobre el mismo eje. El libro no deja facturar más que el valor del contrato. Una factura que cobra por delante del avance que reporta la empresa queda en alerta y espera el aval del auditor. Solo se paga lo aprobado.</p>
+    <p class="muted">Todo en pesos, sobre el mismo eje. El libro no deja facturar más que el valor del contrato. Una factura que cobra por delante del avance que reporta la empresa queda en alerta y espera el aval del auditor. Solo se paga lo aprobado y recibido.</p>
     ${grafico}
     ${adelante ? `<p class="aviso pend">Lo facturado (${esc(pesos(i.facturado))}) pasa el avance que reporta la empresa (${esc(pesos(i.reportado_valor))}): cobra por delante de la obra.</p>` : ""}
   </section>
@@ -1108,8 +1226,9 @@ function htmlPagos(d, vivo) {
       <label>Monto (pesos)<input name="monto" type="number" min="1" max="${i.saldo_por_pagar}" step="1" value="${i.saldo_por_pagar || ""}" required></label>
       <label>Factura validada (opcional)<select name="documento"><option value="">Ninguna</option>${facturas}</select></label>
       <label>Nota (opcional)<input name="nota" maxlength="500"></label>
-      <div class="ej-botones"><button class="btn btn-pq" data-permiso="registrar_pago" ${i.saldo_por_pagar ? "" : "disabled"}>Registrar el pago</button></div>
-      <p class="muted ej-ancho">Puede pagar hasta ${esc(pesos(i.saldo_por_pagar))}: lo aprobado (${esc(pesos(i.ganado))}) menos lo pagado (${esc(pesos(i.pagado))}). Contra una factura, nunca más de lo que ella vale.</p>
+      <div class="ej-botones"><button class="btn btn-pq" data-permiso="registrar_pago" ${i.saldo_por_pagar ? "" : "disabled data-apagado"}>Registrar el pago</button></div>
+      <p class="muted ej-ancho">Puede pagar hasta ${esc(pesos(i.saldo_por_pagar))}: lo menor entre lo aprobado (${esc(pesos(i.ganado))}) y lo recibido (${esc(pesos(i.recibido))}), menos lo pagado (${esc(pesos(i.pagado))}). Contra una factura, nunca más de lo que ella vale.</p>
+      ${i.sin_recibido ? `<p class="aviso pend ej-ancho">${esc(pesos(i.sin_recibido))} aprobados esperan la constancia de recibido. <button type="button" class="btn-sec btn-pq" data-pestana-ir="recibido">Ir a Recibido</button></p>` : ""}
       ${d.revisiones_precio.some(pendientePrecio) ? '<p class="aviso pend ej-ancho">Hay una factura con alerta (precio o DIAN) sin resolver: no se gira hasta que el auditor la avale o la rechace.</p>' : ""}
     </form>`
       : "";
@@ -1235,6 +1354,36 @@ async function accion(form, boton) {
     }
     case "verificar":
       return verificar(form, boton);
+    case "recibido-soporte": {
+      r = await subirArchivo(base, f, boton);
+      if (!r) return;
+      aviso("Soporte cargado: su huella entró al libro. Márquelo en la constancia.");
+      PESTANA = "recibido";
+      mostrarDetalle(r, false);
+      const caja = $("detalle").querySelector('form[data-accion="recibido"]');
+      if (caja) caja.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    case "recibido": {
+      if (!docs.length) return aviso("Marque al menos un acta o registro fotográfico de la entrega", "err");
+      const valor = Number(f.get("valor"));
+      if (!confirm(`¿Firmar en el libro que la entidad recibió ${pesos(valor)}? Queda encadenado y no se puede borrar.`)) return;
+      r = await enviar(
+        `${base}/recibido`,
+        {
+          valor,
+          fecha: f.get("fecha"),
+          hito_id: f.get("hito_id") || undefined,
+          descripcion: f.get("descripcion"),
+          documentos: docs,
+          gps: { lat: f.get("lat"), lon: f.get("lon"), fuente: form.dataset.fuente || "MANUAL" },
+        },
+        boton,
+      );
+      aviso("Constancia de recibido firmada en el libro");
+      PESTANA = "recibido";
+      break;
+    }
     case "aval": {
       const decision = boton.value;
       if (decision === "RECHAZADA" && !confirm("¿No avalar esta postulación? La empresa no se podrá adjudicar en este proceso.")) return;
@@ -1342,6 +1491,8 @@ document.addEventListener("submit", (ev) => {
 });
 
 document.addEventListener("click", (ev) => {
+  const gps = ev.target.closest("[data-gps]");
+  if (gps) return usarUbicacion(gps);
   const tab = ev.target.closest('[role="tab"][data-pestana]');
   if (tab) return activarPestana(tab.dataset.pestana);
   const ir = ev.target.closest("[data-pestana-ir]");
@@ -1580,3 +1731,9 @@ window.addEventListener("resize", () => {
 });
 
 cargar();
+
+// Si se corrige a mano la ubicación que dio el navegador, la fuente pasa a ser MANUAL.
+document.addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (t.form && t.form.dataset.accion === "recibido" && (t.name === "lat" || t.name === "lon")) delete t.form.dataset.fuente;
+});

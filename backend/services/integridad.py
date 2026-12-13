@@ -11,12 +11,17 @@ dejar constancia de cada intento bloqueado.
   menos lo que le falta por cobrar de sus contratos abiertos (la «capacidad residual» del Decreto
   1082 de 2015). Así nadie toma más contratos de los que puede sostener.
 - **Factura.** Su valor, lo facturado en el contrato y la lista de verificación que se guarda en
-  el libro con cada factura: archivo único, no repetida, DIAN, precio, valor del contrato y avance.
+  el libro con cada factura: archivo único, no repetida, DIAN, precio, valor del contrato, avance y
+  recibido.
+- **Constancia de recibido** (guía §4.3, cruce de tres vías: contrato, recibido y factura). La firma
+  alguien de la entidad que no adjudicó el contrato, con acta o fotos y la ubicación. Se paga lo
+  menor entre lo aprobado y lo recibido; un soporte respalda una sola constancia.
 """
 
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import unicodedata
 from collections import defaultdict
@@ -33,7 +38,17 @@ REGLAS = {
     "PAGO_SOBRE_FACTURA": "Pago por encima de la factura",
     "PROCESO_DUPLICADO": "Proceso duplicado",
     "CAPACIDAD_RESIDUAL": "Sin capacidad residual",
+    "RECIBIDO_POR_QUIEN_ASIGNA": "Recibido firmado por quien adjudicó",
+    "SOPORTE_RECIBIDO_REPETIDO": "Soporte de recibido ya usado",
+    "RECIBIDO_SOBRE_CONTRATO": "Recibido por encima del valor del contrato",
+    "PAGO_SIN_RECIBIDO": "Pago sin constancia de recibido",
 }
+# Tipos de soporte que respaldan una constancia de recibido (acta o fotos de la entrega).
+SOPORTES_RECIBIDO = ("ACTA_RECIBO", "REGISTRO_FOTOGRAFICO")
+# Una ubicación más lejos que esto del sitio del proyecto queda en alerta (no bloquea: los sitios
+# rurales quedan lejos del centro del municipio, que es lo que trae SECOP II).
+DISTANCIA_ALERTA_KM = 25
+FUENTES_GPS = ("NAVEGADOR", "MANUAL")
 
 
 # ── Procesos duplicados ───────────────────────────────────────────────
@@ -151,8 +166,59 @@ def _pesos(v: int) -> str:
     return f"${v:,}".replace(",", ".")
 
 
+def recibido(c: dict) -> int:
+    """Lo que la entidad confirmó recibido en el contrato (suma de sus constancias)."""
+    return sum(x["valor"] for x in c.get("recibidos") or [])
+
+
+def soportes_usados(c: dict) -> dict[str, str]:
+    """Hash del soporte → constancia que ya lo usó."""
+    return {h: x["recibido_id"] for x in c.get("recibidos") or [] for h in x["documentos"]}
+
+
+def distancia_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distancia sobre la Tierra (haversine), en kilómetros."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(a))
+
+
+def ubicacion_recibido(lat, lon, fuente, proyecto: dict) -> dict:
+    """Ubicación de la constancia sin dar el punto exacto (una obra puede ser la casa de alguien).
+
+    Al libro van las coordenadas con 2 decimales (~1 km), la huella SHA-256 del punto exacto (sirve de
+    prueba si después se presenta el punto) y la distancia al sitio del proyecto que publica SECOP II.
+    """
+    lat, lon = float(lat), float(lon)
+    exacto = f"{lat:.6f},{lon:.6f}"
+    out = {
+        "lat": round(lat, 2),
+        "lon": round(lon, 2),
+        "fuente": fuente,
+        "huella": hashlib.sha256(exacto.encode()).hexdigest(),
+        "distancia_km": None,
+        "lejos": False,
+    }
+    try:
+        plat, plon = float(proyecto.get("lat")), float(proyecto.get("lon"))
+    except (TypeError, ValueError):
+        return out
+    d = distancia_km(lat, lon, plat, plon)
+    out |= {"distancia_km": round(d, 1), "lejos": d > DISTANCIA_ALERTA_KM}
+    return out
+
+
 def verificacion_factura(
-    *, valor: int, antes: int, valor_contrato: int, aprobado: int, reportado: int, dian: dict, semaforo_precio: str
+    *,
+    valor: int,
+    antes: int,
+    valor_contrato: int,
+    aprobado: int,
+    reportado: int,
+    dian: dict,
+    semaforo_precio: str,
+    recibido: int | None = None,
 ) -> list[dict]:
     """Lista de verificación que queda en el libro con la factura. Cada regla: OK, ALERTA, BLOQUEO o INFO."""
     despues = antes + valor
@@ -209,4 +275,13 @@ def verificacion_factura(
     else:
         pago = (INFO, f"Se paga a medida que se apruebe el avance: aprobado {_pesos(aprobado)} ({pct(aprobado)})")
     reglas.append(("AVANCE_APROBADO", "Avance aprobado", *pago))
+    if recibido is not None:
+        if despues <= recibido:
+            rec = (OK, f"La entidad confirmó recibido {_pesos(recibido)} ({pct(recibido)}): cubre lo facturado")
+        else:
+            rec = (
+                INFO,
+                f"Se paga a medida que la entidad confirme el recibido: recibido {_pesos(recibido)} ({pct(recibido)})",
+            )
+        reglas.append(("RECIBIDO", "Constancia de recibido", *rec))
     return [{"regla": r, "nombre": n, "estado": e, "detalle": d} for r, n, e, d in reglas]

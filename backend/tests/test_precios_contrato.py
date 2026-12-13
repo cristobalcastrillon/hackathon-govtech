@@ -4,7 +4,17 @@ from backend.services import dian_mock as dm
 from backend.services import doc_extractor as de
 from backend.services import pmo
 from backend.services import price_benchmark as pb
-from backend.tests.test_ejecucion import ALCALDIA, AUDITOR, EMPRESA, NIT, _con_postulaciones, _doc, _error, _h
+from backend.tests.test_ejecucion import (
+    ALCALDIA,
+    AUDITOR,
+    EMPRESA,
+    NIT,
+    _con_postulaciones,
+    _doc,
+    _error,
+    _h,
+    _recibir,
+)
 from backend.tests.test_macheo import M
 from backend.tests.test_price_benchmark import CARPAS, _ref
 
@@ -19,6 +29,7 @@ def _contrato_con_avance(tmp_path):
     _doc(libro, 1, hito="H1")
     libro.reportar_avance({"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA)
     libro.auditar_avance({"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}, AUDITOR)
+    _recibir(libro, 90, 10 * M)  # constancia de recibido: sin ella no se paga (cruce de tres vías)
     assert pmo.valor_aprobado(libro.estado()["contratos"]["C-0001"]) == 10 * M
     return libro
 

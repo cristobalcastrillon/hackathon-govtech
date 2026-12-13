@@ -326,8 +326,10 @@ function pintarFacturas() {
       <b>${esc(f.razon_social)}</b>
       <span class="muted te-t-proy">${esc([f.proyecto.municipio, f.proyecto.departamento].filter(Boolean).join(", "))} · ${esc(f.proyecto.descripcion)}</span>
       ${f.bloqueada
-        ? `<p class="te-t-alerta">Factura sin avance aprobado: primero se audita el avance, después se paga.</p>`
-        : `<div class="te-monto">${esc(pesosExactos(f.monto))}</div><span class="muted">${f.dias ? `esperando hace ${f.dias} día(s)` : "aprobado hoy"}</span>`}
+        ? f.motivo === "SIN_RECIBIDO"
+          ? `<p class="te-t-alerta">Avance aprobado sin constancia de recibido (${esc(pesosExactos(f.sin_recibido))}): la entidad confirma lo recibido y después se paga.</p>`
+          : `<p class="te-t-alerta">Factura sin avance aprobado: primero se audita el avance, después se paga.</p>`
+        : `<div class="te-monto">${esc(pesosExactos(f.monto))}</div><span class="muted">${f.dias ? `esperando hace ${f.dias} día(s)` : "aprobado hoy"}${f.sin_recibido ? ` · ${esc(pesosExactos(f.sin_recibido))} más esperan el recibido` : ""}</span>`}
     </a>`,
   );
   const resto = tarjetas.length - VISIBLES;

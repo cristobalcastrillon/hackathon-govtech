@@ -161,7 +161,11 @@ def _ultima_aprobacion(c: dict) -> str | None:
 
 
 def facturas_por_pagar(estado: dict, indicadores: dict[str, dict], hoy: date) -> dict:
-    """Contratos con avance aprobado sin pagar o con una factura cargada después del último pago."""
+    """Contratos con avance aprobado sin pagar o con una factura cargada después del último pago.
+
+    Se paga lo aprobado **y** recibido (constancia de recibido): lo aprobado que la entidad todavía no
+    confirma recibido queda bloqueado con motivo SIN_RECIBIDO.
+    """
     filas = []
     for c in estado["contratos"].values():
         if c["estado"] in pmo.FINALES:
@@ -171,9 +175,13 @@ def facturas_por_pagar(estado: dict, indicadores: dict[str, dict], hoy: date) ->
         ultimo_pago = max((x["seq"] for x in c["pagos"]), default=0)
         nuevas = [d for d in c["documentos"] if d["tipo_documento"] == "FACTURA" and d["seq"] > ultimo_pago]
         saldo = ind["saldo_por_pagar"]
-        if saldo <= 0 and not nuevas:
+        sin_recibido = ind.get("sin_recibido", 0)
+        if saldo <= 0 and not nuevas and not sin_recibido:
             continue
-        desde = _ultima_aprobacion(c) if saldo > 0 else max(d["creado"] for d in nuevas)
+        if saldo > 0 or sin_recibido:
+            desde = _ultima_aprobacion(c)
+        else:
+            desde = max(d["creado"] for d in nuevas)
         filas.append(
             {
                 "contrato_id": c["contrato_id"],
@@ -184,8 +192,10 @@ def facturas_por_pagar(estado: dict, indicadores: dict[str, dict], hoy: date) ->
                 "facturas_hash": [d["hash"] for d in nuevas],
                 "desde": desde,
                 "dias": (hoy - _dia(desde)).days if desde else 0,
-                # Factura sin avance aprobado: todavía no se puede pagar
+                # Factura sin avance aprobado, o avance aprobado sin recibido: todavía no se puede pagar
                 "bloqueada": saldo <= 0,
+                "motivo": None if saldo > 0 else ("SIN_RECIBIDO" if sin_recibido else "SIN_AVANCE"),
+                "sin_recibido": sin_recibido,
             }
         )
     filas.sort(key=lambda x: (x["bloqueada"], -x["dias"], -x["monto"]))
@@ -195,6 +205,7 @@ def facturas_por_pagar(estado: dict, indicadores: dict[str, dict], hoy: date) ->
         "n": len(pagables),
         "sin_factura": sum(1 for x in pagables if not x["factura"]),
         "bloqueadas": sum(1 for x in filas if x["bloqueada"]),
+        "sin_recibido": sum(x["sin_recibido"] for x in filas),
         "lista": filas,
     }
 

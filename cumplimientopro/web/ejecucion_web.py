@@ -65,6 +65,7 @@ NOMBRE_EVENTO = {
     "PRECIOS_REVISADOS": "Factura validada",
     "PRECIOS_AVALADOS": "Decisión del auditor sobre la factura",
     "BLOQUEO_REGISTRADO": "Intento bloqueado",
+    "RECIBIDO_CONFIRMADO": "Recibido confirmado",
 }
 SEMAFORO_PRECIO = {
     "PASS": "precio normal",
@@ -173,6 +174,14 @@ def _resumen_evento(c: dict, ev: dict) -> tuple[str, str]:
         if p.get("avance"):
             texto += f" · facturado en el contrato {_pesos(p['avance']['facturado_despues'])}"
         return quien, texto
+    if t == "RECIBIDO_CONFIRMADO":
+        hito = f" del hito «{_hito_nombre(c, p['hito_id'])}»" if p.get("hito_id") else ""
+        u = p.get("ubicacion") or {}
+        lugar = f" · a {u['distancia_km']:g} km del sitio" if u.get("distancia_km") is not None else ""
+        return entidad, (
+            f"{p['recibido_id']}: recibe{hito} {_pesos(p['valor'])} ({p['fecha']}) con {len(p['documentos'])} "
+            f"soporte(s){lugar}; lleva {_pesos(p['recibido_despues'])}"
+        )
     if t == "BLOQUEO_REGISTRADO":
         quien = "Empresa" if p.get("grupo_actor") == "PROVEEDOR" else entidad
         return quien, f"{p.get('nombre') or p['regla']}: {p['motivo']}"
@@ -189,8 +198,12 @@ def _resumen_evento(c: dict, ev: dict) -> tuple[str, str]:
     return entidad, t
 
 
-def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
-    """Todo el contrato: indicadores, curva S, hitos, documentos, avances, pagos y seguimiento."""
+def detalle(libro, estado: dict, c: dict, hoy=None, usuario: str | None = None) -> dict:
+    """Todo el contrato: indicadores, curva S, hitos, documentos, avances, pagos y seguimiento.
+
+    `usuario` solo sirve para saber si quien mira adjudicó el contrato (entonces no puede firmar la
+    constancia de recibido); el correo de quien adjudicó nunca sale.
+    """
     nombres = libro.nombres_archivos([d["hash"] for d in c["documentos"]])
     eventos = libro.eventos(limite=500, entidad=f"contrato:{c['contrato_id']}")["eventos"]
     pendientes = {a["hito_id"]: a for a in c["avances"].values() if a["estado"] == "EN_REVISION"}
@@ -246,6 +259,16 @@ def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
             | {"concepto_nombre": CONCEPTOS_GASTO.get(x["concepto"], x["concepto"])}
             for x in reversed(c.get("gastos", []))
         ],
+        "recibidos": [
+            {k: v for k, v in x.items() if k not in ("usuario", "grupo_actor")}
+            | {
+                "quien": GRUPOS.get(x.get("grupo_actor") or "", {}).get("nombre", "Entidad"),
+                "hito_nombre": _hito_nombre(c, x["hito_id"]) if x.get("hito_id") else None,
+            }
+            for x in reversed(c.get("recibidos") or [])
+        ],
+        "soportes_recibido_usados": sorted(ig.soportes_usados(c)),
+        "adjudico_usted": bool(usuario) and usuario == (c.get("adjudicado") or {}).get("usuario"),
         "gantt": pmo.gantt(c, hoy),
         "cierre_detalle": {k: v for k, v in (c.get("cierre") or {}).items() if k not in ("usuario", "devuelto")}
         or None,
@@ -435,7 +458,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
     def responder_contrato(contrato_id: str):
         libro = obtener()
         estado = libro.estado()
-        return jsonify(detalle(libro, estado, contrato_visible(estado, contrato_id)))
+        return jsonify(detalle(libro, estado, contrato_visible(estado, contrato_id), usuario=usuario_actual()))
 
     facturas_web.agregar_rutas(bp, login_required, obtener, cuerpo, contrato_visible, carpeta_documentos)
 
@@ -745,6 +768,19 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
     def ejecucion_pago(contrato_id):
         exigir("registrar_pago")
         obtener().registrar_pago({**cuerpo(), "contrato_id": contrato_id}, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/recibido", methods=["POST"])
+    @login_required
+    def ejecucion_recibido(contrato_id):
+        exigir("confirmar_recibido")
+        d = cuerpo()
+        datos = {
+            "contrato_id": contrato_id,
+            "nit": nit_que_actua(),
+            **{k: d.get(k) for k in ("hito_id", "valor", "fecha", "descripcion", "documentos", "gps")},
+        }
+        obtener().confirmar_recibido(datos, usuario_actual())
         return responder_contrato(contrato_id)
 
     @bp.route("/api/ejecucion/contrato/<contrato_id>/estado", methods=["POST"])

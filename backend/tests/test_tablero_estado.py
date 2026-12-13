@@ -9,7 +9,17 @@ import pytest
 
 from backend.services import budget_engine as be
 from backend.services import tablero_estado as te
-from backend.tests.test_ejecucion import ALCALDIA, AUDITOR, EMPRESA, NIT, SUAVE, _con_postulaciones, _doc, _h
+from backend.tests.test_ejecucion import (
+    ALCALDIA,
+    AUDITOR,
+    EMPRESA,
+    NIT,
+    SUAVE,
+    _con_postulaciones,
+    _doc,
+    _h,
+    _recibir,
+)
 
 M = 1_000_000
 HOY = date(2026, 12, 13)
@@ -26,7 +36,7 @@ EXPEDIENTE = {
 
 
 def _con_contrato(tmp_path):
-    """Un contrato con el hito 1 aprobado (10 M sin pagar), póliza y una factura cargada."""
+    """Un contrato con el hito 1 aprobado y recibido (10 M sin pagar), póliza y una factura cargada."""
     libro = _con_postulaciones(tmp_path, "PRY1", "PRY2")
     libro.adjudicar({"proyecto_id": "PRY1", "nit": NIT, "plazo_dias": 90, "fecha_inicio": "2026-11-01"}, ALCALDIA)
     _doc(libro, 1, hito="H1")
@@ -35,6 +45,7 @@ def _con_contrato(tmp_path):
         {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA
     )
     libro.auditar_avance({"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}, AUDITOR)
+    _recibir(libro, 90, 10 * M)
     _doc(libro, 3, tipo="FACTURA")
     return libro
 
@@ -101,6 +112,26 @@ def test_pagar_quita_la_factura_y_una_nueva_sin_avance_queda_bloqueada(tmp_path)
     _doc(libro, 4, tipo="FACTURA")
     f = te.tablero(libro.vista(), libro.estado(), hoy=HOY)["facturas"]
     assert f["n"] == 0 and f["bloqueadas"] == 1 and f["lista"][0]["bloqueada"] and f["total"] == 0
+    assert f["lista"][0]["motivo"] == "SIN_AVANCE"
+
+
+def test_aprobado_sin_recibido_queda_bloqueado(tmp_path):
+    libro = _con_postulaciones(tmp_path, "PRY1")
+    libro.adjudicar({"proyecto_id": "PRY1", "nit": NIT, "plazo_dias": 90, "fecha_inicio": "2026-11-01"}, ALCALDIA)
+    _doc(libro, 1, hito="H1")
+    libro.reportar_avance(
+        {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA
+    )
+    libro.auditar_avance({"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}, AUDITOR)
+    f = te.tablero(libro.vista(), libro.estado(), hoy=HOY)["facturas"]
+    fila = f["lista"][0]
+    assert f["n"] == 0 and f["bloqueadas"] == 1 and f["sin_recibido"] == 10 * M
+    assert fila["bloqueada"] and fila["motivo"] == "SIN_RECIBIDO" and fila["monto"] == 0 and fila["desde"]
+    # Con una constancia parcial se paga lo recibido; el resto sigue esperando
+    _recibir(libro, 2, 4 * M)
+    f = te.tablero(libro.vista(), libro.estado(), hoy=HOY)["facturas"]
+    fila = f["lista"][0]
+    assert f["n"] == 1 and f["total"] == 4 * M and not fila["bloqueada"] and fila["sin_recibido"] == 6 * M
 
 
 def test_alerta_de_postulaciones_sin_aval(tmp_path):

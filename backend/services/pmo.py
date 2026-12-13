@@ -13,6 +13,9 @@ el avance que aprobó la auditoría y los pagos registrados. Nada se estima por 
   se compara con lo aprobado y lo pagado para ver si va financiando la obra o si hay sobrecosto.
 - **Cronograma (Gantt)**: los hitos van uno detrás de otro; cada uno empieza cuando vence el anterior.
 - **Facturado** = lo que suman las facturas que pasaron el validador (sin las bloqueadas o rechazadas).
+- **Recibido** = lo que la entidad confirma recibido con constancia (acta o fotos y ubicación), firmada
+  por alguien que no adjudicó el contrato. **Se paga lo menor entre lo aprobado y lo recibido**, menos
+  lo pagado (cruce de tres vías de la guía, §4.3).
   Se compara con el avance reportado: facturar por delante de la obra es una alerta.
 """
 
@@ -193,7 +196,9 @@ def indicadores(c: dict, hoy: date | None = None) -> dict:
     spi = round(fisico / planeado, 2) if planeado > 0 else None
     atraso = max(0, (corte - fecha_plan(c, fisico)).days) if fisico < 100 and not final else 0
     pendientes = sorted(a["avance_id"] for a in c["avances"].values() if a["estado"] == "EN_REVISION")
-    saldo = ganado - c["pagado"]
+    recibido = ig.recibido(c)
+    saldo = max(0, min(ganado, recibido) - c["pagado"])
+    sin_recibido = max(0, ganado - c["pagado"] - saldo)
     vencido = not final and corte > fin and fisico < 100
 
     if final:
@@ -216,7 +221,12 @@ def indicadores(c: dict, hoy: date | None = None) -> dict:
     if pendientes:
         alertas.append(f"{len(pendientes)} avance(s) esperando la auditoría: {', '.join(pendientes)}.")
     if saldo > 0 and not final:
-        alertas.append(f"Avance aprobado sin pagar: {_pesos(saldo)}.")
+        alertas.append(f"Aprobado y recibido sin pagar: {_pesos(saldo)}.")
+    if sin_recibido > 0 and not final:
+        alertas.append(
+            f"Avance aprobado sin constancia de recibido: {_pesos(sin_recibido)}. Alguien de la entidad que no "
+            "adjudicó el contrato debe confirmar el recibido para pagarlo."
+        )
     gastado = c.get("gastado", 0)
     if gastado > c["valor"]:
         alertas.append(
@@ -265,6 +275,10 @@ def indicadores(c: dict, hoy: date | None = None) -> dict:
         "ganado": ganado,
         "pagado": c["pagado"],
         "saldo_por_pagar": saldo,
+        "aprobado_sin_pagar": ganado - c["pagado"],
+        "sin_recibido": sin_recibido,
+        "recibido": recibido,
+        "pct_recibido": round(recibido * 100 / c["valor"], 2),
         "por_ejecutar": c["valor"] - ganado,
         "liberado": (c.get("finalizado") or {}).get("liberado", 0),
         "pct_fisico": fisico,
@@ -322,7 +336,9 @@ def cartera(contratos: list[dict], hoy: date | None = None) -> dict:
         "ganado": ganado,
         "pagado": pagado,
         "gastado": gastado,
-        "saldo_por_pagar": ganado - pagado,
+        "saldo_por_pagar": sum(i["saldo_por_pagar"] for _, i in filas),
+        "sin_recibido": sum(i["sin_recibido"] for _, i in filas),
+        "recibido": sum(i["recibido"] for _, i in filas),
         "liberado": sum(i["liberado"] for _, i in filas),
         "pct_fisico": round(ganado * 100 / valor, 2) if valor else 0,
         "pct_financiero": round(pagado * 100 / valor, 2) if valor else 0,

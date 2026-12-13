@@ -107,6 +107,8 @@ TIPO_LEDGER = {
     # Precio de cada factura frente a la Tienda Virtual del Estado (bloque B4) y su aval.
     "PRECIOS_REVISADOS": "RECEIPT_GEE",
     "PRECIOS_AVALADOS": "RECEIPT_GEE",
+    # Constancia de recibido (guía §4.3): la entidad confirma lo entregado, con acta o fotos y ubicación.
+    "RECIBIDO_CONFIRMADO": "RECEIPT_GEE",
     # Intento que una regla de integridad bloqueó (factura o archivo repetido, proceso duplicado, sin
     # capacidad residual…). El vocabulario canónico no tiene un evento de rechazo: se propone VENDOR_VET
     # porque es la verificación de lo que intentó un actor.
@@ -164,6 +166,7 @@ PERMISOS: dict[str, set[str]] = {
     "solicitar_cierre": {PROVEEDOR},
     "auditar_avance": {GOBIERNO, NACION},
     "registrar_pago": {GOBIERNO, NACION},
+    "confirmar_recibido": {GOBIERNO, NACION},
     "revisar_precios": {PROVEEDOR, GOBIERNO, NACION},
     "avalar_precios": {NACION},
     "finalizar_contrato": {GOBIERNO, NACION},
@@ -750,6 +753,7 @@ EVENTOS_CONTRATO = (
     "GASTO_REPORTADO",
     "PRECIOS_REVISADOS",
     "PRECIOS_AVALADOS",
+    "RECIBIDO_CONFIRMADO",
 )
 
 
@@ -772,6 +776,8 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
             "estados": [],
             "gastos": [],
             "gastado": 0,
+            "recibidos": [],
+            "recibido": 0,
             "cierre": None,
             "finalizado": None,
             "adjudicado": quien,
@@ -810,6 +816,10 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
         campos = ("gasto_id", "concepto", "monto", "fecha", "descripcion", "documentos", "hito_id")
         c["gastos"].append({k: p.get(k) for k in campos} | quien)
         c["gastado"] += p["monto"]
+    elif tipo == "RECIBIDO_CONFIRMADO":
+        campos = ("recibido_id", "hito_id", "valor", "fecha", "descripcion", "documentos", "ubicacion", "grupo_actor")
+        c.setdefault("recibidos", []).append({k: p.get(k) for k in campos} | quien | {"evento_hash": ev["hash"]})
+        c["recibido"] = c.get("recibido", 0) + p["valor"]
     elif tipo == "CIERRE_SOLICITADO":
         c["cierre"] = {"estado": "SOLICITADO", "documentos": p["documentos"], "nota": p.get("nota"), **quien}
     elif tipo == "CIERRE_DEVUELTO":
@@ -1325,6 +1335,12 @@ class Libro:
         "comprometido",
         "disponible",
         "precio_base",
+        "recibido",
+        "recibido_id",
+        "aprobado",
+        "pagado",
+        "pedido",
+        "maximo",
     )
 
     def _registrar_bloqueo(self, conn, operacion: str, datos: dict, e: ErrorCupo, usuario: str) -> None:
@@ -1746,6 +1762,11 @@ class Libro:
 
     def reportar_gasto(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("reportar_gasto", datos, usuario)
+
+    def confirmar_recibido(self, datos: dict, usuario: str) -> dict:
+        """Constancia de recibido: alguien de la entidad que no adjudicó el contrato confirma lo
+        entregado, con acta o fotos ya cargadas y la ubicación (guía §4.3)."""
+        return self._transaccion("confirmar_recibido", datos, usuario)
 
     def solicitar_cierre(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("solicitar_cierre", datos, usuario)
@@ -2777,6 +2798,18 @@ class Libro:
                     "maximo": aprobado - c["pagado"],
                 },
             )
+        # Cruce de tres vías (guía §4.3): tampoco se paga lo que la entidad no ha recibido.
+        recibido = ig.recibido(c)
+        if c["pagado"] + monto > recibido:
+            maximo = max(0, min(aprobado, recibido) - c["pagado"])
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                f"No se paga lo que la entidad no ha recibido: hay {ig._pesos(recibido)} con constancia de recibido "
+                f"y ya se pagaron {ig._pesos(c['pagado'])}. Se puede pagar hasta {ig._pesos(maximo)}",
+                {"aprobado": aprobado, "recibido": recibido, "pagado": c["pagado"], "pedido": monto, "maximo": maximo},
+                regla="PAGO_SIN_RECIBIDO",
+                objeto=f"{c['contrato_id']}|{recibido}",
+            )
         n = sum(len(x["pagos"]) for x in estado["contratos"].values()) + 1
         return [
             (
@@ -2788,6 +2821,102 @@ class Libro:
                     "documento": documento,
                     "nota": self._nota(datos.get("nota")),
                     "pagado_despues": c["pagado"] + monto,
+                },
+            )
+        ]
+
+    def _op_confirmar_recibido(self, estado, datos, usuario):
+        """Constancia de recibido: la firma la entidad, nunca quien adjudicó el contrato ni la empresa."""
+        c = self._contrato(estado, datos.get("contrato_id"))
+        if self._empresa(c, datos):
+            raise ErrorCupo("FORBIDDEN", "La constancia de recibido la firma la entidad, no la empresa")
+        self._entidad_del_contrato(estado, c)
+        if usuario == (c.get("adjudicado") or {}).get("usuario"):
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "Quien adjudicó el contrato no firma su constancia de recibido: la firma otra persona de la "
+                "entidad (segregación de funciones)",
+                {"contrato_id": c["contrato_id"]},
+                regla="RECIBIDO_POR_QUIEN_ASIGNA",
+                objeto=c["contrato_id"],
+            )
+        valor = _entero(datos.get("valor"), "valor")
+        ya = ig.recibido(c)
+        if ya + valor > c["valor"]:
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                f"Con esta constancia lo recibido ({ig._pesos(ya + valor)}) pasaría el valor del contrato "
+                f"({ig._pesos(c['valor'])}): ya hay {ig._pesos(ya)} recibido",
+                {"valor_contrato": c["valor"], "recibido": ya, "valor": valor},
+                regla="RECIBIDO_SOBRE_CONTRATO",
+                objeto=c["contrato_id"],
+            )
+        hoy = pmo.hoy_colombia()
+        fecha = self._fecha(datos.get("fecha") or hoy.isoformat(), "fecha")
+        if not date.fromisoformat(c["fecha_inicio"]) <= fecha <= hoy:
+            raise ErrorCupo("VALIDATION", f"La fecha de recibo va del inicio del contrato ({c['fecha_inicio']}) a hoy")
+        hito_id = datos.get("hito_id") or None
+        if hito_id:
+            hito_id = self._hito(c, hito_id)["hito_id"]
+        documentos = self._documentos_de(c, datos.get("documentos") or [])
+        tipos = {d["hash"]: d["tipo_documento"] for d in c["documentos"]}
+        if not any(tipos[h] in ig.SOPORTES_RECIBIDO for h in documentos):
+            raise ErrorCupo(
+                "VALIDATION",
+                "Adjunte el acta de recibo o las fotos de la entrega: cárguelas antes como «Acta de recibo a "
+                "satisfacción» o «Registro fotográfico»",
+            )
+        usados = ig.soportes_usados(c)
+        for h in documentos:
+            if h in usados:
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    f"Ese soporte ya respalda la constancia {usados[h]}: cada constancia lleva sus propias actas o fotos",
+                    {"recibido_id": usados[h]},
+                    regla="SOPORTE_RECIBIDO_REPETIDO",
+                    objeto=f"{h}|{c['contrato_id']}",
+                )
+        gps = datos.get("gps")
+        if not isinstance(gps, dict) or gps.get("lat") in (None, "") or gps.get("lon") in (None, ""):
+            raise ErrorCupo(
+                "VALIDATION",
+                "Falta la ubicación de la entrega: use «Usar mi ubicación» o escriba la latitud y la longitud",
+            )
+        try:
+            lat, lon = float(gps["lat"]), float(gps["lon"])
+        except (TypeError, ValueError):
+            raise ErrorCupo(
+                "VALIDATION", "La latitud y la longitud deben ser números (por ejemplo 4.81 y -75.69)"
+            ) from None
+        if not (-4.3 <= lat <= 13.5 and -82.0 <= lon <= -66.8):
+            raise ErrorCupo("VALIDATION", "Esa ubicación no está en Colombia: revise la latitud y la longitud")
+        fuente = str(gps.get("fuente") or "").upper()
+        ubicacion = ig.ubicacion_recibido(
+            lat,
+            lon,
+            fuente if fuente in ig.FUENTES_GPS else "MANUAL",
+            estado["proyectos"].get(c["proyecto_id"], {}),
+        )
+        n = sum(len(x.get("recibidos") or []) for x in estado["contratos"].values()) + 1
+        return [
+            (
+                "RECIBIDO_CONFIRMADO",
+                {
+                    **self._base_contrato(c),
+                    "recibido_id": f"RC-{n:04d}",
+                    "hito_id": hito_id,
+                    "valor": valor,
+                    "fecha": fecha.isoformat(),
+                    "descripcion": self._nota(
+                        datos.get("descripcion"),
+                        "descripcion",
+                        minimo=10,
+                        maximo=500,
+                        mensaje="Cuente qué se recibió (al menos 10 caracteres)",
+                    ),
+                    "documentos": documentos,
+                    "ubicacion": ubicacion,
+                    "recibido_despues": ya + valor,
                 },
             )
         ]
@@ -2977,6 +3106,7 @@ class Libro:
             reportado=reportado,
             dian=dian,
             semaforo_precio=r["semaforo"],
+            recibido=ig.recibido(c),
         )
         if antes + valor > reportado:
             semaforo = max(semaforo, pb.SOFT, key=pb.ORDEN_SEMAFORO.get)
@@ -3165,9 +3295,15 @@ class Libro:
         )
         aprobado = pmo.valor_aprobado(c)
         if c["pagado"] < aprobado:
+            falta_recibir = max(0, aprobado - ig.recibido(c))
             raise ErrorCupo(
                 "VALIDATION",
-                "Pague lo aprobado antes de liquidar el contrato",
+                "Pague lo aprobado antes de liquidar el contrato"
+                + (
+                    f": antes falta confirmar el recibido de {ig._pesos(falta_recibir)} (pestaña Recibido)"
+                    if falta_recibir
+                    else ""
+                ),
                 {"aprobado": aprobado, "pagado": c["pagado"], "falta": aprobado - c["pagado"]},
             )
         a = estado["asignaciones"][c["asignacion_id"]]

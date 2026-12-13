@@ -1,5 +1,6 @@
 """Integridad del libro: facturas y soportes únicos, lo facturado contra el contrato y el avance,
-procesos duplicados de SECOP II, capacidad residual y constancia de cada intento bloqueado."""
+procesos duplicados de SECOP II, capacidad residual, constancia de recibido (cruce de tres vías) y
+constancia de cada intento bloqueado."""
 
 import hashlib
 import io
@@ -10,7 +11,19 @@ from backend.services import integridad as ig
 from backend.services import pmo
 from backend.services import price_benchmark as pb
 from backend.services.cupos_libro import Libro
-from backend.tests.test_ejecucion import ALCALDIA, AUDITOR, EMPRESA, FIN, NIT, _con_postulaciones, _doc, _error, _h
+from backend.tests.test_ejecucion import (
+    ALCALDIA,
+    AUDITOR,
+    EMPRESA,
+    FIN,
+    GPS,
+    NIT,
+    _con_postulaciones,
+    _doc,
+    _error,
+    _h,
+    _recibir,
+)
 from backend.tests.test_macheo import EVAL, RAIZ, M, _proyecto
 from backend.tests.test_precios_contrato import CARPA, _contrato_con_avance, _factura, _revisar, _revision
 
@@ -155,6 +168,7 @@ def test_capacidad_residual_no_deja_tomar_mas_de_lo_que_se_puede(tmp_path):
         {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA
     )
     libro.auditar_avance({"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}, AUDITOR)
+    _recibir(libro, 91, 10 * M)
     libro.registrar_pago({"contrato_id": "C-0001", "monto": 10 * M}, ALCALDIA)
     assert ig.comprometido(libro.estado()["contratos"], NIT) == (40 * M, ["C-0001"])
 
@@ -172,7 +186,7 @@ def test_factura_se_mide_contra_el_avance_y_el_contrato(tmp_path):
     r = _revision(libro, "R-0001")
     assert r["semaforo"] == pb.PASS and {v["estado"] for v in r["validacion"]} == {"OK"}
     assert [v["regla"] for v in r["validacion"]] == [
-        "ARCHIVO_UNICO", "NO_REPETIDA", "DIAN", "PRECIO", "VALOR_CONTRATO", "AVANCE", "AVANCE_APROBADO",
+        "ARCHIVO_UNICO", "NO_REPETIDA", "DIAN", "PRECIO", "VALOR_CONTRATO", "AVANCE", "AVANCE_APROBADO", "RECIBIDO",
     ]  # fmt: skip
     assert r["avance"] == {
         "valor_contrato": 50 * M,
@@ -191,6 +205,7 @@ def test_factura_se_mide_contra_el_avance_y_el_contrato(tmp_path):
     assert any("por delante de la obra" in m for m in r["motivos"])
     estados = {v["regla"]: v["estado"] for v in r["validacion"]}
     assert estados["AVANCE"] == "ALERTA" and estados["AVANCE_APROBADO"] == "INFO" and estados["PRECIO"] == "OK"
+    assert estados["RECIBIDO"] == "INFO"
     c = libro.estado()["contratos"]["C-0001"]
     indicadores = pmo.indicadores(c)
     assert ig.facturado(c) == indicadores["facturado"] == 14_280_000 and indicadores["reportado_valor"] == 10 * M
@@ -253,6 +268,91 @@ def test_pago_contra_factura_validada_y_sin_pasar_su_valor(tmp_path):
     assert err.details["pagado_con_factura"] == 6 * M and err.details["valor_factura"] == 7_140_000
     libro.registrar_pago({"contrato_id": "C-0001", "monto": 1_140_000, "documento": _h(2)}, ALCALDIA)
     assert ig.pagado_con(libro.estado()["contratos"]["C-0001"], _h(2)) == 7_140_000
+
+
+# ── Constancia de recibido (cruce de tres vías) ───────────────────────
+def test_ubicacion_del_recibido_sin_el_punto_exacto():
+    proyecto = {"lat": 4.8143, "lon": -75.6946}
+    u = ig.ubicacion_recibido(4.81437, -75.69461, "NAVEGADOR", proyecto)
+    assert u["lat"] == 4.81 and u["lon"] == -75.69 and u["fuente"] == "NAVEGADOR" and not u["lejos"]
+    assert u["huella"] == hashlib.sha256(b"4.814370,-75.694610").hexdigest() and u["distancia_km"] < 0.1
+    lejos = ig.ubicacion_recibido(6.2442, -75.5812, "MANUAL", proyecto)  # Medellín, a ~160 km de Pereira
+    assert lejos["lejos"] and 150 < lejos["distancia_km"] < 170
+    assert ig.ubicacion_recibido(4.8, -75.7, "MANUAL", {})["distancia_km"] is None
+
+
+def test_constancia_de_recibido_y_sus_reglas(tmp_path):
+    libro = _contrato_con_avance(tmp_path)  # hito 1 aprobado (10 M) y recibido (10 M, acta _h(90))
+    c = libro.estado()["contratos"]["C-0001"]
+    rc = c["recibidos"][0]
+    assert rc["recibido_id"] == "RC-0001" and rc["valor"] == 10 * M and rc["documentos"] == [_h(90)]
+    assert rc["ubicacion"]["lat"] == 4.81 and "4.8143" not in json.dumps(rc)
+    ev = libro.eventos(tipo="RECIBIDO_CONFIRMADO")["eventos"][0]
+    assert ev["tipo_ledger"] == "RECEIPT_GEE" and ev["payload"]["recibido_despues"] == 10 * M
+    base = {"contrato_id": "C-0001", "descripcion": "Entrega del frente 2", "gps": GPS}
+
+    # Segregación: quien adjudicó (la alcaldía) no firma el recibido; el intento queda en el libro
+    _doc(libro, 20, tipo="REGISTRO_FOTOGRAFICO", nit=None)
+    err = _error(libro.confirmar_recibido, {**base, "valor": M, "documentos": [_h(20)]}, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.regla == "RECIBIDO_POR_QUIEN_ASIGNA"
+    # Ni la empresa: la constancia es de la entidad
+    datos = {**base, "valor": M, "documentos": [_h(20)], "nit": NIT}
+    assert _error(libro.confirmar_recibido, datos, EMPRESA).code == "FORBIDDEN"
+    # Un soporte respalda una sola constancia
+    err = _error(libro.confirmar_recibido, {**base, "valor": M, "documentos": [_h(90)]}, AUDITOR)
+    assert err.code == "HARD_BLOCK" and err.regla == "SOPORTE_RECIBIDO_REPETIDO" and "RC-0001" in err.message
+    # El soporte es un acta o fotos de la entrega, no un informe ni una factura
+    _doc(libro, 21, tipo="INFORME_AVANCE", nit=None)
+    err = _error(libro.confirmar_recibido, {**base, "valor": M, "documentos": [_h(21)]}, AUDITOR)
+    assert err.code == "VALIDATION" and "acta de recibo" in err.message
+    # Ubicación obligatoria y dentro de Colombia; fecha entre el inicio del contrato y hoy
+    datos = {**base, "valor": M, "documentos": [_h(20)]}
+    assert "ubicación" in _error(libro.confirmar_recibido, {**datos, "gps": {}}, AUDITOR).message
+    err = _error(libro.confirmar_recibido, {**datos, "gps": {"lat": 40.4, "lon": -3.7}}, AUDITOR)
+    assert "no está en Colombia" in err.message
+    err = _error(libro.confirmar_recibido, {**datos, "fecha": "2026-11-30"}, AUDITOR)
+    assert err.code == "VALIDATION" and "inicio del contrato" in err.message
+    # Lo recibido no pasa el valor del contrato (50 M)
+    err = _error(libro.confirmar_recibido, {**datos, "valor": 41 * M}, AUDITOR)
+    assert err.code == "HARD_BLOCK" and err.regla == "RECIBIDO_SOBRE_CONTRATO"
+    # Se puede recibir por delante del avance aprobado, pero se paga lo menor de los dos
+    libro.confirmar_recibido({**datos, "valor": 5 * M, "hito_id": "H2"}, AUDITOR)
+    c = libro.estado()["contratos"]["C-0001"]
+    i = pmo.indicadores(c)
+    assert ig.recibido(c) == 15 * M and i["recibido"] == 15 * M and i["saldo_por_pagar"] == 10 * M
+    err = _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": 11 * M}, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.regla is None  # lo frena primero el avance aprobado
+
+    bloqueos = libro.eventos(tipo="BLOQUEO_REGISTRADO")["eventos"]
+    assert {b["payload"]["regla"] for b in bloqueos} == {
+        "RECIBIDO_POR_QUIEN_ASIGNA", "SOPORTE_RECIBIDO_REPETIDO", "RECIBIDO_SOBRE_CONTRATO",
+    }  # fmt: skip
+    assert "@" not in json.dumps([b["payload"] for b in bloqueos])
+    assert libro.verificar_cadena()["ok"] is True
+
+
+def test_pago_sin_recibido_queda_bloqueado_y_en_el_libro(tmp_path):
+    libro = _con_postulaciones(tmp_path, "PRY1")
+    libro.adjudicar({"proyecto_id": "PRY1", "nit": NIT, "fecha_inicio": "2026-12-01"}, ALCALDIA)
+    _doc(libro, 1, hito="H1")
+    libro.reportar_avance(
+        {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA
+    )
+    libro.auditar_avance({"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}, AUDITOR)
+    i = pmo.indicadores(libro.estado()["contratos"]["C-0001"])
+    assert i["saldo_por_pagar"] == 0 and i["sin_recibido"] == 10 * M and i["aprobado_sin_pagar"] == 10 * M
+    err = _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": 4 * M}, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.regla == "PAGO_SIN_RECIBIDO" and err.details["maximo"] == 0
+    _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": 3 * M}, ALCALDIA)  # reintento: no se repite
+    b = libro.eventos(tipo="BLOQUEO_REGISTRADO")["eventos"]
+    assert len(b) == 1 and b[0]["payload"]["detalles"] == {
+        "aprobado": 10 * M, "recibido": 0, "pagado": 0, "pedido": 4 * M, "maximo": 0,
+    }  # fmt: skip
+    _recibir(libro, 2, 4 * M)
+    libro.registrar_pago({"contrato_id": "C-0001", "monto": 4 * M}, ALCALDIA)
+    err = _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": M}, ALCALDIA)
+    assert err.regla == "PAGO_SIN_RECIBIDO" and "hasta $0" in err.message
+    assert len(libro.eventos(tipo="BLOQUEO_REGISTRADO")["eventos"]) == 2  # otro total recibido, otro objeto
 
 
 # ── Web: verificador e integridad ─────────────────────────────────────

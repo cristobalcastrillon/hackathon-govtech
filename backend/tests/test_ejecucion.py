@@ -47,6 +47,18 @@ def _doc(libro, n, tipo="INFORME_AVANCE", hito=None, nit=NIT, nombre=None):
     return libro.cargar_documento(datos, EMPRESA if nit else ALCALDIA, nombre=nombre)
 
 
+GPS = {"lat": 4.8143, "lon": -75.6946, "fuente": "MANUAL"}
+
+
+def _recibir(libro, n, valor, quien=AUDITOR, contrato="C-0001", **extra):
+    """La entidad carga el acta de recibo y otra persona (no quien adjudicó) firma la constancia."""
+    datos = {"contrato_id": contrato, "hash": _h(n), "tipo_documento": "ACTA_RECIBO"}
+    libro.cargar_documento(datos | {"mime": "application/pdf", "bytes": 900}, quien)
+    datos = {"contrato_id": contrato, "valor": valor, "documentos": [_h(n)], "gps": GPS}
+    datos |= {"descripcion": "Recibido a satisfacción en sitio"}
+    return libro.confirmar_recibido(datos | extra, quien)
+
+
 def test_flujo_completo_del_contrato(tmp_path):
     libro = _con_postulaciones(tmp_path, "PRY1", "PRY2")
     disponible = topes_vigentes(libro.estado())["rubros"]["VIAS_INFRAESTRUCTURA"]["disponible"]
@@ -97,6 +109,10 @@ def test_flujo_completo_del_contrato(tmp_path):
 
     err = _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": 6 * M}, ALCALDIA)
     assert err.code == "HARD_BLOCK" and err.details["maximo"] == 5 * M
+    # Tampoco se paga lo que la entidad no ha recibido (cruce de tres vías)
+    err = _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": 5 * M}, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.regla == "PAGO_SIN_RECIBIDO" and err.details["maximo"] == 0
+    _recibir(libro, 101, 5 * M)
     v = libro.registrar_pago({"contrato_id": "C-0001", "monto": 5 * M}, ALCALDIA)
     assert v["ultima_operacion"]["por_tipo"] == {"PAGO_REGISTRADO": 1}
     assert libro.estado()["contratos"]["C-0001"]["estado"] == "PARTIAL"
@@ -120,10 +136,12 @@ def test_flujo_completo_del_contrato(tmp_path):
     assert _error(libro.reportar_avance, {**avance, "hito_id": "H1"}, EMPRESA).code == "VALIDATION"
     err = _error(libro.finalizar_contrato, final, AUDITOR)
     assert err.code == "VALIDATION" and err.details["falta"] == 45 * M
+    assert "falta confirmar el recibido de $45.000.000" in err.message
     libro.finalizar_contrato(
         {**final, "decision": "RECHAZADO", "observacion": "Falta la póliza de estabilidad"}, AUDITOR
     )
     assert libro.estado()["contratos"]["C-0001"]["cierre"]["estado"] == "DEVUELTO"
+    _recibir(libro, 102, 45 * M)
     libro.registrar_pago({"contrato_id": "C-0001", "monto": 45 * M}, ALCALDIA)
     libro.solicitar_cierre({**cierre, "documentos": [_h(5)]}, EMPRESA)
     v = libro.finalizar_contrato(final, AUDITOR)
@@ -146,6 +164,7 @@ def test_terminacion_anticipada_libera_cupo(tmp_path):
         {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA
     )
     libro.auditar_avance({"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}, AUDITOR)
+    _recibir(libro, 101, 8 * M)
     libro.registrar_pago({"contrato_id": "C-0001", "monto": 8 * M}, ALCALDIA)
     err = _error(libro.finalizar_contrato, {"contrato_id": "C-0001"}, AUDITOR)
     assert err.code == "VALIDATION" and "anticipada" in err.message
@@ -261,6 +280,7 @@ def _contrato(**cambios):
         },
         "pagos": [{"pago_id": "P-0001", "monto": 15 * M, "creado": "2026-12-22T10:00:00-05:00"}],
         "pagado": 15 * M,
+        "recibidos": [{"recibido_id": "RC-0001", "valor": 20 * M, "documentos": [_h(7)]}],
         "cierre": None,
         "finalizado": None,
     }
@@ -277,6 +297,11 @@ def test_pmo_avance_contra_lo_planeado():
     i = pmo.indicadores(c, date(2027, 1, 6))
     assert i["pct_planeado"] == 40 and i["spi"] == 0.5 and i["semaforo"] == "ATRASADO" and i["atraso_dias"] == 18
     assert i["ganado"] == 20 * M and i["saldo_por_pagar"] == 5 * M and i["pct_financiero"] == 15
+    assert i["recibido"] == 20 * M and i["sin_recibido"] == 0
+    # Sin constancia de recibido lo aprobado no se paga: queda como «sin recibido»
+    j = pmo.indicadores(_contrato(recibidos=[]), date(2027, 1, 6))
+    assert j["saldo_por_pagar"] == 0 and j["sin_recibido"] == 5 * M
+    assert any("sin constancia de recibido" in a for a in j["alertas"])
     assert any("20 puntos detrás" in a for a in i["alertas"]) and any("V-0002" in a for a in i["alertas"])
     assert pmo.indicadores(c, date(2026, 12, 19))["semaforo"] == "AL_DIA"
     assert pmo.indicadores(c, date(2026, 12, 25))["semaforo"] == "EN_RIESGO"  # planeado 24 %, aprobado 20 %
@@ -359,9 +384,37 @@ def test_api_portal_y_pmo(tmp_path, monkeypatch):
     r = c.post("/api/ejecucion/contrato/C-0001/pago", json={"monto": 11 * M})
     assert r.status_code == 409 and r.get_json()["error"]["details"]["maximo"] == 10 * M
     r = c.post("/api/ejecucion/contrato/C-0001/pago", json={"monto": 10 * M})
+    assert r.status_code == 409 and r.get_json()["error"]["details"]["recibido"] == 0
+    # El recibido lo firma otra persona de la entidad: quien adjudicó no puede, ni la empresa
+    acta = {"archivo": (io.BytesIO(PDF + b"acta"), "acta de recibo.pdf"), "tipo_documento": "ACTA_RECIBO"}
+    r = c.post("/api/ejecucion/contrato/C-0001/documentos", data=acta, content_type="multipart/form-data")
+    acta_h = next(x["hash"] for x in r.get_json()["documentos"] if x["tipo_documento"] == "ACTA_RECIBO")
+    recibo = {"valor": 10 * M, "documentos": [acta_h], "descripcion": "Muro del hito 1 recibido", "gps": GPS}
+    d = c.get("/api/ejecucion/contrato/C-0001").get_json()
+    assert d["adjudico_usted"] and d["recibidos"] == [] and d["pmo"]["sin_recibido"] == 10 * M
+    r = c.post("/api/ejecucion/contrato/C-0001/recibido", json=recibo)
+    assert r.status_code == 409 and "segregación" in r.get_json()["error"]["message"]
+    s["usuario"] = "constructora@ejemplo.com"
+    assert c.post("/api/ejecucion/contrato/C-0001/recibido", json=recibo).status_code == 403
+    s.update(usuario="admin@ejemplo.com", admin=True)
+    assert c.post("/api/grupos", json={"email": "interventoria@ejemplo.com", "grupo": "GOBIERNO"}).status_code == 200
+    s.update(usuario="interventoria@ejemplo.com", admin=False)
+    sin_gps = c.post("/api/ejecucion/contrato/C-0001/recibido", json={**recibo, "gps": None})
+    assert sin_gps.status_code == 422 and "ubicación" in sin_gps.get_json()["error"]["message"]
+    r = c.post("/api/ejecucion/contrato/C-0001/recibido", json=recibo)
+    assert r.status_code == 200
+    d = r.get_json()
+    rc = d["recibidos"][0]
+    assert rc["recibido_id"] == "RC-0001" and rc["quien"] == "Gobierno territorial" and not d["adjudico_usted"]
+    assert rc["ubicacion"]["lat"] == 4.81 and len(rc["ubicacion"]["huella"]) == 64 and "usuario" not in rc
+    assert d["pmo"]["recibido"] == 10 * M and d["pmo"]["saldo_por_pagar"] == 10 * M
+    assert d["seguimiento"][0]["nombre"] == "Recibido confirmado" and "RC-0001" in d["seguimiento"][0]["que"]
+    assert "interventoria@" not in r.get_data(as_text=True)
+    s["usuario"] = ALCALDIA
+    r = c.post("/api/ejecucion/contrato/C-0001/pago", json={"monto": 10 * M})
     d = r.get_json()
     assert d["estado"] == "PARTIAL" and d["pmo"]["pct_financiero"] == 20 and d["curva"]["financiero"][-1][1] == 20
-    assert [e["tipo"] for e in d["seguimiento"]][:2] == ["PAGO_REGISTRADO", "AVANCE_AUDITADO"]
+    assert [e["tipo"] for e in d["seguimiento"]][:2] == ["PAGO_REGISTRADO", "RECIBIDO_CONFIRMADO"]
     texto = r.get_data(as_text=True)
     assert "constructora@" not in texto and ALCALDIA not in texto
     pmo_ = c.get("/api/ejecucion/contratos").get_json()
@@ -537,6 +590,9 @@ def test_gobierno_no_gestiona_contratos_nacionales(tmp_path):
     assert err.code == "FORBIDDEN" and "Nación" in err.message
     libro.auditar_avance(auditar, nacion)
     assert _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": M}, ALCALDIA).code == "FORBIDDEN"
+    assert _error(_recibir, libro, 101, M, quien=ALCALDIA).code == "FORBIDDEN"
+    libro.asignar_grupo("interventor@ejemplo.com", "NACION", "admin@ejemplo.com")
+    _recibir(libro, 102, M, quien="interventor@ejemplo.com")
     libro.registrar_pago({"contrato_id": "C-0001", "monto": M}, nacion)
     # El proceso territorial sí lo adjudica Gobierno
     libro.adjudicar({"proyecto_id": "PRY1", "nit": NIT, "fecha_inicio": "2026-12-01"}, ALCALDIA)
