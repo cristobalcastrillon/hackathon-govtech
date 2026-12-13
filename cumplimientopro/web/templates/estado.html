@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 <body data-modo="estado">
 {% include "_nav.html" %}
@@ -23,7 +25,7 @@
   </section>
 
   <div id="sin-acceso" class="aviso pend" hidden></div>
-  <div id="cargando" class="muted">Cargando el tablero…</div>
+  <div id="cargando">{{ esq('tarjetas', 4) }}{{ esq('lista', 4) }}</div>
 
   <nav class="te-alertas" id="alertas" aria-label="Lo que requiere atención hoy" data-stagger hidden></nav>
 

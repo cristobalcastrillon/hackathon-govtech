@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -12,6 +12,8 @@
   /* Anclas viejas (#acceso, #modulos-s) llevan a la sección de actores. */
   #acceso, #modulos-s { display: block; position: relative; top: -90px; }
 </style>
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 <body class="inicio landing">
 {% set s = nav_sesion() %}
@@ -126,7 +128,7 @@
       <p class="l-tag" data-reveal="fade-up">Cómo funciona</p>
       <h2 id="t-como" class="l-h2" data-reveal="fade-up">Cuatro pasos, del aporte al pago.</h2>
       <p class="l-sub" id="libro-linea" data-reveal="fade-up"></p>
-      <ol class="l-pasos" id="flujo" data-stagger><li class="cargando">Cargando…</li></ol>
+      <ol class="l-pasos" id="flujo" data-stagger><li class="cargando" style="grid-column:1/-1;list-style:none;border:0;padding:0">{{ esq('pasos', 4) }}</li></ol>
     </div>
   </section>
 
@@ -135,13 +137,13 @@
       <p class="l-tag" data-reveal="fade-up">Actividad</p>
       <h2 id="t-act" class="l-h2" data-reveal="fade-up">Todo lo que pasa, a la vista.</h2>
       <p class="l-sub" data-reveal="fade-up">Cada movimiento de la emergencia queda encadenado con SHA-256 en un libro mayor: nada se borra y cada cambio dice quién y cuándo. <span id="ap-cadena"></span></p>
-      <div class="ap-cifras" id="ap-cifras" data-reveal="fade-up"></div>
+      <div class="ap-cifras" id="ap-cifras" data-reveal="fade-up">{{ esq('tarjetas', 6) }}</div>
       <h3 class="ap-h3" data-reveal="fade-up">Los tres grupos</h3>
-      <div class="ap-grupos" id="ap-grupos" data-stagger></div>
+      <div class="ap-grupos" id="ap-grupos" data-stagger>{{ esq('tarjetas', 3) }}</div>
       <div class="ap-panel" data-reveal="fade-up">
         <h3 class="ap-h3">Necesidad de cada rubro frente a los procesos publicados en SECOP II</h3>
         <p class="ap-ayuda">La necesidad y el tope vienen del diagnóstico y del motor de cupos; los procesos, de SECOP II. Un rubro con mucha necesidad y pocos procesos publicados está atrasado en contratación.</p>
-        <div class="ap-tabla"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado</th></tr></thead><tbody id="ap-rubros"></tbody></table></div>
+        <div class="ap-tabla"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado</th></tr></thead><tbody id="ap-rubros">{{ filas(7, 5) }}</tbody></table></div>
       </div>
     </div>
   </section>

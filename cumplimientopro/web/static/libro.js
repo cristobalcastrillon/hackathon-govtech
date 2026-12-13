@@ -181,7 +181,7 @@ function pintarProyectos() {
       <td>${esc(p.fase || p.estado || "—")}<div class="muted">${esc(p.modalidad || "")}${p.relacion_sismo === "PROBABLE" ? " · relación probable" : ""}</div></td>
       <td class="n">${p.reservado ? plata(p.reservado) : "—"}</td>
     </tr>`);
-    if (abierto) filas.push(`<tr class="detalle"><td colspan="6">${P.detalle[p.proyecto_id] || "Cargando…"}</td></tr>`);
+    if (abierto) filas.push(`<tr class="detalle"><td colspan="6">${P.detalle[p.proyecto_id] || (window.Forseti ? Forseti.esqueleto("panel", 3) : "Cargando…")}</td></tr>`);
   }
   $("t-proyectos").innerHTML = filas.join("") || '<tr><td colspan="6" class="muted">Ningún proceso con estos filtros.</td></tr>';
   document.querySelectorAll("#t-proyectos tr.rubro").forEach((tr) => {

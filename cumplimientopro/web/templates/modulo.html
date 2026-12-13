@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="/static/landing.css?v=20261213i">
 <link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
 <link rel="stylesheet" href="/static/intranet.css?v=20261213a">
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 <body class="inicio landing modulo intranet" data-modulo="{{ modulo.clave }}">
 {% set _transiciones_cargadas = true %}
@@ -30,10 +32,10 @@
       <div id="cabecera" class="i-cab-contenido" aria-live="polite">
         <p class="i-eyebrow">Intranet de {{ modulo.nombre }}</p>
         <h1 class="i-titulo">{{ modulo.nombre }}</h1>
-        <p class="i-sub">Cargando su información…</p>
+        <p class="i-sub"><span class="esq esq-linea media" style="max-width:420px"></span></p>
       </div>
     </section>
-    <div id="contenido"></div>
+    <div id="contenido">{{ esq('intranet') }}</div>
   </div>
 </main>
 
