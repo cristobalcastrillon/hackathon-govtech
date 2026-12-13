@@ -2083,11 +2083,31 @@ def _postulaciones_cupos():
             for p in db.listar_postulaciones()]
 
 
+def _expedientes_cupos():
+    # Tablero del Estado: qué PDF tiene cada postulación y cómo va su consulta de listas.
+    # Sin rutas del servidor, contactos ni representantes.
+    out = {}
+    for p in db.listar_postulaciones():
+        docs = p.get("documentos") or {}
+        job = bus.get_job(p["job_id"]) if p.get("job_id") else None
+        out[p.get("empresa_nit")] = {
+            "empresa_id": p["empresa_id"],
+            "razon_social": (p.get("datos") or {}).get("razon_social") or p.get("empresa_nombre"),
+            "estado": p.get("estado"),
+            "documentos": {t: {"subido": d.get("subido")} for t, d in docs.items()
+                           if t in DOCUMENTOS_POSTULACION and d.get("documento_id")},
+            "job_id": p.get("job_id"),
+            "consulta": (job or {}).get("status"),
+        }
+    return out
+
+
 if cupos_web is not None:
     app.register_blueprint(
         cupos_web.crear_blueprint(
             login_required, _usuario_cupos, _es_admin_cupos, es_admin=_es_admin_cupos,
             proveedor_actual=_proveedor_cupos, consulta_de=_consulta_cupos, postulaciones=_postulaciones_cupos,
+            expedientes=_expedientes_cupos,
         )
     )
 

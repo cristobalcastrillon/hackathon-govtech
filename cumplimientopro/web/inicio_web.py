@@ -51,6 +51,7 @@ MODULOS: dict[str, dict] = {
         "inicio": "/gobierno",
         "pestanas": [
             ("inicio", "/gobierno", "Inicio"),
+            ("estado", "/estado", "Tablero del Estado"),
             ("cupos", "/cupos", "Necesidades y rubros"),
             ("libro", "/libro", "Procesos y actividad"),
             ("ejecucion", "/ejecucion", "Contratos y PMO"),
@@ -69,6 +70,7 @@ MODULOS: dict[str, dict] = {
         "inicio": "/nacion",
         "pestanas": [
             ("inicio", "/nacion", "Inicio"),
+            ("estado", "/estado", "Tablero del Estado"),
             ("cupos", "/cupos", "Topes por rubro"),
             ("libro", "/libro", "Actividad"),
             ("macheo", "/macheo", "Proveedores postulados"),
@@ -83,7 +85,7 @@ MODULOS: dict[str, dict] = {
     },
 }
 DE_GRUPO = {m["grupo"]: k for k, m in MODULOS.items()}
-PAGINAS_COMPARTIDAS = ("cupos", "libro", "macheo", "ejecucion")
+PAGINAS_COMPARTIDAS = ("estado", "cupos", "libro", "macheo", "ejecucion")
 
 
 def _tiene(clave: str | None, pagina: str) -> bool:
