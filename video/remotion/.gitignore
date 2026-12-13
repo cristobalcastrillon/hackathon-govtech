@@ -1,5 +1,4 @@
 node_modules
 salida/
-public/voz/*.mp3
 public/musica/*.mp3
 public/clips/*.mp4

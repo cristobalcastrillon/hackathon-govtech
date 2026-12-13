@@ -59,7 +59,7 @@ export const ESCENAS: Escena[] = [
     id: "02-problema",
     tipo: "problema",
     titulo: "Hoy el control llega tarde",
-    voz: "Pero cada entidad reporta por su lado, y el control llega cuando la plata ya salió. Forseti lo hace al revés: revisa antes de pagar.",
+    voz: "Pero cada entidad reporta por su lado, y el control llega cuando la plata ya salió. Forséti lo hace al revés: revisa antes de pagar.",
     subtitulo: "Pero cada entidad reporta por su lado, y el control llega cuando la plata ya salió. Forseti lo hace al revés: revisa antes de pagar.",
     segundos: 8.5,
   },
@@ -94,7 +94,7 @@ export const ESCENAS: Escena[] = [
     paso: 1,
     kicker: "Proveedores · Proyectos con Match",
     titulo: "Proveedor validado antes de contratar",
-    voz: "Cada empresa pasa por listas restrictivas, Cámara de Comercio, SECOP y capacidad financiera, y solo ve los procesos reales del sismo que le encajan.",
+    voz: "Cada empresa pasa por listas restrictivas, Cámara de Comercio, el Secop, y la capacidad financiera, y solo ve los procesos reales del sismo que le encajan.",
     subtitulo: "Cada empresa pasa por listas restrictivas, Cámara de Comercio, SECOP y capacidad financiera, y solo ve los procesos reales del sismo que le encajan.",
     segundos: 10,
     tomas: [
@@ -205,11 +205,11 @@ export const ESCENAS: Escena[] = [
     id: "09-cierre",
     tipo: "cierre",
     titulo: "Forseti",
-    voz: "Forseti. Cada peso de la emergencia, donde se necesita.",
+    voz: "Forséti. Cada peso de la emergencia, donde se necesita.",
     subtitulo: "Forseti. Cada peso de la emergencia, donde se necesita.",
     segundos: 6,
   },
 ];
 
 export const FPS = 30;
-export const PAUSA_TRAS_VOZ = 0.5; // segundos de aire después de cada locución
+export const PAUSA_TRAS_VOZ = 0.35; // segundos de aire después de cada locución
