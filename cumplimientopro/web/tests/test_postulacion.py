@@ -33,7 +33,7 @@ def documentos_falsos(app_mod, monkeypatch, tmp_path):
 
     def extraer(contenido):
         texto = contenido.decode("latin-1")
-        nit = texto.split("NIT=")[1].split()[0] if "NIT=" in texto else "900123457"
+        nit = texto.split("NIT=")[1].split()[0].replace("_", " ") if "NIT=" in texto else "900123457"
         if "RUT" in texto:
             return {"tipo_documento_fuente": "RUT", "nit": nit, "razon_social": "SUMINISTROS FICTICIOS SAS",
                     "ciudad": "Bogotá", "representantes_legales": [{"nombre": "PEREZ ANA", "cedula": ""}]}
@@ -94,7 +94,7 @@ def test_sin_sesion_la_raiz_lleva_a_postularse(app_mod):
 
 
 def test_registro_inicia_sesion_y_crea_borrador(app_mod):
-    c, r = _registrar(app_mod, nit="901.234.567-8")
+    c, r = _registrar(app_mod, nit="901.234.567-7")
     assert r.status_code == 200, r.get_json()
     assert c.get("/").headers["Location"].endswith("/postulacion")
     d = c.get("/api/postulacion").get_json()
@@ -229,3 +229,30 @@ def test_solo_la_empresa_y_el_admin_descargan_los_pdf(app_mod):
     otro, _ = _registrar(app_mod)
     assert otro.get(url).status_code == 404
     assert app_mod.app.test_client().get(url).status_code == 302
+
+
+def test_registro_rechaza_dv_que_no_corresponde(app_mod):
+    r = _registrar(app_mod, nit="901.234.567-8")[1]
+    assert r.status_code == 400 and "dígito de verificación" in r.get_json()["campos"]["nit"]
+
+
+@pytest.mark.parametrize("forma", ["{n} {dv}", "{n}-{dv}", "{n}{dv}", "NIT:{n}"])
+def test_nit_del_documento_con_dv_en_cualquier_forma_coincide(app_mod, lanzados, forma):
+    """Caso real: la Cámara de Comercio salió del OCR como "901928149 0" y la cuenta tiene 901928149."""
+    from nit import calcular_dv
+    n = _nit()
+    c, r = _registrar(app_mod, nit=n)
+    assert r.status_code == 200
+    assert _subir(c, "rut", f"RUT NIT={n}").status_code == 200
+    r = _subir(c, "camara_comercio", "CAMARA NIT=" + forma.format(n=n, dv=calcular_dv(n)).replace(" ", "_"))
+    assert r.get_json()["documento"]["nit"] == n, r.get_json()
+    cuerpo = {"datos": {"razon_social": "S SAS", "ciudad": "Cali"}, "representantes": [REP]}
+    assert c.post("/api/postulacion/enviar", json=cuerpo).status_code == 200
+
+
+def test_nit_de_otra_empresa_sigue_sin_coincidir(app_mod):
+    c, _ = _registrar(app_mod, nit="901928149")
+    r = _subir(c, "camara_comercio", "CAMARA NIT=901928148_0")
+    assert r.get_json()["documento"]["nit"] == "901928148"
+    r = c.post("/api/postulacion/enviar", json={"datos": {"razon_social": "S", "ciudad": "Cali"}, "representantes": [REP]})
+    assert "901928148" in r.get_json()["campos"]["documentos.camara_comercio"]

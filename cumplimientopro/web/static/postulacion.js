@@ -338,7 +338,8 @@ async function subirDocumento(tipo, archivo) {
   if (completados) partes.push(`datos de ${completados} representante(s) ya agregado(s)`);
   const msg = partes.length ? `Se llenaron ${partes.join(', ')}. Revísalos antes de seguir.`
     : 'Documento guardado. No había campos vacíos por llenar.';
-  const nitDoc = soloDigitos(d.nit);
+  // El servidor ya separó el dígito de verificación ("901928149 0" → "901928149")
+  const nitDoc = (data.documento && data.documento.nit) || soloDigitos(d.nit);
   if (nitDoc && state.nit && nitDoc !== state.nit) {
     mostrar('error', `El NIT del documento (${nitDoc}) no coincide con el de tu cuenta (${state.nit}): con este ${NOMBRE_DOC[tipo]} no podrás enviar la postulación.`);
   } else if (data.documento && data.documento.reconocido === false) {
