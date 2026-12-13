@@ -1,4 +1,4 @@
-# RECON-GUARD · Control previo del gasto en emergencias
+# Forseti · Control previo del gasto en emergencias
 
 Prototipo para el reto **«Gasto de la emergencia»** de la Hackathon GovTech (PNUD). El escenario es el **sismo del 10 de agosto de 2026**, con daños en Chocó, Valle del Cauca, Risaralda y Caldas.
 
