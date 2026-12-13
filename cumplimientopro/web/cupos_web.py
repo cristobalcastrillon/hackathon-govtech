@@ -35,8 +35,9 @@ if str(RAIZ_REPO) not in sys.path:
     sys.path.insert(0, str(RAIZ_REPO))
 
 try:
-    from . import inicio_web, macheo_web
+    from . import ejecucion_web, inicio_web, macheo_web
 except ImportError:
+    import ejecucion_web
     import inicio_web
     import macheo_web
 
@@ -344,4 +345,5 @@ def crear_blueprint(
         servicio,
     )
     inicio_web.agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio)
+    ejecucion_web.agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actual, proveedor_actual)
     return bp

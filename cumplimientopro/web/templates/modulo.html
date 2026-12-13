@@ -6,25 +6,64 @@
 <title>{{ modulo.nombre }} — Forseti</title>
 <link rel="stylesheet" href="/static/cupos.css?v=20261213j">
 <link rel="stylesheet" href="/static/inicio.css?v=20261213j">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213c">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
+<link rel="stylesheet" href="/static/landing.css?v=20261213e">
 </head>
-<body class="inicio" data-modulo="{{ modulo.clave }}">
-{% include "_nav.html" %}
+<body class="inicio landing modulo" data-modulo="{{ modulo.clave }}">
+{% from "_logo.html" import logo %}
+{% set s = nav_sesion() %}
+{% set RELATO = {
+  "gobierno": ("Lo que falta en su territorio, convertido en contratos que todos pueden vigilar.",
+               "Su alcaldía o gobernación reporta lo que necesita, publica sus procesos en SECOP II y ve qué empresas pueden hacerlos. Cada paso queda en la actividad pública."),
+  "nacion": ("Usted decide a dónde va la plata. Forseti le muestra qué es lo urgente.",
+             "Recibe los aportes, fija topes por prioridad, verifica necesidades y proveedores, y reserva el cupo antes de que alguien contrate."),
+  "proveedores": ("Trabaje en la reconstrucción con reglas claras desde el primer día.",
+                  "Registre su empresa, pase la debida diligencia una sola vez y vea los procesos del sismo que le encajan, con el porqué de cada recomendación."),
+} %}
+{% set h1, lead = RELATO[modulo.clave] %}
 
-<main class="page modulo-pag">
-  <div class="cab-modulo m-{{ modulo.clave }}">
-    <div>
-      <p class="eyebrow">Módulo</p>
-      <h1>{{ modulo.nombre }}</h1>
-      <p class="sub-mod">{{ modulo.quienes }}</p>
+<header class="l-nav">
+  <div class="l-in l-nav-in">
+    {{ logo() }}
+    <span class="l-mod-nombre"><span>{{ modulo.nombre }}</span></span>
+    <nav class="l-tabs" aria-label="Pantallas del módulo {{ modulo.nombre }}">
+      {% for clave, ruta, nombre in modulo.pestanas %}
+      <a class="{{ 'activo' if activo == clave else '' }}" href="{{ ruta }}{{ '?m=' ~ modulo.clave if clave in PAGINAS_COMPARTIDAS else '' }}"{{ ' aria-current="page"'|safe if activo == clave else '' }}>{{ nombre }}</a>
+      {% endfor %}
+    </nav>
+    <div class="l-sesion">
+      <a class="l-cambiar" href="/#modulos-s">Cambiar de módulo</a>
+      {% if modulo.clave == 'proveedores' %}{% set menu_actual = 'proveedores' %}{% include "_menu_postulante.html" %}{% endif %}
+      {% if s.autenticado %}
+      <form method="POST" action="/logout"><button type="submit" class="l-btn sec chico">Cerrar sesión</button></form>
+      {% else %}
+      <a class="l-btn sec chico" href="/login">Ingresar</a>
+      {% endif %}
     </div>
-    <p class="nota-mod" id="nota-mod"></p>
   </div>
-  <div id="contenido"><div class="tarjeta-s centro">Cargando…</div></div>
+</header>
+
+<main>
+  <section class="l-hero l-hero-mod">
+    <div class="l-fondo" aria-hidden="true"></div>
+    <div class="l-in">
+      <p class="l-tag">Módulo · {{ modulo.nombre }} · {{ modulo.quienes }}</p>
+      <h1>{{ h1 }}</h1>
+      <p class="l-lead">{{ lead }}</p>
+      <div class="l-ctas" id="ctas-mod"></div>
+      <p class="l-nota-cta" id="nota-mod"></p>
+    </div>
+  </section>
+
+  <div id="contenido"><div class="l-in l-cargando">Cargando…</div></div>
 </main>
+
+<footer class="l-pie">
+  <div class="l-in"><p class="l-fuente" id="pie">Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.</p></div>
+</footer>
 
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213f"></script>
-<script src="/static/inicio.js?v=20261213j"></script>
+<script src="/static/inicio.js?v=20261213n"></script>
 </body>
 </html>

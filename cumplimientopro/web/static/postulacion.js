@@ -3,7 +3,7 @@
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
-const PASOS = ['cuenta', 'empresa', 'representantes', 'enviar', 'estado'];
+const PASOS = ['cuenta', 'empresa', 'representantes', 'enviar'];
 const CAMPOS_EMPRESA = ['razon_social', 'ciudad', 'direccion', 'tipo_empresa', 'fecha_constitucion', 'objeto_social'];
 const CAMPOS_REP = ['nombre', 'cargo', 'tipo_documento', 'cedula', 'fecha_expedicion'];
 const CAMPOS_REP_CONTENIDO = ['nombre', 'cargo', 'cedula', 'fecha_expedicion'];
@@ -122,19 +122,29 @@ function irA(paso, { historial = true } = {}) {
   state.paso = paso;
   state.maxPaso = Math.max(state.maxPaso || 0, idx);
   const editable = state.estado === 'borrador';
+  const enviada = !!state.estado && !editable;
   $$('#pasos li').forEach((li, i) => {
     li.classList.toggle('actual', i === idx);
-    li.classList.toggle('hecho', i < idx || paso === 'estado');
+    li.classList.toggle('hecho', enviada || i < idx || (i === 0 && !!state.estado));
     const btn = $('button', li);
-    // Se puede volver a cualquier paso ya visitado y avanzar hasta el más lejano alcanzado
-    btn.disabled = !(editable && PASOS_EDITABLES.includes(li.dataset.paso) && i <= state.maxPaso && i !== idx);
+    // Con la cuenta creada se puede ir a «Cuenta» y a cualquier paso ya alcanzado; enviada, a todos (solo lectura)
+    const alcanzable = enviada || (editable && (li.dataset.paso === 'cuenta' || (PASOS_EDITABLES.includes(li.dataset.paso) && i <= state.maxPaso)));
+    btn.disabled = !alcanzable || i === idx;
+    btn.title = alcanzable ? '' : (state.estado ? 'Complete los pasos anteriores' : 'Primero cree la cuenta');
     if (i === idx) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current');
   });
   // El botón «Atrás» del navegador también cambia de paso (#empresa, #representantes, #enviar)
-  if (historial && anterior !== paso && PASOS_EDITABLES.includes(paso) && editable) {
-    const metodo = anterior && PASOS_EDITABLES.includes(anterior) ? 'pushState' : 'replaceState';
+  const conCuenta = !!state.estado;
+  $('#cuenta-lista').hidden = !conCuenta;
+  if (conCuenta) {
+    $('#cuenta-h1').textContent = 'Tu cuenta';
+    $('#cuenta-sub').textContent = 'Con esta cuenta completas la postulación y consultas su estado y el reporte de verificación.';
+  }
+  $('#form-cuenta').hidden = conCuenta;
+  if (historial && anterior !== paso && conCuenta) {
+    const metodo = anterior && PASOS.includes(anterior) ? 'pushState' : 'replaceState';
     history[metodo]({ paso }, '', `#${paso}`);
-  } else if (historial && !PASOS_EDITABLES.includes(paso) && location.hash) {
+  } else if (historial && !conCuenta && location.hash) {
     history.replaceState(null, '', location.pathname);
   }
   if (paso === 'enviar') {
@@ -145,7 +155,7 @@ function irA(paso, { historial = true } = {}) {
   }
   const primero = $(`#paso-${paso} input:not([readonly]), #paso-${paso} button`);
   window.scrollTo({ top: 0 });
-  if (primero && paso !== 'estado') primero.focus({ preventScroll: true });
+  if (primero && editable) primero.focus({ preventScroll: true });
 }
 
 // ── Lectura y escritura de los formularios ─────────────────────────
@@ -720,8 +730,9 @@ async function verificarEstadoCroma() {
 function pintarEstado() {
   const c = state.consulta;
   $('#estado-fecha').textContent = state.enviada_at
-    ? `Enviada el ${new Date(state.enviada_at).toLocaleString('es-CO')}.` : '';
-  pintarResumen($('#resumen-enviado'));
+    ? `Enviada el ${new Date(state.enviada_at).toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' })}` : '';
+  $('#enviada').hidden = false;
+  $('#paso-estado').hidden = false;
   const relleno = $('#progreso-relleno');
   const detalle = $('#estado-detalle');
   const btn = $('#btn-reporte');
@@ -821,6 +832,15 @@ async function reabrir() {
   state.estado = 'borrador';
   state.consulta = null;
   state.maxPaso = PASOS.indexOf('enviar');
+  // Sale del modo lectura: se puede corregir y volver a enviar
+  document.body.classList.remove('solo-lectura');
+  $$('main input, main select, main textarea').forEach(i => { i.disabled = false; });
+  $('#enviada').hidden = true;
+  $('#paso-estado').hidden = true;
+  $('#enviar-h1').textContent = 'Revisa y envía tu postulación';
+  $('#enviar-sub').textContent = 'Al enviarla se consulta a la empresa y a sus representantes en las listas restrictivas. Después de enviarla ya no se puede modificar.';
+  $('#acepto').checked = false;
+  $('#btn-enviar').disabled = true;
   const btnEnviar = $('#btn-enviar');
   const acepto = $('#acepto');
   if (btnEnviar && acepto) btnEnviar.disabled = !acepto.checked;
@@ -928,6 +948,10 @@ async function cargar() {
   });
   $('#sesion').hidden = false;
   $('#sesion-nombre').textContent = (data.contacto && data.contacto.nombre) || '';
+  $('#cl-empresa').textContent = state.datos.razon_social || '—';
+  $('#cl-nit').textContent = state.nit || '—';
+  $('#cl-nombre').textContent = (data.contacto && data.contacto.nombre) || '—';
+  $('#cl-email').textContent = (data.contacto && data.contacto.email) || '—';
   if (state.estado === 'borrador') {
     pintarEmpresa();
     pintarDocumentos();
@@ -940,7 +964,17 @@ async function cargar() {
     irA(destino);
     verificarEstadoCroma();
   } else {
-    irA('estado');
+    // Enviada: se puede recorrer cada paso en modo lectura
+    document.body.classList.add('solo-lectura');
+    $('#enviar-h1').textContent = 'Lo que enviaste';
+    $('#enviar-sub').textContent = 'Estos son los datos con los que se verificó a tu empresa y a sus representantes. Ya no se pueden modificar.';
+    pintarEmpresa();
+    pintarDocumentos();
+    pintarReps();
+    $$('main input, main select, main textarea').forEach(i => { i.disabled = true; });
+    const enUrl = location.hash.slice(1);
+    state.paso = null;
+    irA(PASOS.includes(enUrl) ? enUrl : 'enviar');
     pintarEstado();
     sondear();
   }
@@ -1007,7 +1041,13 @@ async function guardarEnSilencio() {
 // Cambio de paso desde los pasos de arriba, «← Volver» o el botón «Atrás» del navegador.
 // Hacia atrás siempre se puede; hacia adelante se guarda y valida como con «Guardar y continuar».
 async function navegar(destino, opciones = {}) {
-  if (state.estado !== 'borrador' || !PASOS_EDITABLES.includes(destino) || destino === state.paso) return;
+  if (!state.estado || destino === state.paso || !PASOS.includes(destino)) return;
+  if (state.estado !== 'borrador' || destino === 'cuenta') {
+    // Solo lectura (enviada) o la ficha de la cuenta: se cambia de paso sin validar
+    if (state.estado === 'borrador' && state.paso !== 'enviar') await guardarEnSilencio();
+    irA(destino, opciones);
+    return;
+  }
   if (state.navegando) {
     state.destinoPendiente = { destino, opciones };
     return;
@@ -1044,7 +1084,7 @@ $$('[data-ir]').forEach(b => b.addEventListener('click', () => navegar(b.dataset
 $$('#pasos li').forEach(li => $('button', li).addEventListener('click', () => navegar(li.dataset.paso)));
 window.addEventListener('popstate', e => {
   const paso = (e.state && e.state.paso) || location.hash.slice(1);
-  if (PASOS_EDITABLES.includes(paso)) navegar(paso, { historial: false });
+  if (PASOS.includes(paso)) navegar(paso, { historial: false });
 });
 
 $('#acepto').addEventListener('change', e => { $('#btn-enviar').disabled = !e.target.checked; });
@@ -1068,9 +1108,7 @@ $('#btn-enviar').addEventListener('click', async () => {
   state.estado = 'enviada';
   state.consulta = data.consulta;
   state.enviada_at = new Date().toISOString();
-  irA('estado');
-  pintarEstado();
-  sondear();
+  mostrarModalEnvio();
 });
 
 $$('[data-doc]').forEach(caja => {
@@ -1083,3 +1121,13 @@ $$('[data-doc]').forEach(caja => {
 });
 
 cargar();
+
+// ── Modal de envío: confirma con una animación y lleva al dashboard de proyectos con Match ──
+function mostrarModalEnvio() {
+  const m = $('#modal-envio');
+  m.hidden = false;
+  requestAnimationFrame(() => m.classList.add('visible'));
+  $('#me-ir').focus();
+  const reducido = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => { location.href = $('#me-ir').href; }, reducido ? 5000 : 4200);
+}

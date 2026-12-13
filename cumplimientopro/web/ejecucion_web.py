@@ -1,0 +1,473 @@
+"""Ejecución de contratos: portal del proveedor (/portal) y PMO de la entidad (/ejecucion).
+
+Capa delgada sobre el libro mayor (`backend.services.cupos_libro`) y los indicadores
+(`backend.services.pmo`). La app decide quién actúa: una empresa actúa con el NIT de su
+postulación; Gobierno territorial y Nación, como entidad. Los documentos se guardan en
+`cumpi-data/documentos_contratos/<sha256>`; al libro va solo el hash, y el nombre original
+queda en la tabla `cupos_archivos`. A la empresa no se le muestran correos de nadie: cada
+evento dice si lo hizo la empresa o la entidad.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+from urllib.parse import quote
+
+try:
+    from . import inicio_web
+except ImportError:
+    import inicio_web
+from flask import Response, jsonify, request
+
+from backend.services import pmo
+from backend.services.cupos_libro import (
+    DOCUMENTO_MAX_BYTES,
+    GOBIERNO,
+    GRUPOS,
+    HITOS_POR_DEFECTO,
+    NACION,
+    PLAZO_POR_DEFECTO,
+    TIPOS_DOCUMENTO,
+    ErrorCupo,
+    grupo_de_orden,
+)
+
+# Extensión → (tipo MIME, firmas de inicio del archivo). Lo que no cuadra no se guarda.
+EXTENSIONES = {
+    ".pdf": ("application/pdf", (b"%PDF",)),
+    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
+    ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", (b"PK\x03\x04",)),
+    ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", (b"PK\x03\x04",)),
+}
+EXTENSION_DE = {mime: ext for ext, (mime, _) in EXTENSIONES.items() if ext != ".jpeg"}
+NOMBRE_EVENTO = {
+    "CONTRATO_ADJUDICADO": "Contrato adjudicado",
+    "DOCUMENTO_CARGADO": "Documento cargado",
+    "AVANCE_REPORTADO": "Avance reportado",
+    "AVANCE_AUDITADO": "Avance auditado",
+    "PAGO_REGISTRADO": "Pago registrado",
+    "CIERRE_SOLICITADO": "Cierre solicitado",
+    "CIERRE_DEVUELTO": "Cierre devuelto",
+    "CONTRATO_FINALIZADO": "Contrato finalizado",
+}
+CAMPOS_PROYECTO = (
+    "proyecto_id",
+    "referencia",
+    "entidad",
+    "entidad_orden",
+    "municipio_nombre",
+    "departamento",
+    "precio_base",
+    "modalidad",
+    "rubro_id",
+    "url",
+)
+
+
+def _pesos(v) -> str:
+    return f"${int(v or 0):,}".replace(",", ".")
+
+
+def carpeta_documentos(libro) -> Path:
+    return Path(libro.ruta_db).parent / "documentos_contratos"
+
+
+def resumen_proyecto(p: dict) -> dict:
+    return {k: p.get(k) for k in CAMPOS_PROYECTO} | {"descripcion": (p.get("descripcion") or "")[:300]}
+
+
+def ficha(estado: dict, c: dict, hoy=None) -> dict:
+    """Lo que va en una lista de contratos: el proceso, la empresa y los indicadores PMO."""
+    return {
+        "contrato_id": c["contrato_id"],
+        "proyecto": resumen_proyecto(estado["proyectos"].get(c["proyecto_id"], {})),
+        "nit": c["nit"],
+        "razon_social": c["razon_social"],
+        "valor": c["valor"],
+        "estado": c["estado"],
+        "fecha_inicio": c["fecha_inicio"],
+        "fecha_fin": c["fecha_fin"],
+        "cierre": (c.get("cierre") or {}).get("estado"),
+        "pmo": pmo.indicadores(c, hoy),
+    }
+
+
+def _hito_nombre(c: dict, hito_id) -> str:
+    return next((h["nombre"] for h in c["hitos"] if h["hito_id"] == hito_id), hito_id or "")
+
+
+def _resumen_evento(c: dict, ev: dict) -> tuple[str, str]:
+    """(quién, qué) de un evento del contrato, sin correos."""
+    t, p = ev["tipo"], ev["payload"]
+    entidad = GRUPOS.get(p.get("grupo_actor") or "", {}).get("nombre", "Entidad")
+    if t == "CONTRATO_ADJUDICADO":
+        texto = (
+            f"Adjudicado por {_pesos(p['valor'])}, plazo de {p['plazo_dias']} días "
+            f"({p['fecha_inicio']} a {p['fecha_fin']}), {len(p['hitos'])} hitos"
+        )
+        return entidad, texto + (" · con aval" if p.get("aval") else "")
+    if t == "DOCUMENTO_CARGADO":
+        quien = "Empresa" if p.get("autor") == "PROVEEDOR" else entidad
+        hito = f" del hito «{_hito_nombre(c, p['hito_id'])}»" if p.get("hito_id") else ""
+        return (
+            quien,
+            f"{TIPOS_DOCUMENTO.get(p['tipo_documento'], p['tipo_documento'])}{hito} · sha256 {p['hash'][:12]}…",
+        )
+    if t == "AVANCE_REPORTADO":
+        hito = _hito_nombre(c, p["hito_id"])
+        return (
+            "Empresa",
+            f"{p['avance_id']}: reporta {p['pct']} % del hito «{hito}» con {len(p['documentos'])} documento(s)",
+        )
+    if t == "AVANCE_AUDITADO":
+        if p["decision"] == "APROBADO":
+            texto = f"{p['avance_id']}: aprueba {p['pct_aprobado']} % del hito «{_hito_nombre(c, p['hito_id'])}»"
+        else:
+            texto = f"{p['avance_id']}: rechaza el avance del hito «{_hito_nombre(c, p['hito_id'])}»"
+        return entidad, texto + (f". {p['observacion']}" if p.get("observacion") else "")
+    if t == "PAGO_REGISTRADO":
+        return entidad, f"{p['pago_id']}: paga {_pesos(p['monto'])}; lleva {_pesos(p['pagado_despues'])}"
+    if t == "CIERRE_SOLICITADO":
+        return "Empresa", f"Pide el cierre con {len(p['documentos'])} documento(s)"
+    if t == "CIERRE_DEVUELTO":
+        return entidad, f"Devuelve el cierre: {p['observacion']}"
+    if t == "CONTRATO_FINALIZADO":
+        texto = (
+            f"Finaliza el contrato: pagado {_pesos(p['pagado'])}, devuelve {_pesos(p['liberado'])} al cupo del rubro"
+        )
+        if p.get("anticipado"):
+            texto += f" · terminación anticipada: {p.get('observacion') or ''}"
+        return entidad, texto
+    return entidad, t
+
+
+def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
+    """Todo el contrato: indicadores, curva S, hitos, documentos, avances, pagos y seguimiento."""
+    nombres = libro.nombres_archivos([d["hash"] for d in c["documentos"]])
+    eventos = libro.eventos(limite=500, entidad=f"contrato:{c['contrato_id']}")["eventos"]
+    pendientes = {a["hito_id"]: a for a in c["avances"].values() if a["estado"] == "EN_REVISION"}
+    return {
+        **ficha(estado, c, hoy),
+        "plazo_dias": c["plazo_dias"],
+        "aval": c.get("aval"),
+        "hitos": [
+            h
+            | {
+                "en_revision": (pendientes.get(h["hito_id"]) or {}).get("pct"),
+                "avance_pendiente": (pendientes.get(h["hito_id"]) or {}).get("avance_id"),
+            }
+            for h in c["hitos"]
+        ],
+        "documentos": [
+            {
+                **{k: d.get(k) for k in ("hash", "tipo_documento", "bytes", "mime", "hito_id", "autor", "creado")},
+                "tipo_nombre": TIPOS_DOCUMENTO.get(d["tipo_documento"], d["tipo_documento"]),
+                "nombre": nombres.get(d["hash"]),
+            }
+            for d in reversed(c["documentos"])
+        ],
+        "avances": [
+            {
+                **{k: a.get(k) for k in ("avance_id", "hito_id", "pct", "documentos", "nota", "estado", "creado")},
+                "hito_nombre": _hito_nombre(c, a["hito_id"]),
+                "auditoria": {k: (a["auditoria"] or {}).get(k) for k in ("pct_aprobado", "observacion", "creado")}
+                if a.get("auditoria")
+                else None,
+            }
+            for a in sorted(c["avances"].values(), key=lambda a: a["seq"], reverse=True)
+        ],
+        "pagos": [
+            {k: x.get(k) for k in ("pago_id", "monto", "documento", "nota", "creado")} for x in reversed(c["pagos"])
+        ],
+        "cierre_detalle": {k: v for k, v in (c.get("cierre") or {}).items() if k not in ("usuario", "devuelto")}
+        or None,
+        "finalizado": {k: v for k, v in (c.get("finalizado") or {}).items() if k != "usuario"} or None,
+        "curva": pmo.curva(c),
+        "seguimiento": [
+            {
+                "seq": e["seq"],
+                "creado": e["creado"],
+                "tipo": e["tipo"],
+                "nombre": NOMBRE_EVENTO.get(e["tipo"], e["tipo"]),
+                "tipo_ledger": e["tipo_ledger"],
+                "hash": e["hash"],
+                **dict(zip(("quien", "que"), _resumen_evento(c, e))),
+            }
+            for e in eventos
+        ],
+    }
+
+
+def _verificar_archivo(archivo) -> tuple[bytes, str, str]:
+    """(bytes, tipo MIME, nombre) de un archivo subido, o ErrorCupo si no sirve."""
+    if archivo is None or not archivo.filename:
+        raise ErrorCupo("VALIDATION", "Adjunte un archivo")
+    nombre = os.path.basename(archivo.filename.replace("\\", "/"))
+    ext = os.path.splitext(nombre)[1].lower()
+    if ext not in EXTENSIONES:
+        raise ErrorCupo("VALIDATION", "Solo se aceptan PDF, JPG, PNG, XLSX o DOCX")
+    datos = archivo.read(DOCUMENTO_MAX_BYTES + 1)
+    if not datos:
+        raise ErrorCupo("VALIDATION", "El archivo está vacío")
+    if len(datos) > DOCUMENTO_MAX_BYTES:
+        raise ErrorCupo("VALIDATION", "El archivo pasa de 15 MB")
+    mime, firmas = EXTENSIONES[ext]
+    if not any(datos.startswith(f) for f in firmas):
+        raise ErrorCupo("VALIDATION", f"El archivo no es un {ext[1:].upper()} válido")
+    return datos, mime, nombre
+
+
+def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actual, proveedor_actual):
+    def es_entidad() -> bool:
+        q = yo()
+        return q["admin"] or q["grupo"] in (GOBIERNO, NACION)
+
+    def nit_que_actua() -> str | None:
+        """None si actúa una entidad; el NIT de la postulación si actúa una empresa."""
+        if es_entidad():
+            return None
+        post = proveedor_actual()
+        if not post:
+            raise ErrorCupo("FORBIDDEN", "Solo la empresa del contrato o una entidad pueden hacer esto")
+        return post["nit"]
+
+    def contrato_visible(estado: dict, contrato_id: str) -> dict:
+        c = estado["contratos"].get(contrato_id)
+        if c and not es_entidad():
+            post = proveedor_actual()
+            if not post or post.get("nit") != c["nit"]:
+                c = None
+        if c is None:
+            raise ErrorCupo("NOT_FOUND", f"Contrato desconocido: {contrato_id}")
+        return c
+
+    def responder_contrato(contrato_id: str):
+        libro = obtener()
+        estado = libro.estado()
+        return jsonify(detalle(libro, estado, contrato_visible(estado, contrato_id)))
+
+    @bp.route("/portal")
+    @login_required
+    def pagina_portal():
+        return inicio_web.pagina("ejecucion.html", "portal", yo)
+
+    @bp.route("/ejecucion")
+    @login_required
+    def pagina_ejecucion():
+        return inicio_web.pagina("ejecucion.html", "ejecucion", yo)
+
+    @bp.route("/api/ejecucion/yo")
+    @login_required
+    def ejecucion_yo():
+        post = proveedor_actual()
+        if not post:
+            raise ErrorCupo("NOT_FOUND", "Esta cuenta no tiene una postulación de proveedor")
+        estado = obtener().estado()
+        nit = post["nit"]
+        mios = [c for c in estado["contratos"].values() if c["nit"] == nit]
+        postulaciones = []
+        for pid in (estado["proveedores"].get(nit) or {}).get("postulaciones", []):
+            proyecto = estado["proyectos"].get(pid, {})
+            c = estado["contratos"].get(proyecto.get("contrato_id") or "")
+            situacion = "EN_EVALUACION"
+            if c and c["estado"] != "CANCELLED":
+                situacion = "ADJUDICADA" if c["nit"] == nit else "ADJUDICADA_A_OTRA"
+            postulaciones.append(
+                {
+                    "proyecto": resumen_proyecto(proyecto),
+                    "situacion": situacion,
+                    "contrato_id": c["contrato_id"] if situacion == "ADJUDICADA" else None,
+                    "puntaje": next((x["puntaje"] for x in proyecto.get("postulantes", []) if x["nit"] == nit), None),
+                }
+            )
+        return jsonify(
+            {
+                "nit": nit,
+                "razon_social": post.get("razon_social"),
+                "cartera": pmo.cartera(mios),
+                "contratos": [ficha(estado, c) for c in sorted(mios, key=lambda c: c["contrato_id"], reverse=True)],
+                "postulaciones": postulaciones,
+                "tipos_documento": TIPOS_DOCUMENTO,
+            }
+        )
+
+    @bp.route("/api/ejecucion/contratos")
+    @login_required
+    def ejecucion_contratos():
+        if not es_entidad():
+            raise ErrorCupo("FORBIDDEN", "La PMO de contratos es de Gobierno territorial y Nación")
+        estado = obtener().estado()
+        contratos = sorted(estado["contratos"].values(), key=lambda c: c["contrato_id"], reverse=True)
+        por_auditar = [
+            {
+                "contrato_id": c["contrato_id"],
+                "avance_id": a["avance_id"],
+                "razon_social": c["razon_social"],
+                "hito": _hito_nombre(c, a["hito_id"]),
+                "pct": a["pct"],
+                "aprobado": next(h["pct_aprobado"] for h in c["hitos"] if h["hito_id"] == a["hito_id"]),
+                "documentos": len(a["documentos"]),
+                "nota": a.get("nota"),
+                "creado": a["creado"],
+            }
+            for c in contratos
+            for a in c["avances"].values()
+            if a["estado"] == "EN_REVISION"
+        ]
+        por_adjudicar = []
+        for p in estado["proyectos"].values():
+            actual = estado["contratos"].get(p.get("contrato_id") or "")
+            if not p.get("postulantes") or (actual and actual["estado"] != "CANCELLED"):
+                continue
+            postulantes = []
+            for x in sorted(p["postulantes"], key=lambda x: -x["puntaje"]):
+                prov = estado["proveedores"].get(x["nit"]) or {}
+                fin = prov.get("financiero") or {}
+                postulantes.append(
+                    {
+                        "nit": x["nit"],
+                        "razon_social": x["razon_social"],
+                        "puntaje": x["puntaje"],
+                        "semaforo": prov.get("semaforo"),
+                        "habilitado": prov.get("habilitado"),
+                        "financiero": {k: fin.get(k) for k in ("verificado", "apto", "capacidad", "segmento")}
+                        if fin
+                        else None,
+                    }
+                )
+            por_adjudicar.append(
+                {
+                    "proyecto": resumen_proyecto(p),
+                    "grupo": grupo_de_orden(p.get("entidad_orden")),
+                    "postulantes": postulantes,
+                }
+            )
+        por_adjudicar.sort(key=lambda x: -max(y["puntaje"] for y in x["postulantes"]))
+        return jsonify(
+            {
+                "cartera": pmo.cartera(contratos),
+                "contratos": [ficha(estado, c) for c in contratos],
+                "por_auditar": por_auditar,
+                "cierres": [
+                    ficha(estado, c) for c in contratos if (c.get("cierre") or {}).get("estado") == "SOLICITADO"
+                ],
+                "por_adjudicar": por_adjudicar,
+                "plazo_por_defecto": PLAZO_POR_DEFECTO,
+                "hitos_por_defecto": [{"nombre": n, "peso": w} for n, w, _ in HITOS_POR_DEFECTO],
+                "tipos_documento": TIPOS_DOCUMENTO,
+            }
+        )
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>")
+    @login_required
+    def ejecucion_contrato(contrato_id):
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/adjudicar", methods=["POST"])
+    @login_required
+    def ejecucion_adjudicar():
+        exigir("adjudicar")
+        datos = cuerpo()
+        libro = obtener()
+        libro.adjudicar(datos, usuario_actual())
+        cid = libro.estado()["proyectos"][str(datos.get("proyecto_id"))]["contrato_id"]
+        return responder_contrato(cid)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/documentos", methods=["POST"])
+    @login_required
+    def ejecucion_documento(contrato_id):
+        exigir("cargar_documento")
+        datos, mime, nombre = _verificar_archivo(request.files.get("archivo"))
+        sha = hashlib.sha256(datos).hexdigest()
+        libro = obtener()
+        libro.cargar_documento(
+            {
+                "contrato_id": contrato_id,
+                "nit": nit_que_actua(),
+                "hash": sha,
+                "tipo_documento": request.form.get("tipo_documento"),
+                "hito_id": request.form.get("hito_id") or None,
+                "mime": mime,
+                "bytes": len(datos),
+            },
+            usuario_actual(),
+            nombre=nombre,
+        )
+        carpeta = carpeta_documentos(libro)
+        carpeta.mkdir(parents=True, exist_ok=True)
+        destino = carpeta / sha
+        if not destino.exists():
+            temporal = carpeta / f".{sha}.{os.getpid()}.tmp"
+            temporal.write_bytes(datos)
+            temporal.replace(destino)
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/documento/<sha>")
+    @login_required
+    def ejecucion_descargar(sha):
+        libro = obtener()
+        estado = libro.estado()
+        dueno = next((c for c in estado["contratos"].values() for d in c["documentos"] if d["hash"] == sha), None)
+        if dueno is None:
+            raise ErrorCupo("NOT_FOUND", "Documento desconocido")
+        c = contrato_visible(estado, dueno["contrato_id"])
+        doc = next(d for d in c["documentos"] if d["hash"] == sha)
+        ruta = carpeta_documentos(libro) / sha
+        if not ruta.is_file():
+            raise ErrorCupo("NOT_FOUND", "El archivo no está en el servidor")
+        datos = ruta.read_bytes()
+        if hashlib.sha256(datos).hexdigest() != sha:
+            raise ErrorCupo("CONFLICT", "El archivo guardado no coincide con su hash en el libro")
+        nombre = libro.nombres_archivos([sha]).get(sha) or f"{doc['tipo_documento'].lower()}-{sha[:8]}"
+        if not os.path.splitext(nombre)[1]:
+            nombre += EXTENSION_DE.get(doc["mime"], "")
+        return Response(
+            datos,
+            mimetype=doc["mime"],
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nombre)}",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            },
+        )
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/avance", methods=["POST"])
+    @login_required
+    def ejecucion_avance(contrato_id):
+        exigir("reportar_avance")
+        datos = {**cuerpo(), "contrato_id": contrato_id, "nit": nit_que_actua()}
+        obtener().reportar_avance(datos, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/auditar", methods=["POST"])
+    @login_required
+    def ejecucion_auditar(contrato_id):
+        exigir("auditar_avance")
+        obtener().auditar_avance({**cuerpo(), "contrato_id": contrato_id}, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/pago", methods=["POST"])
+    @login_required
+    def ejecucion_pago(contrato_id):
+        exigir("registrar_pago")
+        obtener().registrar_pago({**cuerpo(), "contrato_id": contrato_id}, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/cierre", methods=["POST"])
+    @login_required
+    def ejecucion_cierre(contrato_id):
+        exigir("solicitar_cierre")
+        datos = {**cuerpo(), "contrato_id": contrato_id, "nit": nit_que_actua()}
+        obtener().solicitar_cierre(datos, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/finalizar", methods=["POST"])
+    @login_required
+    def ejecucion_finalizar(contrato_id):
+        exigir("finalizar_contrato")
+        obtener().finalizar_contrato({**cuerpo(), "contrato_id": contrato_id}, usuario_actual())
+        return responder_contrato(contrato_id)

@@ -1,0 +1,726 @@
+/* Contratos (bloque B2): portal de la empresa (/portal) y PMO de la entidad (/ejecucion).
+   Usa los utilitarios de cupos_comun.js ($, esc, plata, NUM, api, aviso, textoError, cargarYo, puede). */
+"use strict";
+
+const MODO = document.body.dataset.modo; // "portal" o "ejecucion"
+const EMPRESA = MODO === "portal";
+let DATOS = null;
+let ACTUAL = null;
+
+const pesos = (v) => "$ " + NUM(0).format(Number(v || 0));
+const porc = (v) => (v === null || v === undefined ? "—" : NUM(Number(v) % 1 ? 1 : 0).format(Number(v)) + " %");
+const kb = (b) => (b >= 1048576 ? NUM(1).format(b / 1048576) + " MB" : NUM(0).format(Math.max(1, b / 1024)) + " KB");
+const dia = (iso) => String(iso || "").slice(0, 10);
+const abierto = (c) => c.estado === "RESERVED" || c.estado === "PARTIAL";
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const ESTADO_CONTRATO = {
+  RESERVED: ["Adjudicado, sin pagos", "e-COMPLETED"],
+  PARTIAL: ["En ejecución, con pagos", "e-ACTIVE"],
+  CLOSED: ["Finalizado", "e-COMPLETED"],
+  CANCELLED: ["Terminado sin pagos", "e-BLOCKED_CAP"],
+};
+const SEMAFORO_PMO = {
+  AL_DIA: ["● Al día", "e-ACTIVE"],
+  EN_RIESGO: ["▲ En riesgo", "e-BLOCKED_CAP"],
+  ATRASADO: ["■ Atrasado", "e-FROZEN_DEFICIT"],
+  FINALIZADO: ["✓ Finalizado", "e-COMPLETED"],
+};
+const SITUACION = {
+  EN_EVALUACION: ["En evaluación de la entidad", "s-PENDIENTE"],
+  ADJUDICADA: ["Adjudicada a su empresa", "s-PASS"],
+  ADJUDICADA_A_OTRA: ["Adjudicada a otra empresa", "s-HARD_BLOCK"],
+};
+const chip = ([texto, clase]) => `<span class="chip ${clase}">${esc(texto)}</span>`;
+const tile = (nombre, valor, nota) =>
+  `<div class="ej-kpi"><span class="ej-kpi-n">${esc(nombre)}</span><b>${esc(valor)}</b>${nota ? `<span class="muted">${esc(nota)}</span>` : ""}</div>`;
+
+async function enviar(url, datos, boton) {
+  if (boton) boton.disabled = true;
+  try {
+    return await api("POST", url, datos);
+  } finally {
+    if (boton) boton.disabled = false;
+  }
+}
+
+/* ── Lista ──────────────────────────────────────────────────────────── */
+async function cargar() {
+  await cargarYo().catch(() => null);
+  try {
+    DATOS = await api("GET", EMPRESA ? "/api/ejecucion/yo" : "/api/ejecucion/contratos");
+  } catch (e) {
+    const caja = $("sin-acceso");
+    caja.hidden = false;
+    caja.innerHTML = EMPRESA
+      ? `<h3>Esta cuenta no tiene una postulación de empresa</h3><p>Los contratos aparecen aquí cuando una entidad le adjudica un proceso al que se postuló. Empiece por <a href="/postulacion">su postulación</a>.</p>`
+      : `<h3>Sin acceso</h3><p>${esc(e.message || "")}</p>`;
+    return;
+  }
+  pintarLista();
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (/^C-\d+$/.test(id)) abrir(id, false);
+}
+
+async function recargarLista() {
+  try {
+    DATOS = await api("GET", EMPRESA ? "/api/ejecucion/yo" : "/api/ejecucion/contratos");
+    pintarLista();
+  } catch (e) {
+    aviso(textoError(e), "err");
+  }
+}
+
+function resumen(t) {
+  const sem = t.por_semaforo || {};
+  const partes = ["ATRASADO", "EN_RIESGO", "AL_DIA", "FINALIZADO"].filter((k) => sem[k]).map((k) => `${sem[k]} ${SEMAFORO_PMO[k][0].slice(2).toLowerCase()}`);
+  return `<div class="ej-kpis">
+    ${tile("Contratos", NUM(0).format(t.contratos), partes.join(" · "))}
+    ${tile("Valor contratado", plata(t.valor), pesos(t.valor))}
+    ${tile("Avance aprobado", porc(t.pct_fisico), `${plata(t.ganado)} ganado`)}
+    ${tile("Pagado", porc(t.pct_financiero), `${plata(t.pagado)} · ${plata(t.saldo_por_pagar)} aprobado sin pagar`)}
+    ${tile("SPI", t.spi === null ? "—" : NUM(2).format(t.spi), "avance aprobado ÷ planeado, contratos vivos")}
+    ${tile("Avances por auditar", NUM(0).format(t.avances_pendientes), "")}
+  </div>`;
+}
+
+function filaContrato(c) {
+  const i = c.pmo;
+  const quien = EMPRESA ? c.proyecto.entidad || "" : c.razon_social || c.nit;
+  return `<tr data-c="${esc(c.contrato_id)}" class="${ACTUAL && ACTUAL.contrato_id === c.contrato_id ? "ej-activo" : ""}">
+    <td><b>${esc(c.contrato_id)}</b><br><span class="muted">${esc(c.proyecto.referencia || c.proyecto.proyecto_id)}</span></td>
+    <td>${esc(quien)}<br><span class="muted">${esc(corto(c.proyecto.descripcion, 70))}</span></td>
+    <td>${chip(ESTADO_CONTRATO[c.estado])}${c.cierre === "SOLICITADO" ? '<br><span class="muted">Cierre pedido</span>' : ""}</td>
+    <td>${chip(SEMAFORO_PMO[i.semaforo])}</td>
+    <td class="n">${esc(plata(c.valor))}</td>
+    <td class="n">${esc(porc(i.pct_fisico))} <span class="muted">/ ${esc(porc(i.pct_planeado))}</span></td>
+    <td class="n">${esc(porc(i.pct_financiero))}</td>
+    <td><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}">Abrir</button></td>
+  </tr>`;
+}
+
+function pintarLista() {
+  const d = DATOS;
+  $("resumen").hidden = false;
+  $("resumen").innerHTML = resumen(d.cartera);
+  $("panel-contratos").hidden = false;
+  $("th-quien").textContent = EMPRESA ? "Entidad y proceso" : "Empresa y proceso";
+  $("t-contratos").innerHTML =
+    d.contratos.map(filaContrato).join("") ||
+    `<tr><td colspan="8" class="muted">${EMPRESA ? "Aún no tiene contratos. Cuando una entidad le adjudique un proceso al que se postuló, aparece aquí." : "Aún no hay contratos adjudicados."}</td></tr>`;
+  if (EMPRESA) {
+    $("panel-postulaciones").hidden = false;
+    $("t-postulaciones").innerHTML =
+      d.postulaciones
+        .map(
+          (p) => `<tr>
+        <td><b>${esc(p.proyecto.referencia || p.proyecto.proyecto_id)}</b><br><span class="muted">${esc(corto(p.proyecto.descripcion, 90))}</span></td>
+        <td>${esc(p.proyecto.entidad || "")}<br><span class="muted">${esc(p.proyecto.municipio_nombre || "")}</span></td>
+        <td class="n">${p.proyecto.precio_base ? esc(plata(p.proyecto.precio_base)) : "—"}</td>
+        <td class="n">${p.puntaje ?? "—"}</td>
+        <td>${chip(SITUACION[p.situacion])}${p.contrato_id ? ` <button type="button" class="btn-sec btn-pq" data-ver="${esc(p.contrato_id)}">${esc(p.contrato_id)}</button>` : ""}</td>
+      </tr>`,
+        )
+        .join("") || `<tr><td colspan="5" class="muted">Aún no se ha postulado a ningún proceso. Hágalo desde <a href="/postulacion">su postulación</a>.</td></tr>`;
+    return;
+  }
+  $("panel-auditar").hidden = false;
+  $("n-auditar").textContent = `· ${d.por_auditar.length} avance(s) y ${d.cierres.length} cierre(s)`;
+  $("t-auditar").innerHTML =
+    d.por_auditar
+      .map(
+        (a) => `<tr>
+      <td><b>${esc(a.contrato_id)}</b><br><span class="muted">${esc(a.avance_id)}</span></td>
+      <td>${esc(a.razon_social || "")}</td><td>${esc(a.hito)}</td>
+      <td class="n">${a.pct} %</td><td class="n">${a.aprobado} %</td><td class="n">${a.documentos}</td>
+      <td>${esc(fecha(a.creado))}</td>
+      <td><button type="button" class="btn btn-pq" data-ver="${esc(a.contrato_id)}" data-ir="hitos">Auditar</button></td>
+    </tr>`,
+      )
+      .join("") || '<tr><td colspan="8" class="muted">Nada por auditar.</td></tr>';
+  $("cierres").innerHTML = d.cierres.length
+    ? `<h3 style="margin-top:14px">Cierres pedidos</h3><ul>${d.cierres.map((c) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}" data-ir="cierre">${esc(c.contrato_id)}</button> ${esc(c.razon_social || "")} · ${esc(plata(c.valor))}</li>`).join("")}</ul>`
+    : "";
+  $("panel-adjudicar").hidden = false;
+  $("n-adjudicar").textContent = `· ${d.por_adjudicar.length} proceso(s)`;
+  $("adjudicar").innerHTML = d.por_adjudicar.map(htmlAdjudicar).join("") || '<p class="muted">Ningún proceso con postulaciones pendientes.</p>';
+  aplicarPermisos($("adjudicar"));
+}
+
+function htmlAdjudicar(x, n) {
+  const p = x.proyecto;
+  const mejor = x.postulantes[0];
+  const hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  const filas = x.postulantes
+    .map((y, i) => {
+      const f = y.financiero;
+      const fin = !f ? "sin evaluar" : f.apto ? `hasta ${plata(f.capacidad)}` : "no apta";
+      return `<tr><td><input type="radio" name="nit" value="${esc(y.nit)}" data-semaforo="${esc(y.semaforo || "")}" ${i === 0 ? "checked" : ""} aria-label="Elegir ${esc(y.razon_social)}"></td>
+        <td>${esc(y.razon_social)}<br><span class="muted">NIT ${esc(y.nit)}</span></td><td class="n">${y.puntaje}</td>
+        <td>${chipSemaforo(y.semaforo || "PENDIENTE")}</td><td>${esc(fin)}</td></tr>`;
+    })
+    .join("");
+  const hitos = DATOS.hitos_por_defecto
+    .map((h) => `<input name="hnombre" value="${esc(h.nombre)}" aria-label="Nombre del hito"><input name="hpeso" type="number" min="1" max="100" value="${h.peso}" aria-label="Peso del hito (%)">`)
+    .join("");
+  return `<details class="ej-adj" data-p="${esc(p.proyecto_id)}">
+    <summary><span><b>${esc(p.referencia || p.proyecto_id)}</b> · ${esc(corto(p.descripcion, 110))}<br><span class="muted">${esc(p.entidad || "")} · ${esc(p.municipio_nombre || "")} · rubro ${esc(p.rubro_id || "sin rubro")}</span></span>
+      <span class="muted" style="white-space:nowrap">${p.precio_base ? esc(plata(p.precio_base)) : "sin precio"} · ${x.postulantes.length} postulada(s) · mejor ${mejor.puntaje}</span></summary>
+    ${!p.rubro_id ? '<p class="aviso pend">Este proceso no tiene rubro: reclasifíquelo en Procesos y actividad antes de adjudicar (el contrato reserva el cupo del rubro).</p>' : ""}
+    <form class="ej-form" data-accion="adjudicar" data-p="${esc(p.proyecto_id)}">
+      <div class="ej-ancho tabla-wrap"><table><thead><tr><th></th><th>Empresa</th><th class="n">Puntaje</th><th>Debida diligencia</th><th>Capacidad financiera</th></tr></thead><tbody>${filas}</tbody></table></div>
+      <label>Valor del contrato (pesos)<input name="valor" type="number" min="1" step="1" value="${p.precio_base || ""}" required></label>
+      <label>Plazo (días)<input name="plazo" type="number" min="1" max="1095" value="${DATOS.plazo_por_defecto}" required></label>
+      <label>Fecha de inicio<input name="inicio" type="date" value="${hoy}" required></label>
+      <fieldset class="ej-ancho"><legend>Hitos (nombre y peso en %; deben sumar 100; vencen repartidos en el plazo)</legend><div class="ej-hitos-edit">${hitos}</div></fieldset>
+      <label class="ej-ancho" data-aval ${mejor.semaforo === "SOFT_ALERT_AUDIT" ? "" : "hidden"}>Aval: la empresa tiene alertas; explique por qué se adjudica igual<textarea name="aval" rows="2" maxlength="500"></textarea></label>
+      <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="adjudicar">Adjudicar y reservar el cupo</button><span class="muted">Proceso ${n + 1}</span></div>
+    </form>
+  </details>`;
+}
+
+/* ── Detalle de un contrato ─────────────────────────────────────────── */
+async function abrir(id, desplazar = true, ir = null) {
+  try {
+    mostrarDetalle(await api("GET", `/api/ejecucion/contrato/${encodeURIComponent(id)}`), desplazar, ir);
+  } catch (e) {
+    aviso(textoError(e), "err");
+  }
+}
+
+function mostrarDetalle(d, desplazar = true, ir = null) {
+  ACTUAL = d;
+  history.replaceState(null, "", "#" + d.contrato_id);
+  document.querySelectorAll("tr[data-c]").forEach((tr) => tr.classList.toggle("ej-activo", tr.dataset.c === d.contrato_id));
+  const caja = $("detalle");
+  caja.hidden = false;
+  caja.innerHTML = htmlDetalle(d);
+  aplicarPermisos(caja);
+  dibujarCurva(caja.querySelector(".ej-curva"), d);
+  const destino = ir ? caja.querySelector(`[data-seccion="${ir}"]`) : caja;
+  if (desplazar && destino) destino.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function enlaceDoc(d, hash) {
+  const doc = d.documentos.find((x) => x.hash === hash);
+  const nombre = doc ? doc.nombre || doc.tipo_nombre : hash.slice(0, 12);
+  return `<a href="/api/ejecucion/documento/${esc(hash)}">${esc(nombre)}</a>`;
+}
+
+function checksDocs(d, prefer, filtro = () => true) {
+  const docs = d.documentos.filter(filtro);
+  if (!docs.length) return '<p class="muted">Primero cargue los soportes en «Documentos», más abajo.</p>';
+  return docs
+    .map(
+      (x) => `<label class="ej-check"><input type="checkbox" name="doc" value="${esc(x.hash)}" ${prefer(x) ? "checked" : ""}> ${esc(x.tipo_nombre)} · ${esc(x.nombre || x.hash.slice(0, 12))} <span class="muted">${esc(dia(x.creado))}</span></label>`,
+    )
+    .join("");
+}
+
+function htmlDetalle(d) {
+  const p = d.proyecto;
+  const i = d.pmo;
+  const vivo = abierto(d);
+  const lugar = [p.municipio_nombre, p.departamento].filter(Boolean).join(", ");
+  const url = urlSegura(p.url);
+  return `
+  <section class="panel ej-det" data-seccion="cabeza">
+    <div class="ej-cab">
+      <div>
+        <h2>Contrato ${esc(d.contrato_id)} · ${esc(d.razon_social || d.nit)}</h2>
+        <p class="muted">${esc(p.referencia || p.proyecto_id)} · ${esc(p.entidad || "")}${lugar ? " · " + esc(lugar) : ""}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">Ver en SECOP II</a>` : ""}</p>
+        <p>${esc(p.descripcion || "")}</p>
+      </div>
+      <div class="ej-chips">${chip(ESTADO_CONTRATO[d.estado])} ${chip(SEMAFORO_PMO[i.semaforo])}</div>
+    </div>
+    ${i.alertas.length ? `<ul class="ej-alertas">${i.alertas.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    ${d.aval ? `<p class="muted">Adjudicado con aval: ${esc(d.aval)}</p>` : ""}
+    <div class="ej-kpis">
+      ${tile("Valor del contrato", plata(d.valor), pesos(d.valor))}
+      ${tile("Avance aprobado", porc(i.pct_fisico), `${plata(i.ganado)} · con lo que está en revisión ${porc(i.pct_reportado)}`)}
+      ${tile(`Planeado al ${i.corte}`, porc(i.pct_planeado), i.spi === null ? "aún no empieza" : `SPI ${NUM(2).format(i.spi)} (al día desde ${NUM(2).format(i.reglas.spi_al_dia)})`)}
+      ${tile("Pagado", porc(i.pct_financiero), `${plata(i.pagado)} · ${plata(i.saldo_por_pagar)} aprobado sin pagar`)}
+      ${tile("Plazo", `${i.dias_transcurridos} de ${i.dias_plazo} días`, `${d.fecha_inicio} a ${d.fecha_fin}${i.atraso_dias ? ` · ${i.atraso_dias} días de atraso` : ""}`)}
+    </div>
+  </section>
+  ${htmlPresupuesto(d)}
+  <section class="panel" data-seccion="curva">
+    <h2>Curva S: planeado, aprobado y pagado</h2>
+    <p class="muted">Porcentaje del valor del contrato. Lo planeado sale de las fechas y pesos de los hitos; lo aprobado, de la auditoría; lo pagado, de los pagos registrados. Pase el cursor o use las flechas para ver cada fecha.</p>
+    <div class="ej-leyenda"><span><i class="l punteada" style="border-color:var(--o-ink-3)"></i>Planeado</span><span><i class="l" style="border-color:var(--serie-1)"></i>Avance aprobado</span><span><i class="l" style="border-color:var(--serie-2)"></i>Pagado</span></div>
+    <div class="ej-curva"></div>
+    <details><summary class="muted">Ver los datos de la curva</summary>${tablaCurva(d)}</details>
+  </section>
+  ${htmlHitos(d, vivo)}
+  ${htmlDocumentos(d, vivo)}
+  ${htmlPagos(d, vivo)}
+  ${htmlCierre(d, vivo)}
+  <section class="panel" data-seccion="seguimiento">
+    <h2>Seguimiento en la actividad</h2>
+    <p class="muted">Cada paso del contrato es un evento encadenado con SHA-256. No se muestran correos: cada evento dice si lo hizo la empresa o la entidad.</p>
+    <ol class="ej-linea">${d.seguimiento
+      .map(
+        (e) => `<li><time>${esc(fecha(e.creado))}</time><b>${esc(e.nombre)}</b> · ${esc(e.quien)}<br>${esc(e.que)}<br><span class="ej-hash">evento ${e.seq} · ${esc(e.tipo_ledger)} · sha256 ${esc(e.hash.slice(0, 16))}…</span></li>`,
+      )
+      .join("")}</ol>
+  </section>`;
+}
+
+function htmlPresupuesto(d) {
+  const p = d.proyecto;
+  const i = d.pmo;
+  const ancho = (v) => (d.valor ? (v * 100) / d.valor : 0);
+  const partes = [
+    ["b-pagado", i.pagado, "Pagado"],
+    ["b-aprobado", i.saldo_por_pagar, "Aprobado sin pagar"],
+    ["b-resto", i.por_ejecutar, "Por ejecutar"],
+  ].filter(([, v]) => v > 0);
+  const filas = [
+    ["Precio base del proceso en SECOP II", p.precio_base ? pesos(p.precio_base) : "No publicado", ""],
+    ["Valor del contrato", pesos(d.valor), `cupo reservado en el rubro ${p.rubro_id || ""}`],
+    ["Avance aprobado (valor ganado)", pesos(i.ganado), porc(i.pct_fisico)],
+    ["Pagado (consumo)", pesos(i.pagado), porc(i.pct_financiero)],
+    ["Aprobado sin pagar", pesos(i.saldo_por_pagar), "lo máximo que se puede pagar hoy"],
+    ["Por ejecutar", pesos(i.por_ejecutar), ""],
+  ];
+  if (d.estado === "CLOSED" || d.estado === "CANCELLED") filas.push(["Devuelto al cupo del rubro", pesos(i.liberado), "al finalizar"]);
+  return `<section class="panel" data-seccion="presupuesto">
+    <h2>Presupuesto y consumo</h2>
+    <div class="ej-barra" role="img" aria-label="${esc(partes.map(([, v, n]) => `${n} ${pesos(v)}`).join(", "))}">${partes.map(([c, v, n]) => `<span class="${c}" style="width:${ancho(v)}%" title="${esc(n)}: ${esc(pesos(v))}"></span>`).join("")}</div>
+    <div class="ej-leyenda"><span><i style="background:var(--serie-2)"></i>Pagado ${esc(porc(i.pct_financiero))}</span><span><i style="background:var(--serie-1)"></i>Aprobado sin pagar ${esc(plata(i.saldo_por_pagar))}</span><span><i style="background:var(--o-line-2)"></i>Por ejecutar ${esc(plata(i.por_ejecutar))}</span></div>
+    <div class="tabla-wrap"><table><tbody>${filas.map(([a, b, c]) => `<tr><td>${esc(a)}</td><td class="n"><b>${esc(b)}</b></td><td class="muted">${esc(c)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="muted">Regla: no se paga lo que no está auditado. El pago máximo es el avance aprobado menos lo ya pagado.</p>
+  </section>`;
+}
+
+function htmlHitos(d, vivo) {
+  const i = d.pmo;
+  const enCierre = d.cierre === "SOLICITADO";
+  const filas = d.hitos
+    .map((h) => {
+      let estado = "Pendiente";
+      if (h.en_revision) estado = `En revisión: ${h.en_revision} % (${h.avance_pendiente})`;
+      else if (h.pct_aprobado >= 100) estado = "✓ Completo";
+      else if (h.fecha < i.corte) estado = "Vencido";
+      let accion = "";
+      let form = "";
+      if (vivo && EMPRESA && !enCierre && h.pct_aprobado < 100 && !h.en_revision) {
+        accion = `<button type="button" class="btn btn-pq" data-abre="f-${esc(h.hito_id)}" data-permiso="reportar_avance">Reportar avance</button>`;
+        form = `<form class="ej-form" data-accion="avance" data-hito="${esc(h.hito_id)}">
+          <label>Avance acumulado del hito (%)<input name="pct" type="number" min="${h.pct_aprobado + 1}" max="100" value="100" required></label>
+          <fieldset class="ej-ancho"><legend>Soportes</legend>${checksDocs(d, (x) => x.hito_id === h.hito_id)}</fieldset>
+          <label class="ej-ancho">Nota para quien audita (opcional, sin datos personales)<textarea name="nota" rows="2" maxlength="500"></textarea></label>
+          <div class="ej-botones ej-ancho"><button class="btn btn-pq">Enviar a auditoría</button></div></form>`;
+      }
+      if (vivo && !EMPRESA && h.en_revision) {
+        const av = d.avances.find((a) => a.avance_id === h.avance_pendiente);
+        accion = `<button type="button" class="btn btn-pq" data-abre="f-${esc(h.hito_id)}" data-permiso="auditar_avance">Auditar</button>`;
+        form = `<form class="ej-form" data-accion="auditar" data-avance="${esc(av.avance_id)}">
+          <p class="ej-ancho">La empresa reporta <b>${av.pct} %</b> del hito (aprobado hasta hoy: ${h.pct_aprobado} %) con: ${av.documentos.map((x) => enlaceDoc(d, x)).join(", ")}.${av.nota ? `<br><span class="muted">Nota: ${esc(av.nota)}</span>` : ""}</p>
+          <div class="ej-radio ej-ancho"><label><input type="radio" name="decision" value="APROBADO" checked> Aprobar</label><label><input type="radio" name="decision" value="RECHAZADO"> Rechazar</label></div>
+          <label>Porcentaje del hito que aprueba<input name="pct_aprobado" type="number" min="${h.pct_aprobado + 1}" max="${av.pct}" value="${av.pct}"></label>
+          <label class="ej-ancho">Observación (obligatoria si rechaza o aprueba menos de lo reportado)<textarea name="observacion" rows="2" maxlength="500"></textarea></label>
+          <div class="ej-botones ej-ancho"><button class="btn btn-pq">Registrar la auditoría</button><span class="muted">Al aprobar, el avance queda pagable.</span></div></form>`;
+      }
+      return `<tr><td><b>${esc(h.nombre)}</b><br><span class="muted">${esc(h.hito_id)}</span></td><td class="n">${h.peso} %</td><td>${esc(h.fecha)}</td>
+        <td class="n">${h.pct_aprobado} %</td><td class="n">${esc(plata((d.valor * h.peso) / 100))}</td><td>${esc(estado)}</td><td>${accion}</td></tr>
+        ${form ? `<tr class="ej-form-fila" id="f-${esc(h.hito_id)}" hidden><td colspan="7">${form}</td></tr>` : ""}`;
+    })
+    .join("");
+  const historia = d.avances
+    .map((a) => {
+      const res = a.estado === "EN_REVISION" ? "en revisión" : a.estado === "APROBADO" ? `aprobado ${a.auditoria.pct_aprobado} %` : "rechazado";
+      return `<li>${esc(a.avance_id)} · ${esc(a.hito_nombre)}: reporta ${a.pct} % el ${esc(dia(a.creado))} → <b>${esc(res)}</b>${a.auditoria && a.auditoria.observacion ? ` · «${esc(a.auditoria.observacion)}»` : ""}</li>`;
+    })
+    .join("");
+  return `<section class="panel" data-seccion="hitos">
+    <h2>Hitos y auditoría del avance</h2>
+    <p class="muted">${EMPRESA ? "Reporte el avance acumulado de cada hito con sus soportes. La entidad lo audita; solo lo aprobado cuenta como avance y se puede pagar." : "Audite lo que reporta la empresa con sus soportes. Quien reporta no puede auditar su propio avance."}</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Hito</th><th class="n">Peso</th><th>Vence</th><th class="n">Aprobado</th><th class="n">Valor</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>
+    ${historia ? `<h3 style="margin-top:12px">Avances reportados</h3><ul class="muted">${historia}</ul>` : ""}
+  </section>`;
+}
+
+function htmlDocumentos(d, vivo) {
+  const tipos = Object.entries(DATOS.tipos_documento)
+    .map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`)
+    .join("");
+  const hitos = d.hitos.map((h) => `<option value="${esc(h.hito_id)}">${esc(h.nombre)}</option>`).join("");
+  const form = vivo
+    ? `<form class="ej-form" data-accion="documento">
+      <label>Tipo<select name="tipo_documento">${tipos}</select></label>
+      <label>Hito (opcional)<select name="hito_id"><option value="">Todo el contrato</option>${hitos}</select></label>
+      <label>Archivo (PDF, JPG, PNG, XLSX o DOCX, hasta 15 MB)<input name="archivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" required></label>
+      <div class="ej-botones"><button class="btn btn-pq" data-permiso="cargar_documento">Cargar</button></div>
+      <p class="muted ej-ancho">A la actividad va solo la huella SHA-256 del archivo. El archivo queda en el servidor y lo ven la empresa y las entidades. No suba datos personales que no hagan falta.</p>
+    </form>`
+    : "";
+  const filas = d.documentos
+    .map((x) => {
+      const hito = x.hito_id ? (d.hitos.find((h) => h.hito_id === x.hito_id) || {}).nombre || x.hito_id : "Todo el contrato";
+      return `<tr><td>${esc(x.tipo_nombre)}</td><td><a href="/api/ejecucion/documento/${esc(x.hash)}">${esc(x.nombre || "Descargar")}</a></td><td>${esc(hito)}</td>
+        <td class="n">${esc(kb(x.bytes))}</td><td>${x.autor === "PROVEEDOR" ? "Empresa" : "Entidad"}</td><td>${esc(fecha(x.creado))}</td><td class="ej-hash">${esc(x.hash.slice(0, 16))}…</td></tr>`;
+    })
+    .join("");
+  return `<section class="panel" data-seccion="documentos">
+    <h2>Documentos <span class="muted">· ${d.documentos.length}</span></h2>
+    ${form}
+    <div class="tabla-wrap"><table><thead><tr><th>Tipo</th><th>Archivo</th><th>Hito</th><th class="n">Tamaño</th><th>Cargó</th><th>Fecha</th><th>Huella SHA-256</th></tr></thead>
+    <tbody>${filas || '<tr><td colspan="7" class="muted">Sin documentos.</td></tr>'}</tbody></table></div>
+  </section>`;
+}
+
+function htmlPagos(d, vivo) {
+  const i = d.pmo;
+  const facturas = d.documentos
+    .filter((x) => x.tipo_documento === "FACTURA")
+    .map((x) => `<option value="${esc(x.hash)}">${esc(x.nombre || x.hash.slice(0, 12))}</option>`)
+    .join("");
+  const form =
+    vivo && !EMPRESA
+      ? `<form class="ej-form" data-accion="pago">
+      <label>Monto (pesos)<input name="monto" type="number" min="1" max="${i.saldo_por_pagar}" step="1" value="${i.saldo_por_pagar || ""}" required></label>
+      <label>Factura (opcional)<select name="documento"><option value="">Sin factura cargada</option>${facturas}</select></label>
+      <label>Nota (opcional)<input name="nota" maxlength="500"></label>
+      <div class="ej-botones"><button class="btn btn-pq" data-permiso="registrar_pago" ${i.saldo_por_pagar ? "" : "disabled"}>Registrar el pago</button></div>
+      <p class="muted ej-ancho">Puede pagar hasta ${esc(pesos(i.saldo_por_pagar))}: lo aprobado (${esc(pesos(i.ganado))}) menos lo pagado (${esc(pesos(i.pagado))}).</p>
+    </form>`
+      : "";
+  const filas = d.pagos
+    .map(
+      (x) => `<tr><td>${esc(x.pago_id)}</td><td>${esc(fecha(x.creado))}</td><td class="n">${esc(pesos(x.monto))}</td><td>${x.documento ? enlaceDoc(d, x.documento) : "—"}</td><td>${esc(x.nota || "")}</td></tr>`,
+    )
+    .join("");
+  return `<section class="panel" data-seccion="pagos">
+    <h2>Pagos <span class="muted">· ${esc(pesos(i.pagado))} de ${esc(pesos(d.valor))}</span></h2>
+    ${form}
+    <div class="tabla-wrap"><table><thead><tr><th>Pago</th><th>Fecha</th><th class="n">Monto</th><th>Factura</th><th>Nota</th></tr></thead>
+    <tbody>${filas || '<tr><td colspan="5" class="muted">Sin pagos.</td></tr>'}</tbody></table></div>
+  </section>`;
+}
+
+function htmlCierre(d, vivo) {
+  const i = d.pmo;
+  const c = d.cierre_detalle;
+  let cuerpo = "";
+  if (d.finalizado) {
+    const f = d.finalizado;
+    cuerpo = `<p>${chip(ESTADO_CONTRATO[d.estado])} el ${esc(fecha(f.creado))}${f.anticipado ? " · <b>terminación anticipada</b>" : ""}. Pagado ${esc(pesos(f.pagado))}, avance aprobado ${esc(porc(f.pct_fisico))}; ${esc(pesos(f.liberado))} vuelven al cupo del rubro.</p>${f.observacion ? `<p class="muted">${esc(f.observacion)}</p>` : ""}`;
+  } else if (EMPRESA) {
+    const completos = d.hitos.every((h) => h.pct_aprobado >= 100);
+    if (c && c.estado === "SOLICITADO") cuerpo = `<p>Pidió el cierre el ${esc(fecha(c.creado))}: la entidad lo está revisando.</p>`;
+    else if (!completos) cuerpo = '<p class="muted">Podrá pedir el cierre cuando todos los hitos estén aprobados al 100 %.</p>';
+    else
+      cuerpo = `${c && c.estado === "DEVUELTO" ? `<p class="aviso pend">La entidad devolvió el cierre: ${esc(c.observacion || "")}</p>` : ""}
+      <form class="ej-form" data-accion="cierre">
+        <fieldset class="ej-ancho"><legend>Soportes del cierre (acta de recibo, informe final)</legend>${checksDocs(d, (x) => ["ACTA_RECIBO", "INFORME_FINAL"].includes(x.tipo_documento))}</fieldset>
+        <label class="ej-ancho">Nota (opcional)<textarea name="nota" rows="2" maxlength="500"></textarea></label>
+        <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="solicitar_cierre">Pedir el cierre</button></div>
+      </form>`;
+  } else if (vivo) {
+    const pedido = c && c.estado === "SOLICITADO";
+    cuerpo = pedido
+      ? `<p>La empresa pidió el cierre el ${esc(fecha(c.creado))} con: ${c.documentos.map((x) => enlaceDoc(d, x)).join(", ")}.${c.nota ? `<br><span class="muted">${esc(c.nota)}</span>` : ""}</p>`
+      : `<p class="muted">Sin solicitud de cierre de la empresa, finalizar es una <b>terminación anticipada</b>: escriba el motivo.${c && c.estado === "DEVUELTO" ? ` Último cierre devuelto: ${esc(c.observacion || "")}` : ""}</p>`;
+    cuerpo += `<form class="ej-form" data-accion="finalizar">
+        <label class="ej-ancho">${pedido ? "Observación (obligatoria si lo devuelve)" : "Motivo de la terminación anticipada (al menos 15 caracteres)"}<textarea name="observacion" rows="2" maxlength="500"></textarea></label>
+        <div class="ej-botones ej-ancho">
+          <button class="btn btn-pq" name="decision" value="APROBADO" data-permiso="finalizar_contrato">${pedido ? "Aprobar y liquidar" : "Terminar y liquidar"}</button>
+          ${pedido ? '<button class="btn-sec btn-pq" name="decision" value="RECHAZADO" data-permiso="finalizar_contrato">Devolver a la empresa</button>' : ""}
+          <span class="muted">Liquidar cierra la reserva por lo pagado (${esc(pesos(i.pagado))}) y devuelve ${esc(pesos(d.valor - i.pagado))} al cupo del rubro. Antes hay que pagar todo lo aprobado.</span>
+        </div>
+      </form>`;
+  }
+  return `<section class="panel" data-seccion="cierre"><h2>Cierre</h2>${cuerpo || '<p class="muted">—</p>'}</section>`;
+}
+
+/* ── Acciones ───────────────────────────────────────────────────────── */
+async function accion(form, boton) {
+  const d = ACTUAL;
+  const base = `/api/ejecucion/contrato/${encodeURIComponent(d ? d.contrato_id : "")}`;
+  const f = new FormData(form);
+  const docs = [...form.querySelectorAll('input[name="doc"]:checked')].map((x) => x.value);
+  let r;
+  switch (form.dataset.accion) {
+    case "adjudicar": {
+      const nombres = [...form.querySelectorAll('[name="hnombre"]')].map((x) => x.value);
+      const pesosH = [...form.querySelectorAll('[name="hpeso"]')].map((x) => Number(x.value));
+      const suma = pesosH.reduce((a, b) => a + b, 0);
+      if (suma !== 100) return aviso(`Los pesos de los hitos suman ${suma}: deben sumar 100`, "err");
+      const elegido = form.querySelector('input[name="nit"]:checked');
+      if (!confirm(`¿Adjudicar el proceso por ${pesos(f.get("valor"))} a la empresa elegida? Se reserva ese cupo en el rubro del proceso.`)) return;
+      r = await enviar(
+        "/api/ejecucion/adjudicar",
+        {
+          proyecto_id: form.dataset.p,
+          nit: elegido && elegido.value,
+          valor: f.get("valor"),
+          plazo_dias: Number(f.get("plazo")),
+          fecha_inicio: f.get("inicio"),
+          hitos: nombres.map((n, i) => ({ nombre: n, peso: pesosH[i] })),
+          aval: f.get("aval") || undefined,
+        },
+        boton,
+      );
+      aviso(`Contrato ${r.contrato_id} adjudicado y cupo reservado`);
+      break;
+    }
+    case "documento": {
+      boton.disabled = true;
+      try {
+        const resp = await fetch(`${base}/documentos`, { method: "POST", credentials: "same-origin", body: f });
+        if (resp.status === 401) return (location.href = "/login");
+        const datos = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw typeof datos.error === "object" && datos.error ? datos.error : { message: datos.error || "Error " + resp.status };
+        r = datos;
+      } finally {
+        boton.disabled = false;
+      }
+      aviso("Documento cargado; su huella quedó en la actividad");
+      break;
+    }
+    case "avance":
+      r = await enviar(`${base}/avance`, { hito_id: form.dataset.hito, pct: Number(f.get("pct")), documentos: docs, nota: f.get("nota") }, boton);
+      aviso("Avance enviado a auditoría");
+      break;
+    case "auditar":
+      r = await enviar(
+        `${base}/auditar`,
+        { avance_id: form.dataset.avance, decision: f.get("decision"), pct_aprobado: Number(f.get("pct_aprobado")) || undefined, observacion: f.get("observacion") },
+        boton,
+      );
+      aviso("Auditoría registrada");
+      break;
+    case "pago":
+      if (!confirm(`¿Registrar un pago de ${pesos(f.get("monto"))}?`)) return;
+      r = await enviar(`${base}/pago`, { monto: f.get("monto"), documento: f.get("documento") || undefined, nota: f.get("nota") }, boton);
+      aviso("Pago registrado");
+      break;
+    case "cierre":
+      r = await enviar(`${base}/cierre`, { documentos: docs, nota: f.get("nota") }, boton);
+      aviso("Cierre pedido: la entidad lo revisará");
+      break;
+    case "finalizar": {
+      const decision = boton.value;
+      if (decision === "APROBADO" && !confirm("¿Liquidar el contrato? Esto cierra la reserva y no se puede deshacer.")) return;
+      r = await enviar(`${base}/finalizar`, { decision, observacion: f.get("observacion") }, boton);
+      aviso(decision === "APROBADO" ? "Contrato finalizado" : "Cierre devuelto a la empresa");
+      break;
+    }
+    default:
+      return;
+  }
+  mostrarDetalle(r, form.dataset.accion === "adjudicar");
+  recargarLista();
+}
+
+document.addEventListener("submit", (ev) => {
+  const form = ev.target.closest("form[data-accion]");
+  if (!form) return;
+  ev.preventDefault();
+  accion(form, ev.submitter || form.querySelector("button")).catch((e) => aviso(textoError(e), "err"));
+});
+
+document.addEventListener("click", (ev) => {
+  const ver = ev.target.closest("[data-ver]");
+  if (ver) return abrir(ver.dataset.ver, true, ver.dataset.ir || null);
+  const fila = ev.target.closest("tr[data-c]");
+  if (fila && !ev.target.closest("a,button,input")) return abrir(fila.dataset.c);
+  const abre = ev.target.closest("[data-abre]");
+  if (abre) {
+    const f = $(abre.dataset.abre);
+    if (f) f.hidden = !f.hidden;
+  }
+});
+
+document.addEventListener("change", (ev) => {
+  if (ev.target.name === "nit" && ev.target.type === "radio") {
+    const aval = ev.target.closest("form").querySelector("[data-aval]");
+    if (aval) aval.hidden = ev.target.dataset.semaforo !== "SOFT_ALERT_AUDIT";
+  }
+});
+
+/* ── Curva S (SVG, un solo eje: % del valor del contrato) ───────────── */
+const SVG = "http://www.w3.org/2000/svg";
+function nodo(tag, attrs, padre) {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (padre) padre.appendChild(n);
+  return n;
+}
+const msDia = (iso) => Date.parse(iso + "T12:00:00Z");
+const isoDe = (ms) => new Date(ms).toISOString().slice(0, 10);
+const fechaLarga = (iso) => {
+  const [a, m, d] = iso.split("-");
+  return `${Number(d)} ${MESES[Number(m) - 1]} ${a}`;
+};
+
+function valorEn(serie, ms, escalon) {
+  let v = 0;
+  for (let k = 0; k < serie.length; k++) {
+    const t = msDia(serie[k][0]);
+    if (t <= ms) v = serie[k][1];
+    else {
+      if (!escalon && k > 0) {
+        const t0 = msDia(serie[k - 1][0]);
+        return serie[k - 1][1] + ((serie[k][1] - serie[k - 1][1]) * (ms - t0)) / (t - t0);
+      }
+      break;
+    }
+  }
+  return v;
+}
+
+function seriesCurva(d) {
+  const corte = d.pmo.corte;
+  const hasta = (s) => (s.length && s[s.length - 1][0] < corte ? [...s, [corte, s[s.length - 1][1]]] : s);
+  return [
+    { nombre: "Planeado", clase: "plan", color: "var(--o-ink-3)", datos: d.curva.plan, escalon: false },
+    { nombre: "Avance aprobado", clase: "s1", punto: "p1", color: "var(--serie-1)", datos: hasta(d.curva.fisico), escalon: true, eventos: d.curva.fisico },
+    { nombre: "Pagado", clase: "s2", punto: "p2", color: "var(--serie-2)", datos: hasta(d.curva.financiero), escalon: true, eventos: d.curva.financiero },
+  ];
+}
+
+function tablaCurva(d) {
+  const series = seriesCurva(d);
+  const fechas = [...new Set(series.flatMap((s) => s.datos.map((p) => p[0])))].sort();
+  return `<div class="tabla-wrap"><table><thead><tr><th>Fecha</th>${series.map((s) => `<th class="n">${esc(s.nombre)}</th>`).join("")}</tr></thead><tbody>${fechas
+    .map((f) => `<tr><td>${esc(f)}</td>${series.map((s) => `<td class="n">${esc(porc(Math.round(valorEn(s.datos, msDia(f), s.escalon) * 10) / 10))}</td>`).join("")}</tr>`)
+    .join("")}</tbody></table></div>`;
+}
+
+function dibujarCurva(caja, d) {
+  if (!caja) return;
+  caja.textContent = "";
+  const series = seriesCurva(d);
+  const W = Math.max(320, caja.clientWidth || 640);
+  const H = 260;
+  const m = { l: 44, r: 128, t: 12, b: 30 };
+  const x0 = msDia(d.fecha_inicio);
+  const x1 = Math.max(msDia(d.fecha_fin), msDia(d.pmo.corte));
+  const X = (ms) => m.l + ((ms - x0) / (x1 - x0 || 1)) * (W - m.l - m.r);
+  const Y = (v) => m.t + (1 - v / 100) * (H - m.t - m.b);
+  const svg = nodo("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", tabindex: "0", "aria-label": `Curva S del contrato ${d.contrato_id}: planeado ${porc(d.pmo.pct_planeado)}, aprobado ${porc(d.pmo.pct_fisico)}, pagado ${porc(d.pmo.pct_financiero)} al ${d.pmo.corte}` }, caja);
+  for (const v of [0, 25, 50, 75, 100]) {
+    nodo("line", { class: "rejilla", x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, svg);
+    nodo("text", { class: "eje", x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = `${v} %`;
+  }
+  // Marcas del eje X: primer día de cada mes (como máximo 6 rótulos)
+  const meses = [];
+  const f = new Date(x0);
+  f.setUTCDate(1);
+  f.setUTCMonth(f.getUTCMonth() + 1);
+  while (f.getTime() <= x1) {
+    meses.push(f.getTime());
+    f.setUTCMonth(f.getUTCMonth() + 1);
+  }
+  const paso = Math.ceil(meses.length / 6) || 1;
+  meses.forEach((t, k) => {
+    if (k % paso) return;
+    const dd = new Date(t);
+    nodo("text", { class: "eje", x: X(t), y: H - 10, "text-anchor": "middle" }, svg).textContent = `${MESES[dd.getUTCMonth()]} ${String(dd.getUTCFullYear()).slice(2)}`;
+  });
+  // Hoy (o el día del cierre)
+  const tHoy = msDia(d.pmo.corte);
+  if (tHoy >= x0 && tHoy <= x1) {
+    nodo("line", { class: "hoy", x1: X(tHoy), x2: X(tHoy), y1: m.t, y2: H - m.b }, svg);
+    nodo("text", { class: "rotulo-2", x: X(tHoy) + 4, y: m.t + 10 }, svg).textContent = abierto(d) ? "Hoy" : "Cierre";
+  }
+  // Líneas
+  for (const s of series) {
+    let ruta = "";
+    s.datos.forEach(([iso, v], k) => {
+      const px = X(msDia(iso));
+      const py = Y(v);
+      if (k === 0) ruta = `M${px},${py}`;
+      else ruta += s.escalon ? `H${px}V${py}` : `L${px},${py}`;
+    });
+    nodo("path", { class: s.clase, d: ruta }, svg);
+    if (s.eventos) s.eventos.slice(1).forEach(([iso, v]) => nodo("circle", { class: s.punto, cx: X(msDia(iso)), cy: Y(v), r: 4.5 }, svg));
+  }
+  // Rótulos al final de cada línea, en la columna derecha, con guía si hubo que moverlos
+  const finales = series
+    .map((s) => {
+      const [iso, v] = s.datos[s.datos.length - 1];
+      return { s, v, x: X(msDia(iso)), y: Y(v) };
+    })
+    .sort((a, b) => a.y - b.y);
+  let previo = -Infinity;
+  for (const e of finales) {
+    const ly = Math.max(e.y, previo + 15);
+    previo = ly;
+    const lx = W - m.r + 10;
+    if (Math.abs(ly - e.y) > 1 || lx - e.x > 12) nodo("line", { class: "guia", x1: e.x + 3, y1: e.y, x2: lx - 3, y2: ly - 4 }, svg);
+    const t = nodo("text", { class: "rotulo", x: lx, y: ly }, svg);
+    t.textContent = `${e.s.nombre} ${porc(Math.round(e.v * 10) / 10)}`;
+  }
+  // Capa de lectura: la mira busca la fecha más cercana con datos
+  const fechas = [...new Set(series.flatMap((s) => s.datos.map((p) => msDia(p[0]))))].sort((a, b) => a - b);
+  const mira = nodo("line", { class: "mira", y1: m.t, y2: H - m.b, visibility: "hidden" }, svg);
+  const zona = nodo("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  const tip = document.createElement("div");
+  tip.className = "ej-tip";
+  tip.hidden = true;
+  caja.appendChild(tip);
+  let actual = fechas.length - 1;
+  const mostrar = (k) => {
+    actual = Math.max(0, Math.min(fechas.length - 1, k));
+    const t = fechas[actual];
+    const px = X(t);
+    mira.setAttribute("x1", px);
+    mira.setAttribute("x2", px);
+    mira.setAttribute("visibility", "visible");
+    tip.textContent = "";
+    const cab = document.createElement("div");
+    cab.className = "f";
+    cab.textContent = fechaLarga(isoDe(t));
+    tip.appendChild(cab);
+    for (const s of series) {
+      const fila = document.createElement("div");
+      fila.className = "r";
+      const linea = document.createElement("i");
+      linea.style.borderColor = s.color;
+      if (!s.escalon) linea.style.borderTopStyle = "dashed";
+      const valor = document.createElement("b");
+      valor.textContent = porc(Math.round(valorEn(s.datos, t, s.escalon) * 10) / 10);
+      const nombre = document.createElement("span");
+      nombre.textContent = s.nombre;
+      fila.append(linea, valor, nombre);
+      tip.appendChild(fila);
+    }
+    tip.hidden = false;
+    const escala = caja.clientWidth / W;
+    const izq = px * escala + 12;
+    tip.style.left = `${izq + 170 > caja.clientWidth ? px * escala - 182 : izq}px`;
+    tip.style.top = `${m.t * escala}px`;
+  };
+  const ocultar = () => {
+    mira.setAttribute("visibility", "hidden");
+    tip.hidden = true;
+  };
+  zona.addEventListener("pointermove", (ev) => {
+    const r = svg.getBoundingClientRect();
+    const ms = x0 + ((((ev.clientX - r.left) * W) / r.width - m.l) / (W - m.l - m.r)) * (x1 - x0);
+    let k = 0;
+    fechas.forEach((t, j) => {
+      if (Math.abs(t - ms) < Math.abs(fechas[k] - ms)) k = j;
+    });
+    mostrar(k);
+  });
+  zona.addEventListener("pointerleave", ocultar);
+  svg.addEventListener("focus", () => mostrar(actual));
+  svg.addEventListener("blur", ocultar);
+  svg.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      mostrar(actual + (ev.key === "ArrowRight" ? 1 : -1));
+    }
+  });
+}
+
+let temporizador = null;
+window.addEventListener("resize", () => {
+  clearTimeout(temporizador);
+  temporizador = setTimeout(() => ACTUAL && dibujarCurva(document.querySelector("#detalle .ej-curva"), ACTUAL), 150);
+});
+
+cargar();

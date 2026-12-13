@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Postulación de proveedores</title>
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213c">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213j">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213m">
 <!-- Al terminar la verificación: validación y todos los procesos del sismo (macheo, Daniel) -->
 <link rel="stylesheet" href="/static/proyectos_postulacion.css?v=20261213b">
-<script src="/static/proyectos_postulacion.js?v=20261213b" defer></script>
+<script src="/static/proyectos_postulacion.js?v=20261213c" defer></script>
 <style>
   .croma-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px;
     padding: 12px 14px; border: 1px solid var(--o-line, #26282c); border-radius: var(--o-radio, 6px);
@@ -60,34 +60,63 @@
   .barra-der > .enlace:hover { text-decoration: underline; }
 </style>
 </head>
-<body>
+{% from "_logo.html" import isotipo %}<body>
 <header class="barra">
-  <a href="/" class="marca" style="text-decoration:none">Forseti <span>Postulación de proveedores</span></a>
-  <div class="barra-der">
-    <a href="/" class="enlace">← Inicio</a>
-    <div class="sesion" id="sesion" hidden>
-      <span id="sesion-nombre"></span>
-      <form method="POST" action="/logout"><button type="submit" class="enlace">Cerrar sesión</button></form>
-    </div>
+  <div class="marca">{{ isotipo("iso-marca") }}Forseti <span>Postulación de proveedores</span></div>
+  <div class="sesion">
+    <span id="sesion-nombre"></span>
+    <form method="POST" action="/logout" id="sesion" hidden><button type="submit" class="enlace">Cerrar sesión</button></form>
+    {% set menu_actual = 'postulacion' %}{% include "_menu_postulante.html" %}
   </div>
 </header>
 
 <main class="contenedor">
   <ol class="pasos" id="pasos" aria-label="Pasos de la postulación">
-    <li data-paso="cuenta"><button type="button" disabled>Cuenta</button></li>
-    <li data-paso="empresa"><button type="button" disabled>Empresa</button></li>
-    <li data-paso="representantes"><button type="button" disabled>Representantes</button></li>
-    <li data-paso="enviar"><button type="button" disabled>Revisión y envío</button></li>
+    <li data-paso="cuenta"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Cuenta</span></button></li>
+    <li data-paso="empresa"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Empresa</span></button></li>
+    <li data-paso="representantes"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2A6.5 6.5 0 0 1 21.5 20"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Representantes</span></button></li>
+    <li data-paso="enviar"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Revisión y envío</span></button></li>
   </ol>
+
+  <section class="enviada" id="enviada" hidden>
+    <div class="enviada-txt">
+      <span class="enviada-sello" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+      <div><b>Postulación enviada</b><span id="estado-fecha"></span>
+        <div class="estado-detalle"><span id="estado-titulo">Verificación en listas restrictivas</span> · <span id="estado-detalle"></span></div>
+        <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Avance de la verificación" id="progreso"><div id="progreso-relleno"></div></div>
+      </div>
+    </div>
+    <ul class="fallas" id="estado-fallas" hidden></ul>
+    <div class="acciones-estado" id="acciones-falla" hidden>
+      <button type="button" class="btn" id="btn-reintentar-fallidas">Reintentar solo las fallidas</button>
+      <button type="button" class="btn secundario" id="btn-reintentar">Volver a enviar todo</button>
+      <button type="button" class="btn secundario" id="btn-corregir">Corregir mis datos</button>
+    </div>
+    <div class="enviada-acc">
+      <a class="btn secundario" id="btn-reporte" href="#" target="_blank" rel="noopener" hidden>Ver reporte</a>
+      <a class="btn" href="/macheo?m=proveedores">Ver mis proyectos con Match</a>
+    </div>
+    <p class="nota">Ya no se puede modificar: puede revisar cada paso en modo lectura.</p>
+  </section>
 
   <div class="aviso error" id="error-general" role="alert" hidden></div>
   <div id="cargando" class="tarjeta centro" role="status">Cargando…</div>
 
   <!-- Paso 1: crear la cuenta -->
   <section class="tarjeta" id="paso-cuenta" hidden>
-    <h1>Postúlate como proveedor</h1>
-    <p class="sub">Crea la cuenta de tu empresa. Con ella completas la postulación y luego consultas su estado y el reporte de verificación.
+    <h1 id="cuenta-h1">Postúlate como proveedor</h1>
+    <p class="sub" id="cuenta-sub">Crea la cuenta de tu empresa. Con ella completas la postulación y luego consultas su estado y el reporte de verificación.
       Solo para <strong>personas jurídicas</strong> con NIT colombiano.</p>
+    <div id="cuenta-lista" hidden>
+      <dl class="cuenta-datos">
+        <div><dt>Empresa</dt><dd id="cl-empresa"></dd></div>
+        <div><dt>NIT</dt><dd id="cl-nit"></dd></div>
+        <div><dt>Contacto</dt><dd id="cl-nombre"></dd></div>
+        <div><dt>Correo</dt><dd id="cl-email"></dd></div>
+      </dl>
+      <div class="acciones"><span class="nota">La cuenta ya está creada. Para cambiar el correo o la contraseña, escriba a soporte.</span>
+        <button type="button" class="btn" data-ir="empresa">Ir a Empresa →</button></div>
+    </div>
     <form id="form-cuenta" novalidate>
       <div class="fila">
         <div class="campo ancho">
@@ -236,8 +265,8 @@
 
   <!-- Paso 4: revisión y envío -->
   <section class="tarjeta" id="paso-enviar" hidden>
-    <h1>Revisa y envía tu postulación</h1>
-    <p class="sub">Al enviarla se consulta a la empresa y a sus representantes en las listas restrictivas (OFAC, ONU, Procuraduría, Contraloría, Policía, entre otras). Después de enviarla ya no se puede modificar.</p>
+    <h1 id="enviar-h1">Revisa y envía tu postulación</h1>
+    <p class="sub" id="enviar-sub">Al enviarla se consulta a la empresa y a sus representantes en las listas restrictivas (OFAC, ONU, Procuraduría, Contraloría, Policía, entre otras). Después de enviarla ya no se puede modificar.</p>
     <div id="resumen"></div>
     <label class="declaracion">
       <input type="checkbox" id="acepto">
@@ -249,29 +278,20 @@
     </div>
   </section>
 
-  <!-- Después de enviar: estado del proceso -->
-  <section class="tarjeta" id="paso-estado" hidden>
-    <h1>Tu postulación fue enviada</h1>
-    <p class="sub" id="estado-fecha"></p>
-    <div class="estado">
-      <div class="estado-titulo" id="estado-titulo">Verificación en listas restrictivas</div>
-      <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progreso"><div id="progreso-relleno"></div></div>
-      <div class="estado-detalle" id="estado-detalle"></div>
-      <ul class="fallas" id="estado-fallas" hidden></ul>
-      <div class="acciones-estado" id="acciones-falla" hidden>
-        <button type="button" class="btn" id="btn-reintentar-fallidas">Reintentar solo las fallidas</button>
-        <button type="button" class="btn secundario" id="btn-corregir">Corregir mis datos</button>
-        <button type="button" class="btn secundario" id="btn-reintentar">Volver a enviar todo</button>
-      </div>
-      <a class="btn" id="btn-reporte" href="#" target="_blank" rel="noopener" hidden>Ver reporte</a>
-    </div>
-    <h2>Datos enviados</h2>
-    <div id="resumen-enviado"></div>
-    <div class="acciones">
-      <a href="/" class="enlace">← Volver a Forseti</a>
-    </div>
-  </section>
+  <!-- Ancla de proyectos_postulacion.js (Daniel): su lista de procesos aparece después de este elemento
+       cuando la postulación está enviada y verificada. -->
+  <div id="paso-estado" hidden></div>
 </main>
+
+<div class="modal-envio" id="modal-envio" role="dialog" aria-modal="true" aria-labelledby="me-titulo" hidden>
+  <div class="me-caja">
+    <svg class="me-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><path d="m20 33 8 8 16-17"/></svg>
+    <h2 id="me-titulo">¡Postulación enviada!</h2>
+    <p>Ya empezamos a verificar a su empresa y a sus representantes en listas restrictivas. Mientras tanto, le mostramos los proyectos del sismo con los que hace Match.</p>
+    <div class="me-barra" aria-hidden="true"><i></i></div>
+    <a class="btn" id="me-ir" href="/macheo?m=proveedores">Ver mis proyectos con Match</a>
+  </div>
+</div>
 
 <template id="tpl-rep">
   <fieldset class="rep">
@@ -319,6 +339,6 @@
   </fieldset>
 </template>
 
-<script src="/static/postulacion.js?v=20261213g"></script>
+<script src="/static/postulacion.js?v=20261213i"></script>
 </body>
 </html>

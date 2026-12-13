@@ -107,7 +107,7 @@
       : `<p class="pp-tenue">${v.camara_error ? 'RUES no respondió ahora; se usó el certificado que usted subió.' : 'El NIT no aparece en RUES como persona jurídica.'}</p>`;
     const s = v.secop;
     const libro = v.libro
-      ? `<p>Evento ${entero(v.libro.seq)} del libro mayor</p><p class="pp-tenue pp-hash">evidencia sha256 ${esc(String(v.libro.evidence_hash || '').slice(0, 16))}…</p>`
+      ? `<p>Evento ${entero(v.libro.seq)} de la actividad</p><p class="pp-tenue pp-hash">evidencia sha256 ${esc(String(v.libro.evidence_hash || '').slice(0, 16))}…</p>`
       : '<p class="pp-tenue">Se registra cuando termina la consulta de listas.</p>';
     const hallazgos = v.hallazgos.length
       ? `<ul class="pp-hallazgos">${v.hallazgos.map((h) => `<li>${chipSemaforo(h.nivel)} ${esc(h.mensaje)}</li>`).join('')}</ul>`
@@ -117,7 +117,7 @@
         ${bloqueFinanciero(v.financiero)}
         <div><h3>SECOP II</h3><p>${s.contratos ? `${entero(s.contratos)} contrato(s) · el mayor ${plata(s.mayor_contrato)}` : 'Sin contratos en SECOP II'}</p>
           <p>Capacidad probada <b>${plata(s.capacidad)}</b>${s.empresa_nueva ? ' <span class="pp-tenue">(empresa nueva: tope reducido)</span>' : ''}</p></div>
-        <div><h3>Listas y libro mayor</h3><p>${chipSemaforo(v.semaforo)}</p>${libro}</div>
+        <div><h3>Listas y actividad</h3><p>${chipSemaforo(v.semaforo)}</p>${libro}</div>
       </div>${hallazgos}`;
   }
 
@@ -155,7 +155,7 @@
     const total = d.proyectos.length;
     sec.innerHTML = `
       <h1>Proyectos del sismo para su empresa</h1>
-      <p class="sub">Su empresa pasó la validación. Estos son <b>todos los procesos abiertos</b> del sismo en el libro mayor (${entero(total)}${d.cerrados ? `; otros ${entero(d.cerrados)} ya cerraron` : ''}), ordenados por qué tan bien le encajan. Toque un proceso para ver por qué y postularse.</p>
+      <p class="sub">Su empresa pasó la validación. Estos son <b>todos los procesos abiertos</b> del sismo en la actividad (${entero(total)}${d.cerrados ? `; otros ${entero(d.cerrados)} ya cerraron` : ''}), ordenados por qué tan bien le encajan. Toque un proceso para ver por qué y postularse.</p>
       ${v.requiere_aval ? '<div class="pp-aviso">Su validación tiene alertas: puede postularse, pero cada postulación necesita el aval de un auditor.</div>' : ''}
       ${v.financiero && !v.financiero.apto ? `<div class="pp-aviso pp-mal">Con los datos financieros de la Cámara de Comercio no puede postularse a ningún proceso por ahora. ${esc(v.financiero.motivo || '')} Cuando renueve la matrícula con sus estados financieros al día, vuelva a enviar la postulación.</div>` : ''}
       ${bloqueValidacion(v)}
@@ -322,7 +322,7 @@
   }
 
   async function postularse(p, boton) {
-    if (!confirm(`¿Postularse a «${p.referencia || p.proyecto_id}»? Queda registrado en el libro mayor con su puntaje.`)) return;
+    if (!confirm(`¿Postularse a «${p.referencia || p.proyecto_id}»? Queda registrado en la actividad con su puntaje.`)) return;
     boton.disabled = true;
     try {
       const r = await pedir('POST', '/api/macheo/postular', { proyecto_id: p.proyecto_id });
@@ -331,7 +331,7 @@
       const det = li.querySelector('.pp-det');
       boton.replaceWith(Object.assign(document.createElement('span'), {
         className: 'pp-chip pp-ok',
-        textContent: `Postulación registrada en el libro (puntaje ${r.puntaje})`,
+        textContent: `Postulación registrada en la actividad (puntaje ${r.puntaje})`,
       }));
       const chips = li.querySelector('.pp-chips') || li.querySelector('.pp-cuerpo').appendChild(Object.assign(document.createElement('span'), { className: 'pp-chips' }));
       chips.innerHTML = '<span class="pp-chip pp-ok">Postulado</span>';

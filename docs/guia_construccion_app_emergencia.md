@@ -290,6 +290,13 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
     * `GET /api/macheo/proveedores`, `GET /api/macheo/proveedor/{nit}` y `POST /api/macheo/proveedor/{nit}/evaluar`: vista de la Nación y re-evaluación.
     * `GET /api/macheo/proyecto/{id}`: proveedores habilitados que encajan con un proceso, y los postulados (Gobierno y Nación).
   * `POST /api/caps/reservas` acepta `proyecto_id`: toma rubro y municipio del proceso y bloquea si se pasa del precio base.
+  * Ejecución de contratos y PMO (pantallas `/portal` para la empresa y `/ejecucion` para Gobierno y Nación):
+    * `GET /api/ejecucion/yo`: contratos de la empresa que entró, con su PMO, y sus postulaciones con su situación.
+    * `GET /api/ejecucion/contratos`: cartera de la entidad, avances y cierres por auditar, contratos y procesos por adjudicar con sus postulantes.
+    * `GET /api/ejecucion/contrato/{id}`: detalle con hitos, documentos, avances, pagos, cierre, PMO (presupuesto, consumo, SPI, alertas), curva S y seguimiento con hash. La empresa solo ve los suyos.
+    * `POST /api/ejecucion/adjudicar {proyecto_id, nit, valor?, plazo_dias?, fecha_inicio?, hitos?, aval?}`: reserva el cupo y crea el contrato.
+    * `POST /api/ejecucion/contrato/{id}/documentos` (multipart `archivo`, `tipo_documento`, `hito_id?`) y `GET /api/ejecucion/documento/{sha256}`: soportes; al libro va solo el hash.
+    * `POST /api/ejecucion/contrato/{id}/avance`, `/auditar`, `/pago`, `/cierre` y `/finalizar`: la empresa reporta y pide el cierre; la entidad audita, paga hasta lo aprobado y finaliza.
 * `POST /api/docs/extract` — Extractor IA de RUT o Factura PDF/XML.
 * `POST /api/vendors/validate` — Ejecuta tu app de restrictivas + RUES real (`c82u-588k`) + RUB simulado + SECOP II $\to$ devuelve riesgo y cupo máximo del proveedor.
 * `POST /api/allocations` — Compuerta pre-asignación (cupo rubro + tope proveedor + 3W/4W + Clustering VP + Gráfico Control + Fuzzy).

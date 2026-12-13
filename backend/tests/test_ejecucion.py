@@ -1,0 +1,304 @@
+"""Ejecución de contratos: adjudicación, documentos, avances auditados, pagos, cierre y PMO."""
+
+from datetime import date
+
+import pytest
+
+from backend.services import pmo
+from backend.services.cupos_libro import ErrorCupo, topes_vigentes
+from backend.tests.test_macheo import EVAL, M, _libro
+
+NIT = "900111222"
+FIN = {
+    "verificado": True,
+    "apto": True,
+    "ano": 2026,
+    "endeudamiento": 0.3,
+    "rentabilidad_patrimonio": 0.1,
+    "capacidad": 2_800 * M,
+    "segmento": "S4",
+    "hash": "b" * 64,
+}
+EMPRESA, ALCALDIA, AUDITOR = "empresa@ejemplo.com", "alcaldia@ejemplo.com", "auditor@ejemplo.com"
+
+
+def _h(n: int) -> str:
+    return f"{n:064x}"
+
+
+def _con_postulaciones(tmp_path, *proyectos, evaluacion=None):
+    libro = _libro(tmp_path)
+    libro.vista()
+    libro.evaluar_proveedor(evaluacion or {**EVAL, "financiero": FIN}, "sistema")
+    for pid in proyectos:
+        libro.postular({"nit": NIT, "proyecto_id": pid, "puntaje": 80, "version_reglas": "x"}, EMPRESA)
+    return libro
+
+
+def _error(fn, *a, **k) -> ErrorCupo:
+    with pytest.raises(ErrorCupo) as e:
+        fn(*a, **k)
+    return e.value
+
+
+def _doc(libro, n, tipo="INFORME_AVANCE", hito=None, nit=NIT, nombre=None):
+    datos = {"contrato_id": "C-0001", "nit": nit, "hash": _h(n), "tipo_documento": tipo}
+    datos |= {"mime": "application/pdf", "bytes": 1200, "hito_id": hito}
+    return libro.cargar_documento(datos, EMPRESA if nit else ALCALDIA, nombre=nombre)
+
+
+def test_flujo_completo_del_contrato(tmp_path):
+    libro = _con_postulaciones(tmp_path, "PRY1", "PRY2")
+    disponible = topes_vigentes(libro.estado())["rubros"]["VIAS_INFRAESTRUCTURA"]["disponible"]
+
+    # Adjudicar: solo a quien se postuló, y dentro de su capacidad financiera
+    assert _error(libro.adjudicar, {"proyecto_id": "PRY3", "nit": NIT}, ALCALDIA).code == "VALIDATION"
+    v = libro.adjudicar({"proyecto_id": "PRY1", "nit": NIT, "plazo_dias": 90, "fecha_inicio": "2026-12-01"}, ALCALDIA)
+    assert v["ultima_operacion"]["por_tipo"] == {"ASIGNACION": 1, "CONTRATO_ADJUDICADO": 1}
+    c = libro.estado()["contratos"]["C-0001"]
+    assert c["valor"] == 50 * M and c["estado"] == "RESERVED" and c["fecha_fin"] == "2027-03-01"
+    assert [h["peso"] for h in c["hitos"]] == [20, 40, 40] and c["hitos"][-1]["fecha"] == "2027-03-01"
+    assert topes_vigentes(libro.estado())["rubros"]["VIAS_INFRAESTRUCTURA"]["disponible"] == disponible - 50 * M
+    assert _error(libro.adjudicar, {"proyecto_id": "PRY1", "nit": NIT}, ALCALDIA).code == "CONFLICT"
+    # La reserva del contrato no se cierra por fuera del contrato
+    err = _error(libro.cerrar_reserva, c["asignacion_id"], {"monto_final": 0}, ALCALDIA)
+    assert err.code == "VALIDATION" and "C-0001" in err.message
+
+    # Documentos: el libro guarda el hash; el nombre queda aparte
+    assert _error(_doc, libro, 1, nit="800999888").code == "FORBIDDEN"
+    assert _error(libro.cargar_documento, {"contrato_id": "C-0001", "hash": "x"}, EMPRESA).code == "VALIDATION"
+    _doc(libro, 1, hito="H1", nombre="informe hito 1 Ana Ficticia.pdf")
+    assert _error(_doc, libro, 1).code == "CONFLICT"
+    assert libro.nombres_archivos([_h(1)]) == {_h(1): "informe hito 1 Ana Ficticia.pdf"}
+    eventos = libro.eventos(entidad="contrato:C-0001")["eventos"]
+    assert "Ana" not in str(eventos) and {e["tipo_ledger"] for e in eventos} == {"ALLOCATION", "RECEIPT_GEE"}
+
+    # Avance: lo reporta la empresa, con documentos ya cargados; uno en revisión por hito
+    avance = {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}
+    assert _error(libro.reportar_avance, {**avance, "nit": None}, ALCALDIA).code == "FORBIDDEN"
+    assert _error(libro.reportar_avance, {**avance, "documentos": [_h(9)]}, EMPRESA).code == "VALIDATION"
+    libro.reportar_avance(avance, EMPRESA)
+    assert _error(libro.reportar_avance, avance, EMPRESA).code == "CONFLICT"
+
+    # No se paga lo que no está auditado
+    err = _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": 1 * M}, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.details["maximo"] == 0
+
+    # Auditoría: nadie audita su propio avance; rechazar o aprobar menos exige explicar
+    auditar = {"contrato_id": "C-0001", "avance_id": "V-0001"}
+    assert _error(libro.auditar_avance, {**auditar, "decision": "APROBADO"}, EMPRESA).code == "FORBIDDEN"
+    assert _error(libro.auditar_avance, {**auditar, "decision": "RECHAZADO"}, AUDITOR).code == "VALIDATION"
+    err = _error(libro.auditar_avance, {**auditar, "decision": "APROBADO", "pct_aprobado": 50}, AUDITOR)
+    assert err.code == "VALIDATION" and "observación" in err.message
+    obs = "Falta el registro fotográfico del frente 2"
+    libro.auditar_avance({**auditar, "decision": "APROBADO", "pct_aprobado": 50, "observacion": obs}, AUDITOR)
+    c = libro.estado()["contratos"]["C-0001"]
+    assert c["hitos"][0]["pct_aprobado"] == 50 and pmo.valor_aprobado(c) == 5 * M and pmo.pct_fisico(c) == 10
+
+    err = _error(libro.registrar_pago, {"contrato_id": "C-0001", "monto": 6 * M}, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.details["maximo"] == 5 * M
+    v = libro.registrar_pago({"contrato_id": "C-0001", "monto": 5 * M}, ALCALDIA)
+    assert v["ultima_operacion"]["por_tipo"] == {"PAGO_REGISTRADO": 1}
+    assert libro.estado()["contratos"]["C-0001"]["estado"] == "PARTIAL"
+    assert libro.eventos(tipo="PAGO_REGISTRADO")["eventos"][0]["tipo_ledger"] == "DISBURSEMENT"
+
+    # Cierre: solo con todos los hitos al 100 %
+    cierre = {"contrato_id": "C-0001", "nit": NIT, "documentos": [_h(1)]}
+    err = _error(libro.solicitar_cierre, cierre, EMPRESA)
+    assert err.code == "VALIDATION" and "Faltan hitos" in err.message
+    for i, hito in enumerate(("H1", "H2", "H3"), 2):
+        _doc(libro, i, hito=hito)
+        libro.reportar_avance({**avance, "hito_id": hito, "documentos": [_h(i)]}, EMPRESA)
+        libro.auditar_avance({"contrato_id": "C-0001", "avance_id": f"V-{i:04d}", "decision": "APROBADO"}, AUDITOR)
+    c = libro.estado()["contratos"]["C-0001"]
+    assert pmo.pct_fisico(c) == 100 and pmo.valor_aprobado(c) == 50 * M
+
+    final = {"contrato_id": "C-0001", "decision": "APROBADO"}
+    assert _error(libro.finalizar_contrato, {**final, "decision": "RECHAZADO"}, AUDITOR).code == "VALIDATION"
+    _doc(libro, 5, tipo="ACTA_RECIBO")
+    libro.solicitar_cierre({**cierre, "documentos": [_h(5)]}, EMPRESA)
+    assert _error(libro.reportar_avance, {**avance, "hito_id": "H1"}, EMPRESA).code == "VALIDATION"
+    err = _error(libro.finalizar_contrato, final, AUDITOR)
+    assert err.code == "VALIDATION" and err.details["falta"] == 45 * M
+    libro.finalizar_contrato(
+        {**final, "decision": "RECHAZADO", "observacion": "Falta la póliza de estabilidad"}, AUDITOR
+    )
+    assert libro.estado()["contratos"]["C-0001"]["cierre"]["estado"] == "DEVUELTO"
+    libro.registrar_pago({"contrato_id": "C-0001", "monto": 45 * M}, ALCALDIA)
+    libro.solicitar_cierre({**cierre, "documentos": [_h(5)]}, EMPRESA)
+    v = libro.finalizar_contrato(final, AUDITOR)
+    assert v["ultima_operacion"]["por_tipo"] == {"CIERRE_ASIGNACION": 1, "CONTRATO_FINALIZADO": 1}
+    est = libro.estado()
+    c = est["contratos"]["C-0001"]
+    assert c["estado"] == "CLOSED" and c["finalizado"]["liberado"] == 0 and not c["finalizado"]["anticipado"]
+    assert est["asignaciones"][c["asignacion_id"]]["estado"] == "CLOSED"
+    assert _error(_doc, libro, 6).code == "VALIDATION"
+    assert pmo.indicadores(c, date(2027, 5, 1))["semaforo"] == "FINALIZADO"
+    assert libro.verificar_cadena()["ok"]
+
+
+def test_terminacion_anticipada_libera_cupo(tmp_path):
+    libro = _con_postulaciones(tmp_path, "PRY2")
+    libro.adjudicar({"proyecto_id": "PRY2", "nit": NIT, "valor": 40 * M, "fecha_inicio": "2026-12-01"}, ALCALDIA)
+    disponible = topes_vigentes(libro.estado())["rubros"]["VIAS_INFRAESTRUCTURA"]["disponible"]
+    _doc(libro, 1, hito="H1")
+    libro.reportar_avance(
+        {"contrato_id": "C-0001", "nit": NIT, "hito_id": "H1", "pct": 100, "documentos": [_h(1)]}, EMPRESA
+    )
+    libro.auditar_avance({"contrato_id": "C-0001", "avance_id": "V-0001", "decision": "APROBADO"}, AUDITOR)
+    libro.registrar_pago({"contrato_id": "C-0001", "monto": 8 * M}, ALCALDIA)
+    err = _error(libro.finalizar_contrato, {"contrato_id": "C-0001"}, AUDITOR)
+    assert err.code == "VALIDATION" and "anticipada" in err.message
+    motivo = "La obra la asumió el municipio con recursos propios"
+    libro.finalizar_contrato({"contrato_id": "C-0001", "observacion": motivo}, AUDITOR)
+    c = libro.estado()["contratos"]["C-0001"]
+    assert c["estado"] == "CLOSED" and c["finalizado"]["anticipado"] and c["finalizado"]["liberado"] == 32 * M
+    despues = topes_vigentes(libro.estado())["rubros"]["VIAS_INFRAESTRUCTURA"]["disponible"]
+    assert despues == disponible + 32 * M
+
+
+def test_adjudicar_exige_aval_y_capacidad(tmp_path):
+    suave = {**EVAL, "semaforo": "SOFT_ALERT_AUDIT", "financiero": FIN}
+    libro = _con_postulaciones(tmp_path, "PRY1", "PRY2", evaluacion=suave)
+    # Después de postularse, sus cifras en la Cámara de Comercio bajan: 40 millones de capacidad
+    libro.evaluar_proveedor({**suave, "financiero": {**FIN, "capacidad": 40 * M}}, "sistema")
+    err = _error(libro.adjudicar, {"proyecto_id": "PRY1", "nit": NIT, "valor": 30 * M}, ALCALDIA)
+    assert err.code == "VALIDATION" and "aval" in err.message
+    aval = {"proyecto_id": "PRY1", "nit": NIT, "aval": "Multa de 2019 ya pagada; revisado con la oficina jurídica"}
+    err = _error(libro.adjudicar, aval, ALCALDIA)  # 50 millones > 40 millones de capacidad financiera
+    assert err.code == "HARD_BLOCK" and err.details["capacidad_financiera"] == 40 * M
+    libro.adjudicar({**aval, "valor": 30 * M}, ALCALDIA)
+    assert libro.estado()["contratos"]["C-0001"]["aval"].startswith("Multa de 2019")
+    hitos = [{"nombre": "Todo", "peso": 90}]
+    err = _error(libro.adjudicar, {**aval, "proyecto_id": "PRY2", "valor": 30 * M, "hitos": hitos}, ALCALDIA)
+    assert err.code == "VALIDATION" and "suman 90" in err.message
+
+
+def _contrato(**cambios):
+    c = {
+        "contrato_id": "C-0001",
+        "valor": 100 * M,
+        "fecha_inicio": "2026-12-01",
+        "fecha_fin": "2027-03-01",
+        "estado": "RESERVED",
+        "hitos": [
+            {"hito_id": "H1", "nombre": "Inicio", "peso": 20, "fecha": "2026-12-19", "pct_aprobado": 100},
+            {"hito_id": "H2", "nombre": "Intermedio", "peso": 40, "fecha": "2027-01-24", "pct_aprobado": 0},
+            {"hito_id": "H3", "nombre": "Final", "peso": 40, "fecha": "2027-03-01", "pct_aprobado": 0},
+        ],
+        "avances": {
+            "V-0001": {
+                "avance_id": "V-0001",
+                "hito_id": "H1",
+                "pct": 100,
+                "estado": "APROBADO",
+                "auditoria": {"pct_aprobado": 100, "seq": 20, "creado": "2026-12-20T10:00:00-05:00"},
+            },
+            "V-0002": {"avance_id": "V-0002", "hito_id": "H2", "pct": 50, "estado": "EN_REVISION", "auditoria": None},
+        },
+        "pagos": [{"pago_id": "P-0001", "monto": 15 * M, "creado": "2026-12-22T10:00:00-05:00"}],
+        "pagado": 15 * M,
+        "cierre": None,
+        "finalizado": None,
+    }
+    return c | cambios
+
+
+def test_pmo_avance_contra_lo_planeado():
+    c = _contrato()
+    assert pmo.pct_planeado(c, date(2026, 12, 1)) == 0 and pmo.pct_planeado(c, date(2026, 12, 19)) == 20
+    assert pmo.pct_planeado(c, date(2027, 1, 6)) == 40  # mitad del tramo H1 → H2
+    assert pmo.pct_planeado(c, date(2027, 4, 1)) == 100
+    assert pmo.pct_fisico(c) == 20 and pmo.pct_reportado(c) == 40 and pmo.fecha_plan(c, 20) == date(2026, 12, 19)
+
+    i = pmo.indicadores(c, date(2027, 1, 6))
+    assert i["pct_planeado"] == 40 and i["spi"] == 0.5 and i["semaforo"] == "ATRASADO" and i["atraso_dias"] == 18
+    assert i["ganado"] == 20 * M and i["saldo_por_pagar"] == 5 * M and i["pct_financiero"] == 15
+    assert any("20 puntos detrás" in a for a in i["alertas"]) and any("V-0002" in a for a in i["alertas"])
+    assert pmo.indicadores(c, date(2026, 12, 19))["semaforo"] == "AL_DIA"
+    assert pmo.indicadores(c, date(2026, 12, 25))["semaforo"] == "EN_RIESGO"  # planeado 24 %, aprobado 20 %
+    vencido = pmo.indicadores(c, date(2027, 3, 5))
+    assert vencido["semaforo"] == "ATRASADO" and vencido["alertas"][0].startswith("Venció el plazo el 2027-03-01")
+
+    curva = pmo.curva(c)
+    assert curva["plan"][-1] == ["2027-03-01", 100.0] and curva["fisico"][-1] == ["2026-12-20", 20.0]
+    assert curva["financiero"][-1] == ["2026-12-22", 15.0]
+
+    otro = _contrato(contrato_id="C-0002", valor=50 * M, pagado=0, pagos=[], avances={})
+    t = pmo.cartera([c, otro], date(2027, 1, 6))
+    assert t["contratos"] == 2 and t["valor"] == 150 * M and t["ganado"] == 30 * M and t["pagado"] == 15 * M
+    assert t["spi"] == 0.5 and t["por_semaforo"] == {"ATRASADO": 2} and t["avances_pendientes"] == 1
+
+
+PDF = b"%PDF-1.4\n% prueba\n"
+
+
+def test_api_portal_y_pmo(tmp_path, monkeypatch):
+    import io
+
+    from backend.tests.test_macheo import _cliente_macheo
+
+    c = _cliente_macheo(tmp_path, monkeypatch)
+    s = c.sesion
+    # La empresa pasa la verificación y se postula
+    s["usuario"] = "constructora@ejemplo.com"
+    assert c.get("/api/macheo/yo/proyectos").status_code == 200
+    assert c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"}).status_code == 200
+    yo = c.get("/api/ejecucion/yo").get_json()
+    assert yo["contratos"] == [] and yo["postulaciones"][0]["situacion"] == "EN_EVALUACION"
+    assert c.get("/api/ejecucion/contratos").status_code == 403
+    assert c.post("/api/ejecucion/adjudicar", json={"proyecto_id": "PRY1", "nit": NIT}).status_code == 403
+    assert c.get("/portal").status_code == 200
+
+    # Un administrador pone a la alcaldía en Gobierno territorial; ella adjudica
+    s.update(usuario="admin@ejemplo.com", admin=True)
+    assert c.post("/api/grupos", json={"email": ALCALDIA, "grupo": "GOBIERNO"}).status_code == 200
+    s.update(usuario=ALCALDIA, admin=False)
+    pmo_ = c.get("/api/ejecucion/contratos").get_json()
+    assert [x["proyecto"]["proyecto_id"] for x in pmo_["por_adjudicar"]] == ["PRY1"]
+    assert pmo_["por_adjudicar"][0]["postulantes"][0]["financiero"]["apto"]
+    r = c.post("/api/ejecucion/adjudicar", json={"proyecto_id": "PRY1", "nit": NIT, "fecha_inicio": "2026-12-01"})
+    assert r.status_code == 200 and r.get_json()["contrato_id"] == "C-0001"
+    assert r.get_json()["seguimiento"][0]["quien"] == "Gobierno territorial"
+    assert c.get("/ejecucion").status_code == 200
+
+    # La empresa ve su contrato, sube un soporte y reporta el avance
+    s["usuario"] = "constructora@ejemplo.com"
+    yo = c.get("/api/ejecucion/yo").get_json()
+    assert yo["contratos"][0]["contrato_id"] == "C-0001" and yo["postulaciones"][0]["situacion"] == "ADJUDICADA"
+    malo = {"archivo": (io.BytesIO(b"no es pdf"), "informe.pdf"), "tipo_documento": "INFORME_AVANCE"}
+    r = c.post("/api/ejecucion/contrato/C-0001/documentos", data=malo, content_type="multipart/form-data")
+    assert r.status_code == 422 and "PDF" in r.get_json()["error"]["message"]
+    datos = {"archivo": (io.BytesIO(PDF), "informe H1.pdf"), "tipo_documento": "INFORME_AVANCE", "hito_id": "H1"}
+    r = c.post("/api/ejecucion/contrato/C-0001/documentos", data=datos, content_type="multipart/form-data")
+    assert r.status_code == 200
+    doc = r.get_json()["documentos"][0]
+    assert doc["nombre"] == "informe H1.pdf" and doc["autor"] == "PROVEEDOR" and len(doc["hash"]) == 64
+    descarga = c.get(f"/api/ejecucion/documento/{doc['hash']}")
+    assert descarga.status_code == 200 and descarga.data == PDF
+    assert "attachment" in descarga.headers["Content-Disposition"]
+    r = c.post("/api/ejecucion/contrato/C-0001/avance", json={"hito_id": "H1", "pct": 100, "documentos": [doc["hash"]]})
+    assert r.status_code == 200 and r.get_json()["hitos"][0]["en_revision"] == 100
+    assert r.get_json()["pmo"]["pct_reportado"] == 20
+    assert c.post("/api/ejecucion/contrato/C-0001/auditar", json={"avance_id": "V-0001"}).status_code == 403
+    assert c.post("/api/ejecucion/contrato/C-0001/pago", json={"monto": 1}).status_code == 403
+
+    # Otra empresa no ve el contrato ni sus documentos
+    s["usuario"] = "sancionada@ejemplo.com"
+    assert c.get("/api/ejecucion/contrato/C-0001").status_code == 404
+    assert c.get(f"/api/ejecucion/documento/{doc['hash']}").status_code == 404
+
+    # La alcaldía audita y paga solo lo aprobado; la PMO lo refleja
+    s["usuario"] = ALCALDIA
+    r = c.post("/api/ejecucion/contrato/C-0001/auditar", json={"avance_id": "V-0001", "decision": "APROBADO"})
+    assert r.status_code == 200 and r.get_json()["pmo"]["pct_fisico"] == 20
+    r = c.post("/api/ejecucion/contrato/C-0001/pago", json={"monto": 11 * M})
+    assert r.status_code == 409 and r.get_json()["error"]["details"]["maximo"] == 10 * M
+    r = c.post("/api/ejecucion/contrato/C-0001/pago", json={"monto": 10 * M})
+    d = r.get_json()
+    assert d["estado"] == "PARTIAL" and d["pmo"]["pct_financiero"] == 20 and d["curva"]["financiero"][-1][1] == 20
+    assert [e["tipo"] for e in d["seguimiento"]][:2] == ["PAGO_REGISTRADO", "AVANCE_AUDITADO"]
+    texto = r.get_data(as_text=True)
+    assert "constructora@" not in texto and ALCALDIA not in texto
+    pmo_ = c.get("/api/ejecucion/contratos").get_json()
+    assert pmo_["cartera"]["pagado"] == 10 * M and pmo_["por_auditar"] == [] and pmo_["por_adjudicar"] == []
