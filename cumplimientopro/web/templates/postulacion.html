@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -60,6 +60,8 @@
   .barra-der > .enlace { color: #fff; text-decoration: none; }
   .barra-der > .enlace:hover { text-decoration: underline; }
 </style>
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 {% from "_logo.html" import isotipo %}<body>
 {% set s = nav_sesion() %}
@@ -115,7 +117,7 @@
   </section>
 
   <div class="aviso error" id="error-general" role="alert" hidden></div>
-  <div id="cargando" class="tarjeta centro" role="status">Cargando…</div>
+  <div id="cargando" role="status" aria-label="Cargando">{{ esq('panel', 6) }}</div>
 
   <!-- Paso 1: crear la cuenta -->
   <section class="tarjeta elevable" id="paso-cuenta" data-spotlight hidden>

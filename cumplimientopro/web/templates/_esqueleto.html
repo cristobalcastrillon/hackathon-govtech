@@ -1,0 +1,28 @@
+{#- Esqueletos de carga (static/carga.css). Los pinta el servidor para que se vean desde el primer
+    instante; el JS de cada pantalla los reemplaza al pintar los datos (innerHTML) o, con `hasta`,
+    static/carga.js los quita cuando alguno de esos elementos se hace visible.
+    Uso: {% from "_esqueleto.html" import esq, filas %}{{ esq('lista', 5, hasta='#informe, #sin-acceso') }} -#}
+{%- macro _l(c='') -%}<span class="esq esq-linea {{ c }}"></span>{%- endmacro -%}
+{%- macro esq(forma='panel', n=4, hasta='') -%}
+<div class="esq-bloque" role="status" aria-label="Cargando"{% if hasta %} data-esq-hasta="{{ hasta }}"{% endif %}>
+{%- if forma == 'tarjetas' -%}
+  <div class="esq-rejilla" style="--esq-cols:{{ n }}">{% for _ in range(n) %}<div class="esq-tarjeta"><span class="esq esq-cifra"></span>{{ _l('media') }}</div>{% endfor %}</div>
+{%- elif forma == 'lista' -%}
+  <div class="esq-tarjeta">{% for _ in range(n) %}<div class="esq-fila"><span class="esq esq-circulo"></span><div>{{ _l('media') }}{{ _l('larga') }}{{ _l('corta') }}</div></div>{% endfor %}</div>
+{%- elif forma == 'intranet' -%}
+  <div class="esq-tarjeta">{{ _l('corta') }}<span class="esq esq-titulo"></span>{{ _l('media') }}</div>
+  <div class="esq-dos">{% for _ in range(2) %}<div class="esq-tarjeta"><span class="esq esq-titulo"></span>{% for _ in range(4) %}<div class="esq-fila"><div>{{ _l('media') }}{{ _l('larga') }}</div></div>{% endfor %}</div>{% endfor %}</div>
+{%- elif forma == 'match' -%}
+  <div class="esq-tarjeta" style="display:flex;justify-content:space-between;gap:20px;align-items:center"><div style="flex:1">{{ _l('corta') }}<span class="esq esq-titulo"></span>{{ _l('media') }}</div><div class="esq-rejilla" style="--esq-cols:4;flex:1">{% for _ in range(4) %}<div><span class="esq esq-cifra"></span>{{ _l('media') }}</div>{% endfor %}</div></div>
+  <div style="display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px"><div class="esq-tarjeta">{% for _ in range(5) %}{{ _l('corta') }}<span class="esq" style="height:34px;margin-bottom:14px"></span>{% endfor %}</div>
+  <div class="esq-tarjeta">{% for _ in range(n) %}<div class="esq-fila"><span class="esq esq-circulo"></span><div>{{ _l('corta') }}{{ _l('media') }}{{ _l('larga') }}</div></div>{% endfor %}</div></div>
+{%- elif forma == 'pasos' -%}
+  <div class="esq-rejilla" style="--esq-cols:{{ n }}">{% for _ in range(n) %}<div class="esq-tarjeta">{{ _l('corta') }}<span class="esq esq-titulo"></span>{{ _l('larga') }}{{ _l('media') }}</div>{% endfor %}</div>
+{%- else -%}
+  <div class="esq-tarjeta"><span class="esq esq-titulo"></span>{% for i in range(n) %}{{ _l(['larga','media','larga','corta'][i % 4]) }}{% endfor %}</div>
+{%- endif -%}
+</div>
+{%- endmacro -%}
+{%- macro filas(columnas=5, n=6) -%}
+{% for _ in range(n) %}<tr class="esq-tr">{% for i in range(columnas) %}<td>{{ _l('media' if i else 'larga') }}</td>{% endfor %}</tr>{% endfor %}
+{%- endmacro -%}

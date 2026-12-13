@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
 </head>
 <body>
 {% include "_nav.html" %}
@@ -18,10 +20,10 @@
     <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.15">
     <p class="colombia-banner-eyebrow">Control presupuestal nacional</p>
     <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
-    <p class="sub" id="subtitulo">Cargando…</p>
+    <p class="sub" id="subtitulo"><span class="esq esq-linea media" style="max-width:420px"></span></p>
   </section>
 
-  <section class="cards" id="tarjetas" aria-label="Totales" data-reveal="fade-up" data-stagger></section>
+  <section class="cards" id="tarjetas" aria-label="Totales" data-reveal="fade-up" data-stagger>{{ esq('tarjetas', 4) }}</section>
 
   <section id="recalculo" class="aviso" aria-live="polite"></section>
 
@@ -42,7 +44,7 @@
             <th class="n sep">Tope</th><th class="n">% del total</th><th class="n">% plata libre</th>
           </tr>
         </thead>
-        <tbody id="t-rubros"></tbody>
+        <tbody id="t-rubros">{{ filas(11, 6) }}</tbody>
       </table>
     </div>
   </section>

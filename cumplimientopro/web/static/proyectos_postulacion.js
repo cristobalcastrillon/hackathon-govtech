@@ -64,7 +64,11 @@
   async function cargar() {
     const yo = ++pedido;
     valEl.hidden = false;
-    if (!datos) valEl.innerHTML = '<p class="sub pp-cargando" role="status">Cruzando su empresa con los procesos del sismo…</p>';
+    if (!datos) {
+      valEl.innerHTML = window.Forseti && window.Forseti.esqueleto
+        ? window.Forseti.esqueleto('validacion')
+        : '<p class="sub pp-cargando" role="status">Cruzando su empresa con los procesos del sismo…</p>';
+    }
     try {
       const d = await pedir('GET', '/api/macheo/yo/proyectos');
       if (yo !== pedido) return;

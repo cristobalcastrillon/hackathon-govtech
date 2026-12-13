@@ -1,0 +1,69 @@
+/* Estados de carga de Forseti.
+   1. Esqueletos: bloques grises con un brillo que pasa, con la forma de lo que va a aparecer.
+      Se ponen dentro del contenedor que el JS de la pantalla reemplaza (innerHTML), o sueltos con
+      data-esq-hasta="#a, #b": carga.js los quita cuando alguno de esos elementos se hace visible.
+   2. Spinner del isotipo: las tres piezas de la F se encienden en orden mientras un anillo gira.
+      Se usa al registrar un pago (Forseti.pagando) y en cualquier espera que no tenga forma. */
+
+.esq { --esq-base: var(--o-surface-2, #18191c); --esq-luz: var(--o-line-2, #2a2c31);
+  display: block; border-radius: 8px; background: var(--esq-base); position: relative; overflow: hidden; }
+.esq::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--esq-luz) 45%, transparent 90%); opacity: .55;
+  animation: esq-brillo 1.35s ease-in-out infinite; }
+@keyframes esq-brillo { to { transform: translateX(100%); } }
+
+/* Piezas */
+.esq-linea { height: 12px; margin: 0 0 10px; }
+.esq-linea.corta { width: 38%; }
+.esq-linea.media { width: 62%; }
+.esq-linea.larga { width: 88%; }
+.esq-titulo { height: 22px; width: 46%; margin: 0 0 14px; }
+.esq-cifra { height: 30px; width: 60%; margin: 0 0 8px; }
+.esq-chip { display: inline-block; height: 22px; width: 76px; border-radius: 999px; margin-right: 6px; }
+.esq-circulo { width: 44px; height: 44px; border-radius: 50%; flex: none; }
+
+/* Composiciones */
+.esq-bloque { display: grid; gap: 16px; margin: 0 0 18px; grid-column: 1 / -1; width: 100%; }
+.esq-bloque[hidden] { display: none; }
+.esq-tarjeta { padding: 18px; border: 1px solid var(--o-line, #1f2125); border-radius: 14px; background: var(--o-panel, #0a0a0b); }
+.esq-tarjeta > .esq:last-child { margin-bottom: 0; }
+.esq-rejilla { display: grid; gap: 14px; grid-template-columns: repeat(var(--esq-cols, 4), minmax(0, 1fr)); }
+.esq-dos { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.esq-fila { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--o-line, #1f2125); }
+.esq-fila:first-child { border-top: 0; }
+.esq-fila > div { flex: 1; min-width: 0; }
+td .esq-linea { margin: 4px 0; }
+@media (max-width: 760px) { .esq-rejilla { --esq-cols: 2; } .esq-dos { grid-template-columns: 1fr; } }
+
+/* Spinner del isotipo */
+.iso-spin { --iso-color: var(--o-accent, #2fb67c); position: relative; width: var(--iso-tam, 56px); height: var(--iso-tam, 56px); display: inline-grid; place-items: center; }
+.iso-spin svg.iso-f { width: 52%; height: 52%; overflow: visible; }
+.iso-spin svg.iso-f path { fill: var(--iso-color); opacity: .18; animation: iso-pieza 1.2s ease-in-out infinite; }
+.iso-spin svg.iso-f path:nth-child(2) { animation-delay: .2s; }
+.iso-spin svg.iso-f path:nth-child(3) { animation-delay: .4s; }
+@keyframes iso-pieza { 0%, 100% { opacity: .18; transform: scale(.96); } 35% { opacity: 1; transform: scale(1); } }
+.iso-spin svg.iso-f path { transform-origin: 12px 12px; transform-box: view-box; }
+.iso-spin::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--iso-color) 18%, transparent); border-top-color: var(--iso-color);
+  animation: iso-giro .9s linear infinite; }
+@keyframes iso-giro { to { transform: rotate(360deg); } }
+
+/* Capa del pago: cubre la pantalla mientras se registra el giro */
+.iso-capa { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: rgba(0, 0, 0, .72);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: iso-entrar .18s ease-out; }
+.iso-capa[hidden] { display: none; }
+.iso-capa-caja { display: grid; justify-items: center; gap: 14px; padding: 28px 34px; border-radius: 16px; text-align: center;
+  border: 1px solid var(--o-line-2, #33363b); background: var(--o-panel, #0a0a0b); box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .9); }
+.iso-capa-caja b { font-size: 16px; color: var(--o-ink, #f4f4f5); }
+.iso-capa-caja span { font-size: 13px; color: var(--o-ink-2, #a1a1aa); max-width: 280px; line-height: 1.45; }
+@keyframes iso-entrar { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .esq::after { animation: none; }
+  .iso-spin::before { animation-duration: 2.4s; }
+  .iso-spin svg.iso-f path { animation: none; opacity: .8; }
+}
+
+/* Dentro de una rejilla que ya es la tarjeta (cifras de la actividad en la landing) */
+.esq-bloque:only-child { margin-bottom: 0; }
+.ap-cifras > .esq-bloque { padding: 14px; background: var(--o-panel, #0a0a0b); }
