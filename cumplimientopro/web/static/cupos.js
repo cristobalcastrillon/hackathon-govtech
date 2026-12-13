@@ -21,7 +21,7 @@ async function operar(metodo, url, cuerpo, exito) {
 function pintar() {
   const v = VISTA;
   const t = v.totales;
-  $("b-libro").textContent = `Libro ${v.libro} · versión ${v.version}`;
+  $("b-libro").textContent = `Registro ${v.libro} · versión ${v.version}`;
   $("b-sim").hidden = !v.simulado;
   const f = v.fuente || {};
   $("subtitulo").textContent =
@@ -326,7 +326,7 @@ function iniciar() {
   document.querySelectorAll("[data-libro]").forEach((b) => {
     b.onclick = () => {
       const esc_ = b.dataset.libro;
-      if (!confirm(esc_ === "demo" ? "¿Abrir un libro nuevo con el escenario demo (operaciones simuladas)?" : "¿Abrir un libro nuevo con los datos base?")) return;
+      if (!confirm(esc_ === "demo" ? "¿Abrir un registro nuevo con el escenario demo (operaciones simuladas)?" : "¿Abrir un registro nuevo con los datos base?")) return;
       operar("POST", "/api/caps/libros", { escenario: esc_ }, "Libro nuevo abierto; el anterior quedó guardado");
     };
   });

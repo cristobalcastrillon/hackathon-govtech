@@ -1,0 +1,8 @@
+{# Marca de Forseti: isotipo (una F hecha de un rectángulo con esquina redonda, una barra y un cuarto de círculo) y logotipo.
+   Uso: {% from "_logo.html" import logo %}{{ logo() }} o {{ logo(solo_isotipo=True) }} #}
+{% macro isotipo(clase="l-iso") -%}
+<svg class="{{ clase }}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 22V9A7 7 0 0 1 9 2V22Z"/><path d="M11 2H22V9H11Z"/><path d="M11 11H18A7 7 0 0 1 11 18Z"/></svg>
+{%- endmacro %}
+{% macro logo(href="/", clase="l-marca") -%}
+<a class="{{ clase }}" href="{{ href }}" aria-label="Forseti, inicio">{{ isotipo() }}<span>Forseti</span></a>
+{%- endmacro %}

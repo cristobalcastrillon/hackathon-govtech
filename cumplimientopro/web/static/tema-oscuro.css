@@ -264,3 +264,7 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 .chip.g-PROVEEDOR, .g-PROVEEDOR { background: rgba(196, 181, 253, .12); color: #c4b5fd; }
 .chip.g-ADMIN, .g-ADMIN, .chip.g-NA, .g-NA { background: var(--o-surface-2); color: var(--o-ink-2); }
 .topbar .nav { background: transparent; border-bottom: 0; }
+
+/* Isotipo de Forseti en las barras (macro isotipo de _logo.html) */
+.iso-marca { width: 1.15em; height: 1.15em; fill: var(--o-accent); vertical-align: -.2em; margin-right: .45em; flex: none; }
+.brand, .marca, .logo-text { letter-spacing: -.03em; }

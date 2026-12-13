@@ -132,14 +132,7 @@ function pintarSelector() {
       <span class="l-est"><i></i>${esc(e.estTxt || EST[e.est])}</span></a></li>`)
     .join("");
   const listos = lista.filter((e) => e.est === "listo").length;
-  $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>${listos} de ${lista.length} pasos andando · cada uno deja su huella en el libro mayor`;
-  $("consola").innerHTML = [
-    `<span class="c-g">$</span> forseti libro verificar`,
-    `<span class="c-m">eventos</span>   ${n0(L.eventos)}`,
-    `<span class="c-m">cabeza</span>    ${esc(L.hash_cabeza)}…`,
-    `<span class="c-m">último</span>    ${esc(hace(L.ultimo_evento))}`,
-    L.cadena_ok ? `<span class="c-g">✓ cadena íntegra</span>: ningún registro fue alterado` : `<span class="c-r">✗ cadena rota</span>: revise el libro mayor`,
-  ].join("\n");
+  $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>${listos} de ${lista.length} pasos andando · cada uno queda en la actividad pública`;
   $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en el libro). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
   animarAlVer();
 }
@@ -185,7 +178,7 @@ function notaSesion(grupo) {
   if (!s.autenticado) return `Está viendo cifras públicas. <a href="/login">Ingrese</a> para actuar en este módulo.`;
   if (s.admin) return "Usted es administrador: puede hacer todo lo de este módulo.";
   if (s.grupo === grupo) return `Usted está en este grupo ${chipG(grupo)}`;
-  if (!s.grupo) return "Su usuario aún no tiene grupo: puede consultar. Un administrador lo asigna en el libro mayor.";
+  if (!s.grupo) return "Su usuario aún no tiene grupo: puede consultar. Un administrador lo asigna en Actividad → Grupos y permisos.";
   return `Usted está en ${chipG(s.grupo)}: aquí puede consultar; actuar le toca a ${esc(D.grupos[grupo].nombre)}. <a href="/${MOD[s.grupo]}">Ir a su módulo</a>`;
 }
 
@@ -197,15 +190,8 @@ function moduloGobierno() {
   const rubros = [...D.rubros].sort((a, b) => b.proyectos.precio_base - a.proyectos.precio_base);
   const maxR = Math.max(1, ...rubros.map((r) => r.proyectos.precio_base));
   return `
-    <h2 class="sec">Qué hace en este módulo</h2>
-    ${tareas("GOBIERNO", [
-      { t: "Reportar una necesidad", d: "Lo que falta en su municipio, por rubro", pag: "cupos", ico: "nota", quien: ["GOBIERNO", "NACION"] },
-      { t: "Proponer el rubro de un proceso", d: "Para que cuente en el tope correcto", pag: "libro", ico: "etiqueta", quien: ["GOBIERNO", "NACION"] },
-      { t: "Ver proveedores que encajan", d: "En el detalle de cada proceso, con su puntaje", pag: "libro", ico: "gente" },
-      { t: "Seguir sus procesos en el libro", d: "Historia y reservas de cada proceso", pag: "libro", ico: "libro" },
-    ])}
-    ${suParte("GOBIERNO")}
-    <h2 class="sec">Sus procesos en cifras</h2>
+
+    <h2 class="sec">Sus procesos en detalle</h2>
     ${kpis([
       ["Procesos de alcaldías y gobernaciones", n0(pg.n), `${n0(pg.abiertos)} abiertos en SECOP II`],
       ["Precio base publicado", cifra(pg.precio_base), "suma de sus procesos"],
@@ -241,15 +227,8 @@ function moduloNacion() {
   const sem = D.proveedores.por_semaforo || {};
   return `
     ${D.recalculo.sugerido ? `<div class="aviso pend"><h3>Hay un recálculo de topes sugerido</h3><ul>${D.recalculo.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><a class="btn-l" href="/cupos?m=nacion">Revisar los topes →</a></div>` : ""}
-    <h2 class="sec">Qué hace en este módulo</h2>
-    ${tareas("NACION", [
-      { t: "Aprobar topes y recalcular", d: "La propuesta difusa solo cambia con su aprobación", pag: "cupos", ico: "balanza", quien: ["NACION"] },
-      { t: "Verificar necesidades", d: "Lo que reportan alcaldías y gobernaciones", pag: "cupos", ico: "check", quien: ["NACION"] },
-      { t: "Revisar proveedores", d: "Debida diligencia y re-evaluación", pag: "macheo", ico: "gente", quien: ["NACION"] },
-      { t: "Traer procesos de SECOP II", d: "Sincroniza con datos.gov.co", pag: "libro", ico: "nube", quien: ["NACION"] },
-    ])}
-    ${suParte("NACION")}
-    <h2 class="sec">La plata de la emergencia</h2>
+
+    <h2 class="sec">La plata en detalle</h2>
     ${kpis([
       ["Presupuesto de la emergencia", cifra(P.total), `${P.actores} aportantes · ${cifra(P.dirigido)} dirigido`],
       ["Comprometido", cifra(P.obligado), `${pct(P.cobertura_pct)} de la necesidad`],
@@ -279,10 +258,8 @@ function moduloNacion() {
 }
 
 /* ── Módulo Proveedores ─────────────────────────────────────────── */
-function moduloProveedores() {
+function tarjetaEmpresa() {
   const s = D.sesion;
-  const M = D.macheo;
-  const tiles = [...D.grupos_proyectos].sort((a, b) => b.abiertos - a.abiertos);
   let empresa;
   if (s.empresa) {
     empresa = `<section class="tarjeta-s empresa" id="mi-empresa"><h2>${esc(s.empresa.razon_social)}</h2><p class="ayuda">Consultando su debida diligencia y sus proyectos…</p></section>`;
@@ -295,14 +272,15 @@ function moduloProveedores() {
       <p class="ayuda">Postule su empresa para ver los procesos que le encajan.${s.grupo === "NACION" || s.admin ? " La Nación revisa las empresas desde su módulo." : ""}</p>
       <div class="botones"><a class="btn-l" href="/postulacion">Postular una empresa</a>${s.grupo === "NACION" || s.admin ? '<a class="btn-l sec" href="/macheo?m=nacion">Proveedores postulados</a>' : ""}</div></section>`;
   }
+  return empresa;
+}
+
+function moduloProveedores() {
+  const M = D.macheo;
+  const tiles = [...D.grupos_proyectos].sort((a, b) => b.abiertos - a.abiertos);
   return `
-    ${empresa}
-    <h2 class="sec">Qué hace en este módulo</h2>
-    ${tareas("PROVEEDOR", [
-      { t: s.empresa ? "Continuar mi postulación" : "Postular mi empresa", d: "RUT, Cámara de Comercio y representantes", pag: "postulacion", ico: "doc" },
-      { t: "Ver mis proyectos recomendados", d: "Con el porqué de cada puntaje", pag: "macheo", ico: "estrella", quien: ["PROVEEDOR"] },
-    ])}
-    ${suParte("PROVEEDOR")}
+    <h2 class="sec">Cómo se recomiendan los proyectos</h2>
+
     <div class="dos-m">
       <section class="tarjeta-s"><h3>Cómo se le recomiendan proyectos</h3><p class="ayuda">Tres pasos, y cada recomendación dice por qué.</p>
         <ol class="tres">
@@ -333,11 +311,107 @@ async function cargarEmpresa() {
   }
 }
 
+/* ── Relato de cada módulo: cuatro pasos con su estado, su cifra y su acción ── */
+function relato(g) {
+  const P = D.presupuesto, R = D.proyectos, V = D.proveedores, N = D.necesidades, s = D.sesion;
+  const p1 = D.rubros.filter((r) => r.banda === "P1").length;
+  if (g === "GOBIERNO") {
+    const pg = R.por_grupo.GOBIERNO;
+    return [
+      { t: "Reporte lo que falta", txt: "Cada alcaldía o gobernación reporta sus necesidades por rubro: agua, vivienda, vías, salud. La Nación las verifica y entran al cálculo de los topes.",
+        cifra: cifra(P.necesidad), nota: `de necesidad en ${D.rubros.length} rubros${N.pendientes ? ` · ${n0(N.pendientes)} por verificar` : ""}`, est: N.pendientes ? "marcha" : "listo", estTxt: N.pendientes ? "Por verificar" : null,
+        cta: "Reportar una necesidad", href: "/cupos?m=gobierno", quien: ["GOBIERNO", "NACION"] },
+      { t: "Publique y clasifique sus procesos", txt: "Sus procesos del sismo en SECOP II llegan solos. Usted propone a qué rubro va cada uno, para que cuente en el tope correcto.",
+        cifra: n0(pg.n), nota: `procesos de alcaldías y gobernaciones · ${n0(R.sin_clasificar)} sin rubro`, est: R.n ? "listo" : "marcha",
+        cta: "Ver mis procesos", href: "/libro?m=gobierno", quien: ["GOBIERNO", "NACION"] },
+      { t: "Vea quién puede hacerlos", txt: "En cada proceso, Forseti le muestra qué empresas encajan, con su puntaje y el resultado de su debida diligencia.",
+        cifra: n0(V.habilitados), nota: `empresas habilitadas de ${n0(V.evaluados)} evaluadas`, est: V.evaluados ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas",
+        cta: "Ver proveedores por proceso", href: "/libro?m=gobierno" },
+      { t: "Siga cada peso", txt: "Las reservas de cupo y los pagos de sus procesos quedan en la actividad pública, encadenados uno tras otro.",
+        cifra: n0(D.reservas.n), nota: `reservas · ${cifra(D.reservas.monto)}`, est: D.reservas.n ? "listo" : "marcha",
+        cta: "Ver la actividad", href: "/libro?m=gobierno" },
+    ];
+  }
+  if (g === "NACION") {
+    return [
+      { t: "Reciba los aportes", txt: "UNGRD, Fondo Milagro, el Presupuesto General y los privados aportan a una misma bolsa. Cada aporte, general o dirigido, queda registrado.",
+        cifra: cifra(P.total), nota: `de ${P.actores} aportantes · ${cifra(P.dirigido)} dirigido`, est: P.total > 0 ? "listo" : "marcha",
+        cta: "Registrar un aporte", href: "/cupos?m=nacion", quien: ["NACION"] },
+      { t: "Fije los topes por prioridad", txt: "El motor difuso propone cuánto va a cada rubro según su urgencia y lo que falta. Nada cambia sin su aprobación.",
+        cifra: n0(p1), nota: `rubros en prioridad P1${D.recalculo.sugerido ? " · hay un recálculo sugerido" : ""}`, est: D.recalculo.sugerido ? "marcha" : "listo", estTxt: D.recalculo.sugerido ? "Recálculo sugerido" : null,
+        cta: "Revisar los topes", href: "/cupos?m=nacion", quien: ["NACION"] },
+      { t: "Verifique necesidades y proveedores", txt: "Confirme lo que reportan los territorios y revise la debida diligencia de cada empresa antes de que pueda contratar.",
+        cifra: n0(V.evaluados), nota: `empresas evaluadas${N.pendientes ? ` · ${n0(N.pendientes)} necesidades por verificar` : ""}`, est: V.evaluados && !N.pendientes ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas",
+        cta: "Revisar proveedores", href: "/macheo?m=nacion", quien: ["NACION"] },
+      { t: "Reserve el cupo antes de contratar", txt: "Cada compra reserva su cupo en el rubro. Si supera lo disponible, se bloquea antes de comprometer la plata.",
+        cifra: cifra(P.disponible), nota: `disponible en topes · ${n0(D.reservas.n)} reservas`, est: D.reservas.n ? "listo" : "marcha",
+        cta: "Reservar cupo", href: "/cupos?m=nacion", quien: ["NACION"] },
+    ];
+  }
+  const e = s.empresa;
+  return [
+    { t: "Registre su empresa", txt: "Solo personas jurídicas con NIT colombiano. Suba el RUT y el certificado de Cámara de Comercio; los representantes se llenan desde el RUT.",
+      cifra: e ? esc(e.estado || "borrador") : "4 pasos", nota: e ? `estado de la postulación de ${esc(e.razon_social)}` : "cuenta, empresa, representantes y envío", est: e && e.estado && e.estado !== "borrador" ? "listo" : "marcha", estTxt: e ? null : "Por hacer",
+      cta: e ? "Continuar mi postulación" : "Registrar mi empresa", href: "/postulacion" },
+    { t: "Pase la debida diligencia", txt: "Forseti consulta listas restrictivas (ONU, Procuraduría, Contraloría), la matrícula en RUES y su historia en SECOP II. Se hace una vez y queda registrada.",
+      cifra: n0(V.habilitados), nota: `empresas habilitadas de ${n0(V.evaluados)} evaluadas`, est: V.evaluados ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas",
+      cta: "Ver mi postulación", href: "/postulacion" },
+    { t: "Vea los proyectos que le encajan", txt: `Cada proceso abierto recibe un puntaje de 0 a 100 según su actividad, su experiencia, su objeto social y su cercanía. Se recomienda desde ${D.macheo.umbral}.`,
+      cifra: n0(R.abiertos), nota: `procesos abiertos en ${n0(D.grupos_proyectos.length)} grupos de proyectos`, est: R.abiertos ? "listo" : "marcha",
+      cta: "Ver mis proyectos", href: "/macheo?m=proveedores", quien: ["PROVEEDOR"] },
+    { t: "Postúlese y siga su estado", txt: "Su postulación a un proceso queda en la actividad pública con su puntaje. Así la entidad y la ciudadanía ven por qué usted encaja.",
+      cifra: n0(V.postulaciones), nota: "postulaciones registradas", est: V.postulaciones ? "listo" : "marcha",
+      cta: "Ver la actividad", href: "/libro?m=proveedores" },
+  ];
+}
+const EST_R = { listo: "Listo", marcha: "En marcha" };
+
+function pintarRelato(g) {
+  const pasosR = relato(g);
+  const s = D.sesion;
+  const stepper = `<ol class="l-stepper" aria-label="Recorrido del módulo">${pasosR
+    .map((p, i) => `<li class="${p.est}"><a href="#paso-${i + 1}"><span class="l-nodo">${p.est === "listo" ? "✓" : i + 1}</span><span class="l-st-t">${esc(p.t)}</span><span class="l-st-e">${esc(p.estTxt || EST_R[p.est])}</span></a></li>`)
+    .join("")}</ol>`;
+  const bloques = pasosR
+    .map((p, i) => {
+      const puede = !p.quien || s.admin || p.quien.includes(s.grupo);
+      const accion = puede
+        ? `<a class="l-btn" href="${p.href}">${esc(p.cta)}</a>`
+        : `<a class="l-btn sec" href="${p.href}">Ver</a><span class="l-lo-hace">Lo hace ${p.quien.map(chipG).join(" ")}</span>`;
+      return `<article class="l-relato aparece ${p.est}" id="paso-${i + 1}">
+        <div class="l-relato-txt"><span class="l-num">Paso 0${i + 1} · <span class="l-st-e">${esc(p.estTxt || EST_R[p.est])}</span></span>
+          <h3>${esc(p.t)}</h3><p>${esc(p.txt)}</p><div class="l-relato-acc">${accion}</div></div>
+        <div class="l-relato-dato"><b>${p.cifra}</b><span>${p.nota}</span></div>
+      </article>`;
+    })
+    .join("");
+  const empresa = g === "PROVEEDOR" && s.autenticado ? `<div class="l-empresa">${tarjetaEmpresa()}</div>` : "";
+  const detalle = { GOBIERNO: moduloGobierno, NACION: moduloNacion, PROVEEDOR: moduloProveedores }[g]();
+  return `<section class="l-sec l-sec-mod" id="recorrido"><div class="l-in">
+      <p class="l-tag">Su recorrido</p><h2 class="l-h2">Cuatro pasos, en orden.</h2>
+      ${stepper}${empresa}<div class="l-relatos">${bloques}</div></div></section>
+    <section class="l-sec l-detalle"><div class="l-in">
+      <p class="l-tag">En detalle</p>${detalle}</div></section>`;
+}
+
+function ctasModulo(g) {
+  const s = D.sesion;
+  if (g === "PROVEEDOR") {
+    if (!s.autenticado) return `<a class="l-btn" href="/postulacion">Registrar mi empresa</a><a class="l-btn sec" href="/login">Ya tengo cuenta</a>`;
+    return `<a class="l-btn" href="/postulacion">${s.empresa ? "Mi postulación" : "Registrar mi empresa"}</a><a class="l-btn sec" href="/macheo?m=proveedores">Proyectos que me encajan</a>`;
+  }
+  const primero = relato(g)[0];
+  if (!s.autenticado) return `<a class="l-btn" href="/login">Ingresar</a><a class="l-btn sec" href="#recorrido">Ver cómo funciona</a>`;
+  return `<a class="l-btn" href="${primero.href}">${esc(primero.cta)}</a><a class="l-btn sec" href="#recorrido">Ver el recorrido</a>`;
+}
+
 function pintarModulo(clave) {
   const g = GRUPO_DE[clave];
   $("nota-mod").innerHTML = notaSesion(g);
-  $("contenido").innerHTML = { GOBIERNO: moduloGobierno, NACION: moduloNacion, PROVEEDOR: moduloProveedores }[g]();
+  if ($("ctas-mod")) $("ctas-mod").innerHTML = ctasModulo(g);
+  $("contenido").innerHTML = pintarRelato(g);
   if (g === "PROVEEDOR") cargarEmpresa();
+  animarAlVer();
 }
 
 async function iniciar() {

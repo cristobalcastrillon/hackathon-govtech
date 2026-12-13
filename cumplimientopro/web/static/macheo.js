@@ -30,7 +30,7 @@ function pintarDiligencia(d) {
     : '<p class="muted">Sin hallazgos.</p>';
   const libro = d.libro
     ? `Registrada en el libro (evento ${NUM(0).format(d.libro.evaluado.seq)}, ${esc(fecha(d.libro.evaluado.creado))}) <span class="hash">evidencia sha256 ${esc(String(d.libro.evidence_hash || "").slice(0, 12))}…</span>`
-    : "Aún no está en el libro: se registra cuando termina la consulta de listas.";
+    : "Aún no está en la actividad: se registra cuando termina la consulta de listas.";
   $("dd").innerHTML = `
     <div style="margin-bottom:8px">${chipSemaforo(p.semaforo)} ${p.riesgo ? `<span class="chip r-${esc(p.riesgo)}">Riesgo ${esc(p.riesgo.toLowerCase())}</span>` : ""}
       ${p.requiere_aval ? '<span class="muted"> · se le recomiendan proyectos, pero cada postulación necesita el aval de un auditor</span>' : ""}</div>
@@ -103,9 +103,9 @@ function pintarRecomendados(d) {
   });
   document.querySelectorAll("[data-postular]").forEach((b) => {
     b.onclick = conAviso(async () => {
-      if (!confirm("¿Postularse a este proceso? Queda registrado en el libro mayor con su puntaje.")) return;
+      if (!confirm("¿Postularse a este proceso? Queda registrado en la actividad con su puntaje.")) return;
       const r = await api("POST", "/api/macheo/postular", { proyecto_id: b.dataset.postular });
-      aviso(`Postulación registrada en el libro (puntaje ${r.puntaje})`);
+      aviso(`Postulación registrada en la actividad (puntaje ${r.puntaje})`);
       await cargarPropio();
     });
   });

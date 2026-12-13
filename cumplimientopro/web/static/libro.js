@@ -34,7 +34,7 @@ function pctConf(c) {
 async function cargarResumen() {
   const v = await api("GET", "/api/caps");
   pintarNecesidad(v);
-  $("b-libro").textContent = `Libro ${v.libro} · versión ${v.version}`;
+  $("b-libro").textContent = `Registro ${v.libro} · versión ${v.version}`;
   $("b-sim").hidden = !v.simulado;
   v.rubros.forEach((r) => (NOMBRE_RUBRO[r.rubro_id] = r.nombre));
   pintarGrupos(v);
@@ -382,7 +382,7 @@ async function iniciar() {
         const bajados = v.descarga ? `SECOP II: ${NUM(0).format(v.descarga.conteo.descargados)} procesos revisados, ${NUM(0).format(v.descarga.conteo.proyectos)} del sismo. ` : "";
         const cambios = Object.entries(u.por_tipo).map(([t, n]) => `${NUM(0).format(n)} ${NOMBRE_EVENTO[t] || t}`).join(", ");
         await Promise.all([cargarResumen(), cargarFlujo(), cargarProyectos(), cargarEventos()]);
-        aviso(bajados + (u.eventos ? `Libro: ${cambios}` : "Sin cambios en el libro: ya tenía la última versión"));
+        aviso(bajados + (u.eventos ? `Actividad: ${cambios}` : "Sin cambios en la actividad: ya tenía la última versión"));
       } finally {
         b.disabled = false;
         b.textContent = antes;

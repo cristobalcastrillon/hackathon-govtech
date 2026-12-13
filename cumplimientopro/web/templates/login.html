@@ -72,13 +72,13 @@
   #loading { display: none; text-align: center; color: var(--o-ink-2); font-size: 14px; padding: 8px 0; }
   @media (max-width: 480px) { .card { padding: 32px 20px; } }
 </style>
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213c">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213d">
 </head>
-<body>
+{% from "_logo.html" import isotipo %}<body>
 <div class="card">
   <div class="logo">
     <div>
-      <div class="logo-text">Forseti</div>
+      <div class="logo-text">{{ isotipo("iso-marca") }}Forseti</div>
       <div class="logo-sub">Control previo del gasto</div>
     </div>
   </div>

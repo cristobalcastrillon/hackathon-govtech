@@ -50,7 +50,7 @@ MODULOS: dict[str, dict] = {
         "pestanas": [
             ("inicio", "/gobierno", "Inicio"),
             ("cupos", "/cupos", "Necesidades y rubros"),
-            ("libro", "/libro", "Procesos y libro mayor"),
+            ("libro", "/libro", "Procesos y actividad"),
         ],
         "hace": [
             "Reportar las necesidades de su territorio por rubro",
@@ -67,7 +67,7 @@ MODULOS: dict[str, dict] = {
         "pestanas": [
             ("inicio", "/nacion", "Inicio"),
             ("cupos", "/cupos", "Topes por rubro"),
-            ("libro", "/libro", "Libro mayor"),
+            ("libro", "/libro", "Actividad"),
             ("macheo", "/macheo", "Proveedores postulados"),
         ],
         "hace": [

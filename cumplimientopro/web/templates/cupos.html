@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cupos por rubro — Forseti</title>
 <link rel="stylesheet" href="/static/cupos.css?v=20261213j">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213c">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213d">
 </head>
 <body>
 {% include "_nav.html" %}
@@ -144,14 +144,14 @@
 
   <section class="panel">
     <div class="fila" style="justify-content:space-between">
-      <h2 style="margin:0">Libro de eventos (auditoría)</h2>
+      <h2 style="margin:0">Actividad (auditoría)</h2>
       <span id="cadena"></span>
     </div>
     <p class="muted" style="margin:6px 0 10px">Cada cambio queda con quién, cuándo y un hash SHA-256 encadenado al anterior. Si alguien altera un evento, la verificación falla.</p>
     <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
-    <details style="margin-top:14px"><summary>Abrir un libro nuevo</summary>
-      <p class="muted" style="margin:8px 0">El libro actual no se borra: queda guardado y encadenado. El escenario demo agrega operaciones <b>simuladas</b> sobre los datos reales.</p>
-      <div class="fila"><button class="btn btn-sec" type="button" data-libro="base" data-permiso="nuevo_libro">Libro nuevo con los datos base</button>
+    <details style="margin-top:14px"><summary>Abrir un registro nuevo</summary>
+      <p class="muted" style="margin:8px 0">El registro actual no se borra: queda guardado y encadenado. El escenario demo agrega operaciones <b>simuladas</b> sobre los datos reales.</p>
+      <div class="fila"><button class="btn btn-sec" type="button" data-libro="base" data-permiso="nuevo_libro">Registro nuevo con los datos base</button>
         <button class="btn btn-am" type="button" data-libro="demo" data-permiso="nuevo_libro">Libro nuevo con el escenario demo</button></div>
     </details>
   </section>
