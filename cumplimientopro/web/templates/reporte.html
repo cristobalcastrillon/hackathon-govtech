@@ -4,15 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Reporte Due Diligence — {{ nombre }} — Forseti</title>
-<link rel="stylesheet" href="/static/style.css?v=20261009a">
-<link rel="stylesheet" href="/static/reporte.css?v=20261009a">
+<link rel="stylesheet" href="/static/style.css?v=20261213j">
+<link rel="stylesheet" href="/static/reporte.css?v=20261213j">
 {%- set _rid = (reporte_id|default('')|string)|replace('"', '')|replace('\\', '') %}
 <style>
   @page {
-    @bottom-left { content: "Forseti{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: #425466; }
+    @bottom-left { content: "Forseti{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: var(--o-ink-2); }
   }
 </style>
-<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213c">
 </head>
 <body class="reporte-body">
 {#- ══════════════════════════════════════════════════════════════════
@@ -341,7 +341,7 @@
       Dictamen del auditor: <strong>{{ analisis_financiero.dictamen_auditor | replace('_',' ') | title }}</strong>.
       {% endif %}
       {% if analisis_financiero.nota_cifras %}
-      <div style="margin-top:6px;padding:6px 10px;background:rgba(234,179,8,.08);border-radius:4px;font-size:11px;color:#92400e">
+      <div style="margin-top:6px;padding:6px 10px;background:rgba(234,179,8,.08);border-radius:4px;font-size:11px;color:var(--o-warn)">
         <strong>&#9888; Nota sobre cifras:</strong> {{ analisis_financiero.nota_cifras }}
       </div>
       {% endif %}
@@ -350,10 +350,10 @@
     <!-- Score y Recomendaci&oacute;n -->
     <div style="display:flex;gap:16px;margin-bottom:16px;flex-wrap:wrap">
       <!-- Score crediticio -->
-      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid #e3e8ee;text-align:center;background:{% if (analisis_financiero.score_crediticio | f) >= 70 %}rgba(34,197,94,.05){% elif (analisis_financiero.score_crediticio | f) >= 40 %}rgba(234,179,8,.05){% else %}rgba(220,38,38,.05){% endif %}">
-        <div style="font-size:11px;color:#425466;text-transform:uppercase;margin-bottom:4px">Score Crediticio</div>
+      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid var(--o-line);text-align:center;background:{% if (analisis_financiero.score_crediticio | f) >= 70 %}rgba(34,197,94,.05){% elif (analisis_financiero.score_crediticio | f) >= 40 %}rgba(234,179,8,.05){% else %}rgba(220,38,38,.05){% endif %}">
+        <div style="font-size:11px;color:var(--o-ink-2);text-transform:uppercase;margin-bottom:4px">Score Crediticio</div>
         <div style="font-size:36px;font-weight:800;color:{% if (analisis_financiero.score_crediticio | f) >= 70 %}#15803d{% elif (analisis_financiero.score_crediticio | f) >= 40 %}#a16207{% else %}#dc2626{% endif %}">
-          {{ analisis_financiero.score_crediticio }}<span style="font-size:16px;color:#9ca3af">/100</span>
+          {{ analisis_financiero.score_crediticio }}<span style="font-size:16px;color:var(--o-ink-3)">/100</span>
         </div>
         <div style="font-size:12px;margin-top:4px;font-weight:600;color:{% if analisis_financiero.nivel_riesgo_crediticio == 'bajo' %}#15803d{% elif analisis_financiero.nivel_riesgo_crediticio == 'medio' %}#a16207{% elif analisis_financiero.nivel_riesgo_crediticio == 'alto' %}#dc2626{% else %}#7f1d1d{% endif %}">
           Riesgo {{ analisis_financiero.nivel_riesgo_crediticio | replace('_',' ') | upper }}
@@ -361,12 +361,12 @@
       </div>
 
       <!-- Monto sugerido -->
-      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid #e3e8ee;text-align:center;background:rgba(10,37,64,.03)">
-        <div style="font-size:11px;color:#425466;text-transform:uppercase;margin-bottom:4px">Monto M&aacute;ximo de Cr&eacute;dito Sugerido</div>
+      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid var(--o-line);text-align:center;background:rgba(255,255,255,.03)">
+        <div style="font-size:11px;color:var(--o-ink-2);text-transform:uppercase;margin-bottom:4px">Monto M&aacute;ximo de Cr&eacute;dito Sugerido</div>
         {% if analisis_financiero.recomendacion == 'no_otorgar_credito' %}
-        <div style="font-size:24px;font-weight:800;color:#dc2626">NO OTORGAR</div>
+        <div style="font-size:24px;font-weight:800;color:var(--o-bad)">NO OTORGAR</div>
         {% else %}
-        <div style="font-size:24px;font-weight:800;color:#0a2540">
+        <div style="font-size:24px;font-weight:800;color:var(--o-ink)">
           ${{ analisis_financiero.monto_maximo_credito_sugerido | money }}
         </div>
         {% endif %}
@@ -376,73 +376,73 @@
       </div>
 
       <!-- Nivel de riesgo -->
-      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid #e3e8ee;text-align:center;background:rgba(10,37,64,.03)">
-        <div style="font-size:11px;color:#425466;text-transform:uppercase;margin-bottom:4px">Endeudamiento</div>
+      <div style="flex:1;min-width:200px;padding:16px;border-radius:8px;border:1px solid var(--o-line);text-align:center;background:rgba(255,255,255,.03)">
+        <div style="font-size:11px;color:var(--o-ink-2);text-transform:uppercase;margin-bottom:4px">Endeudamiento</div>
         {% if analisis_financiero.indicadores %}
         <div style="font-size:28px;font-weight:800;color:{% if (analisis_financiero.indicadores.nivel_endeudamiento | f) > 70 %}#dc2626{% elif (analisis_financiero.indicadores.nivel_endeudamiento | f) > 50 %}#a16207{% else %}#15803d{% endif %}">
           {{ "%.1f" | format(analisis_financiero.indicadores.nivel_endeudamiento | f) }}%
         </div>
-        <div style="font-size:12px;margin-top:4px;color:#425466">Raz&oacute;n corriente: {{ "%.2f" | format(analisis_financiero.indicadores.razon_corriente | f) }}</div>
+        <div style="font-size:12px;margin-top:4px;color:var(--o-ink-2)">Raz&oacute;n corriente: {{ "%.2f" | format(analisis_financiero.indicadores.razon_corriente | f) }}</div>
         {% endif %}
       </div>
     </div>
 
     <!-- Justificaci&oacute;n del monto -->
     {% if analisis_financiero.justificacion_monto %}
-    <div style="padding:12px 16px;background:rgba(10,37,64,.03);border-radius:8px;margin-bottom:16px;border-left:3px solid #0a2540">
-      <div style="font-size:11px;color:#425466;text-transform:uppercase;margin-bottom:4px;font-weight:600">Justificaci&oacute;n del monto</div>
-      <div style="font-size:13px;color:#374151;line-height:1.6">{{ analisis_financiero.justificacion_monto }}</div>
+    <div style="padding:12px 16px;background:rgba(255,255,255,.03);border-radius:8px;margin-bottom:16px;border-left:3px solid var(--o-line-2)">
+      <div style="font-size:11px;color:var(--o-ink-2);text-transform:uppercase;margin-bottom:4px;font-weight:600">Justificaci&oacute;n del monto</div>
+      <div style="font-size:13px;color:var(--o-ink);line-height:1.6">{{ analisis_financiero.justificacion_monto }}</div>
     </div>
     {% endif %}
 
     {% if analisis_financiero.recomendacion_detalle %}
     <div style="padding:12px 16px;background:{% if analisis_financiero.recomendacion == 'no_otorgar_credito' %}rgba(220,38,38,.04){% elif analisis_financiero.recomendacion == 'otorgar_con_condiciones' %}rgba(234,179,8,.04){% else %}rgba(34,197,94,.04){% endif %};border-radius:8px;margin-bottom:16px;border-left:3px solid {% if analisis_financiero.recomendacion == 'no_otorgar_credito' %}#dc2626{% elif analisis_financiero.recomendacion == 'otorgar_con_condiciones' %}#a16207{% else %}#15803d{% endif %}">
-      <div style="font-size:11px;color:#425466;text-transform:uppercase;margin-bottom:4px;font-weight:600">Recomendaci&oacute;n</div>
-      <div style="font-size:13px;color:#374151;line-height:1.6">{{ analisis_financiero.recomendacion_detalle }}</div>
+      <div style="font-size:11px;color:var(--o-ink-2);text-transform:uppercase;margin-bottom:4px;font-weight:600">Recomendaci&oacute;n</div>
+      <div style="font-size:13px;color:var(--o-ink);line-height:1.6">{{ analisis_financiero.recomendacion_detalle }}</div>
     </div>
     {% endif %}
 
     <!-- Indicadores financieros -->
     {% if analisis_financiero.indicadores %}
     <div style="margin-bottom:16px">
-      <h3 style="font-size:14px;color:#0a2540;margin:12px 0 8px;font-weight:700">Indicadores Financieros</h3>
+      <h3 style="font-size:14px;color:var(--o-ink);margin:12px 0 8px;font-weight:700">Indicadores Financieros</h3>
       <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));gap:8px">
         {% set ind = analisis_financiero.indicadores %}
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">Raz&oacute;n Corriente</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">Raz&oacute;n Corriente</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.razon_corriente | f) >= 1.5 %}#15803d{% elif (ind.razon_corriente | f) >= 1.0 %}#a16207{% else %}#dc2626{% endif %}">{{ "%.2f" | format(ind.razon_corriente | f) }}</div>
         </div>
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">Prueba &Aacute;cida</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">Prueba &Aacute;cida</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.prueba_acida | f) >= 1.0 %}#15803d{% elif (ind.prueba_acida | f) >= 0.7 %}#a16207{% else %}#dc2626{% endif %}">{{ "%.2f" | format(ind.prueba_acida | f) }}</div>
         </div>
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">Endeudamiento</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">Endeudamiento</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.nivel_endeudamiento | f) <= 50 %}#15803d{% elif (ind.nivel_endeudamiento | f) <= 70 %}#a16207{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.nivel_endeudamiento | f) }}%</div>
         </div>
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">Margen Bruto</div>
-          <div style="font-size:16px;font-weight:700;color:#0a2540">{{ "%.1f" | format(ind.margen_bruto | f) }}%</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">Margen Bruto</div>
+          <div style="font-size:16px;font-weight:700;color:var(--o-ink)">{{ "%.1f" | format(ind.margen_bruto | f) }}%</div>
         </div>
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">Margen Operacional</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">Margen Operacional</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.margen_operacional | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.margen_operacional | f) }}%</div>
         </div>
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">Margen Neto</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">Margen Neto</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.margen_neto | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.margen_neto | f) }}%</div>
         </div>
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">ROE</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">ROE</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.roe | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.roe | f) }}%</div>
         </div>
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">ROA</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">ROA</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.roa | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">{{ "%.1f" | format(ind.roa | f) }}%</div>
         </div>
         {% if ind.capital_trabajo_neto %}
         <div style="padding:10px 12px;border:1px solid #f0f0f0;border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">Capital de Trabajo</div>
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">Capital de Trabajo</div>
           <div style="font-size:16px;font-weight:700;color:{% if (ind.capital_trabajo_neto | f) > 0 %}#15803d{% else %}#dc2626{% endif %}">${{ ind.capital_trabajo_neto | money }}</div>
         </div>
         {% endif %}
@@ -453,7 +453,7 @@
     <!-- Datos de periodos -->
     {% if analisis_financiero.periodos and analisis_financiero.periodos | length > 0 %}
     <div style="margin-bottom:16px">
-      <h3 style="font-size:14px;color:#0a2540;margin:12px 0 8px;font-weight:700">Resumen por Periodo</h3>
+      <h3 style="font-size:14px;color:var(--o-ink);margin:12px 0 8px;font-weight:700">Resumen por Periodo</h3>
       <div class="rpt-table-scroll">
         <table class="rpt-results-table" style="font-size:12px">
           <tr>
@@ -467,7 +467,7 @@
           <tr><td><strong>Pasivos Totales</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.pasivos_totales | money }}</td>{% endfor %}</tr>
           <tr><td>&nbsp;&nbsp;Corrientes</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.pasivos_corrientes | money }}</td>{% endfor %}</tr>
           <tr><td><strong>Patrimonio</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.patrimonio | money }}</td>{% endfor %}</tr>
-          <tr style="border-top:2px solid #e3e8ee"><td><strong>Ingresos</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.ingresos | money }}</td>{% endfor %}</tr>
+          <tr style="border-top:2px solid var(--o-line)"><td><strong>Ingresos</strong></td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.ingresos | money }}</td>{% endfor %}</tr>
           <tr><td>Utilidad Bruta</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right">${{ p.utilidad_bruta | money }}</td>{% endfor %}</tr>
           <tr><td>Utilidad Operacional</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right;color:{% if p.utilidad_operacional and p.utilidad_operacional < 0 %}#dc2626{% else %}#374151{% endif %}">${{ p.utilidad_operacional | money }}</td>{% endfor %}</tr>
           <tr style="font-weight:700"><td>Utilidad Neta</td>{% for p in analisis_financiero.periodos %}<td style="text-align:right;color:{% if p.utilidad_neta and p.utilidad_neta < 0 %}#dc2626{% else %}#15803d{% endif %}">${{ p.utilidad_neta | money }}</td>{% endfor %}</tr>
@@ -479,16 +479,16 @@
     <!-- Variaciones sospechosas -->
     {% if analisis_financiero.variaciones_sospechosas %}
     <div style="margin-bottom:16px">
-      <h3 style="font-size:14px;color:#0a2540;margin:12px 0 8px;font-weight:700">
-        <span style="color:#dc2626">&#9888;</span> Variaciones Sospechosas Detectadas
+      <h3 style="font-size:14px;color:var(--o-ink);margin:12px 0 8px;font-weight:700">
+        <span style="color:var(--o-bad)">&#9888;</span> Variaciones Sospechosas Detectadas
       </h3>
       {% for v in analisis_financiero.variaciones_sospechosas %}
       <div style="padding:10px 14px;margin-bottom:6px;border-radius:6px;border:1px solid {% if v.severidad == 'alta' %}#fecaca{% elif v.severidad == 'media' %}#fef08a{% else %}#e3e8ee{% endif %};border-left:3px solid {% if v.severidad == 'alta' %}#dc2626{% elif v.severidad == 'media' %}#a16207{% else %}#9ca3af{% endif %};background:{% if v.severidad == 'alta' %}rgba(220,38,38,.03){% elif v.severidad == 'media' %}rgba(234,179,8,.03){% else %}#fafafa{% endif %}">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
-          <strong style="font-size:12px;color:#0a2540">{{ v.indicador }}</strong>
-          <span style="font-size:10px;padding:2px 8px;border-radius:4px;font-weight:600;{% if v.severidad == 'alta' %}background:#fecaca;color:#991b1b{% elif v.severidad == 'media' %}background:#fef08a;color:#854d0e{% else %}background:#f3f4f6;color:#425466{% endif %}">{{ v.severidad | upper }}</span>
+          <strong style="font-size:12px;color:var(--o-ink)">{{ v.indicador }}</strong>
+          <span style="font-size:10px;padding:2px 8px;border-radius:4px;font-weight:600;{% if v.severidad == 'alta' %}background:var(--o-bad-bg);color:var(--o-bad){% elif v.severidad == 'media' %}background:var(--o-warn-bg);color:var(--o-warn){% else %}background:var(--o-surface-2);color:var(--o-ink-2){% endif %}">{{ v.severidad | upper }}</span>
         </div>
-        <div style="font-size:12px;color:#425466;line-height:1.4">{{ v.descripcion }}</div>
+        <div style="font-size:12px;color:var(--o-ink-2);line-height:1.4">{{ v.descripcion }}</div>
       </div>
       {% endfor %}
     </div>
@@ -498,17 +498,17 @@
     <div class="rpt-grid-2">
       {% if analisis_financiero.fortalezas %}
       <div style="padding:12px;border-radius:8px;border:1px solid #bbf7d0;background:rgba(34,197,94,.03)">
-        <div style="font-size:12px;font-weight:700;color:#15803d;margin-bottom:6px">&#10004; Fortalezas</div>
+        <div style="font-size:12px;font-weight:700;color:var(--o-ok);margin-bottom:6px">&#10004; Fortalezas</div>
         {% for f in analisis_financiero.fortalezas %}
-        <div style="font-size:12px;color:#374151;padding:2px 0">&bull; {{ f }}</div>
+        <div style="font-size:12px;color:var(--o-ink);padding:2px 0">&bull; {{ f }}</div>
         {% endfor %}
       </div>
       {% endif %}
       {% if analisis_financiero.debilidades %}
       <div style="padding:12px;border-radius:8px;border:1px solid #fecaca;background:rgba(220,38,38,.03)">
-        <div style="font-size:12px;font-weight:700;color:#dc2626;margin-bottom:6px">&#10008; Debilidades</div>
+        <div style="font-size:12px;font-weight:700;color:var(--o-bad);margin-bottom:6px">&#10008; Debilidades</div>
         {% for d in analisis_financiero.debilidades %}
-        <div style="font-size:12px;color:#374151;padding:2px 0">&bull; {{ d }}</div>
+        <div style="font-size:12px;color:var(--o-ink);padding:2px 0">&bull; {{ d }}</div>
         {% endfor %}
       </div>
       {% endif %}
@@ -516,9 +516,9 @@
 
     <!-- Notas relevantes -->
     {% if analisis_financiero.notas_relevantes %}
-    <div style="padding:10px 14px;background:#fafafa;border-radius:6px;border:1px solid #e3e8ee">
-      <div style="font-size:10px;color:#425466;text-transform:uppercase;margin-bottom:4px;font-weight:600">Notas Relevantes</div>
-      <div style="font-size:12px;color:#374151;line-height:1.5">{{ analisis_financiero.notas_relevantes }}</div>
+    <div style="padding:10px 14px;background:var(--o-surface-2);border-radius:6px;border:1px solid var(--o-line)">
+      <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase;margin-bottom:4px;font-weight:600">Notas Relevantes</div>
+      <div style="font-size:12px;color:var(--o-ink);line-height:1.5">{{ analisis_financiero.notas_relevantes }}</div>
     </div>
     {% endif %}
   </section>

@@ -19,8 +19,8 @@ const ICO = {
 };
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ""}</svg>`;
 const NOMBRE_ACTOR = { FONDO_MILAGRO: "Fondo Milagro", PUBLICO: "Público", PRIVADO: "Privado", ONG: "ONG" };
-const COLOR_ACTOR = { FONDO_MILAGRO: "#635bff", PUBLICO: "#0a2540", PRIVADO: "#0098b8", ONG: "#15803d" };
-const COLOR_COMP = { actividad: "#635bff", experiencia: "#0a2540", texto: "#0098b8", cercania: "#8792a2" };
+const COLOR_ACTOR = { FONDO_MILAGRO: "#0f9d6e", PUBLICO: "#2563eb", PRIVADO: "#0e7490", ONG: "#7c3aed" };
+const COLOR_COMP = { actividad: "#0f9d6e", experiencia: "#2563eb", texto: "#0e7490", cercania: "#52525b" };
 const NOMBRE_COMP = { actividad: "Actividad CIIU", experiencia: "Experiencia", texto: "Objeto social", cercania: "Cercanía" };
 
 /* "$16,3 billones", "$463 mil millones", "$612 millones" */
@@ -213,17 +213,17 @@ function moduloGobierno() {
       ["Procesos sin rubro", n0(D.proyectos.sin_clasificar), "proponga el rubro para que cuenten en el tope"],
     ])}
     <div class="dos-m">
-      <section class="tarjeta-s"><h3>Procesos por departamento</h3><p class="ayuda">Publicados desde el sismo. <i class="ley-c" style="background:#635bff"></i>Alcaldías y gobernaciones <i class="ley-c" style="background:#0a2540"></i>Entidades nacionales</p>
+      <section class="tarjeta-s"><h3>Procesos por departamento</h3><p class="ayuda">Publicados desde el sismo. <i class="ley-c" style="background:var(--o-cta)"></i>Alcaldías y gobernaciones <i class="ley-c" style="background:var(--o-accent)"></i>Entidades nacionales</p>
         <div class="barras">${deptos
           .slice(0, 8)
           .map((d) => `<div class="fb"><span class="nom" title="${esc(d.departamento)}">${esc(d.departamento)}</span>
-            <div class="pista" style="width:${(100 * d.n) / maxD}%"><span style="width:${(100 * d.GOBIERNO) / d.n}%;background:#635bff"></span><span style="width:${(100 * d.NACION) / d.n}%;background:#0a2540"></span></div>
+            <div class="pista" style="width:${(100 * d.n) / maxD}%"><span style="width:${(100 * d.GOBIERNO) / d.n}%;background:var(--o-cta)"></span><span style="width:${(100 * d.NACION) / d.n}%;background:var(--o-accent)"></span></div>
             <span class="val">${n0(d.n)}</span></div>`)
           .join("")}</div></section>
       <section class="tarjeta-s"><h3>A qué rubro van los procesos</h3><p class="ayuda">Precio base publicado por rubro (todas las entidades).</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)}">${esc(r.nombre)}</span>
-            <div class="pista"><span style="width:${(100 * r.proyectos.precio_base) / maxR}%;background:#635bff"></span></div>
+            <div class="pista"><span style="width:${(100 * r.proyectos.precio_base) / maxR}%;background:var(--o-cta)"></span></div>
             <span class="val">${corta(r.proyectos.precio_base)}</span></div>`)
           .join("")}</div>
         <p class="ayuda" style="margin-top:10px">${n0(D.proyectos.sin_clasificar)} procesos aún sin rubro.</p></section>
@@ -260,19 +260,19 @@ function moduloNacion() {
       <section class="tarjeta-s"><h3>Tope y comprometido por rubro</h3><p class="ayuda">Por prioridad difusa (P1 = más urgente). La barra es el tope; lo oscuro, lo ya comprometido.</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)} · puntaje ${r.puntaje}"><span class="banda ${esc(r.banda)}">${esc(r.banda)}</span>${esc(r.nombre)}</span>
-            <div class="pista" style="width:${Math.max(4, (100 * r.tope) / maxT)}%;background:#dcdaff"><span style="width:${r.tope ? Math.min(100, (100 * r.obligado) / r.tope) : 0}%;background:#0a2540"></span></div>
+            <div class="pista" style="width:${Math.max(4, (100 * r.tope) / maxT)}%;background:rgba(0,229,153,.16)"><span style="width:${r.tope ? Math.min(100, (100 * r.obligado) / r.tope) : 0}%;background:var(--o-accent)"></span></div>
             <span class="val">${corta(r.tope)}</span></div>`)
           .join("")}</div>
-        ${alerta.length ? `<p class="ayuda" style="margin-top:10px;color:var(--rojo)">En alerta: ${alerta.map((r) => esc(r.nombre) + " (" + esc(r.estado) + ")").join(", ")}</p>` : ""}</section>
+        ${alerta.length ? `<p class="ayuda" style="margin-top:10px;color:var(--o-bad)">En alerta: ${alerta.map((r) => esc(r.nombre) + " (" + esc(r.estado) + ")").join(", ")}</p>` : ""}</section>
       <section class="tarjeta-s"><h3>De dónde viene la plata</h3><p class="ayuda">Aportes por tipo de actor.</p>
-        <div class="apila">${actores.map(([t, v]) => `<span style="width:${(100 * v) / totA}%;background:${COLOR_ACTOR[t] || "#8792a2"}" title="${esc(NOMBRE_ACTOR[t] || t)}: ${cifra(v)}">${(100 * v) / totA > 14 ? esc(NOMBRE_ACTOR[t] || t) : ""}</span>`).join("")}</div>
-        <div class="ley">${actores.map(([t, v]) => `<span><i style="background:${COLOR_ACTOR[t] || "#8792a2"}"></i>${esc(NOMBRE_ACTOR[t] || t)} ${cifra(v)}</span>`).join("")}</div>
+        <div class="apila">${actores.map(([t, v]) => `<span style="width:${(100 * v) / totA}%;background:${COLOR_ACTOR[t] || "#52525b"}" title="${esc(NOMBRE_ACTOR[t] || t)}: ${cifra(v)}">${(100 * v) / totA > 14 ? esc(NOMBRE_ACTOR[t] || t) : ""}</span>`).join("")}</div>
+        <div class="ley">${actores.map(([t, v]) => `<span><i style="background:${COLOR_ACTOR[t] || "#52525b"}"></i>${esc(NOMBRE_ACTOR[t] || t)} ${cifra(v)}</span>`).join("")}</div>
         <h3 style="margin-top:20px">Proveedores y reservas</h3>
         <div class="mini">
           <div><b>${n0(D.proveedores.evaluados)}</b>evaluados</div>
-          <div><b style="color:var(--verde)">${n0(sem.PASS || 0)}</b>habilitados</div>
-          <div><b style="color:var(--ambar)">${n0(sem.SOFT_ALERT_AUDIT || 0)}</b>con aval</div>
-          <div><b style="color:var(--rojo)">${n0(sem.HARD_BLOCK || 0)}</b>bloqueados</div>
+          <div><b style="color:var(--o-ok)">${n0(sem.PASS || 0)}</b>habilitados</div>
+          <div><b style="color:var(--o-warn)">${n0(sem.SOFT_ALERT_AUDIT || 0)}</b>con aval</div>
+          <div><b style="color:var(--o-bad)">${n0(sem.HARD_BLOCK || 0)}</b>bloqueados</div>
           <div><b>${n0(D.reservas.n)}</b>reservas</div>
         </div></section>
     </div>`;

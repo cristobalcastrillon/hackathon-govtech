@@ -4,7 +4,7 @@ let PROPIO = false;
 let GRUPO = "";
 
 const NOMBRE_COMP = { actividad: "Actividad (CIIU)", experiencia: "Experiencia SECOP", texto: "Objeto social", cercania: "Cercanía" };
-const COLOR_COMP = { actividad: "#2d5080", experiencia: "#15803d", texto: "#b45309", cercania: "#7c3aed" };
+const COLOR_COMP = { actividad: "#0f9d6e", experiencia: "#2563eb", texto: "#b45309", cercania: "#7c3aed" };
 
 function barraPuntaje(r) {
   const partes = Object.entries(r.componentes)
