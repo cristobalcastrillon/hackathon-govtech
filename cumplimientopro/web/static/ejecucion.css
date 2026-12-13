@@ -3,9 +3,11 @@ body[data-modo] {
   /* Series de la curva S (paleta validada sobre --o-surface #111214: ΔE CVD 27,5, contraste ≥ 3:1) */
   --serie-1: #338ced; /* avance aprobado */
   --serie-2: #e76624; /* pagado */
-  --serie-3: #00a888; /* gastado según la empresa (los tres validados juntos, todos los pares) */
+  --serie-3: #00a888; /* gastado o avance según la empresa (los tres validados juntos, todos los pares) */
+  /* facturado: va entre la serie 3 y la 1 (pares vecinos validados: ΔE CVD ≥ 11,1 y normal ≥ 21) */
+  --serie-4: #d28e05;
 }
-@media print { body[data-modo] { --serie-1: #257de0; --serie-2: #f47230; --serie-3: #00b894; } }
+@media print { body[data-modo] { --serie-1: #257de0; --serie-2: #f47230; --serie-3: #00b894; --serie-4: #f2a600; } }
 
 .ej-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0 16px; }
 .ej-kpi { background: var(--o-surface); border: 1px solid var(--o-line); border-radius: 10px; padding: 12px 14px;
@@ -276,4 +278,37 @@ td.f-mini span { display: block; height: 8px; min-width: 2px; border-radius: 0 3
   .ej-kpi:hover, .ej-alertas li:hover { transform: none !important; }
   #resumen:not([hidden]), .page > .panel:not([hidden]), #detalle:not([hidden]),
   [role="tabpanel"]:not([hidden]), .g-barra, .g-hecho, .g-rev, .g-atraso, .f-barra, td.f-mini span { animation: none !important; }
+}
+
+/* Facturas: validador, prueba en el libro, verificador e integridad */
+.ej-validador { list-style: none; margin: 10px 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.ej-validador li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px; align-items: start; padding: 5px 8px; border-radius: 6px; background: var(--o-surface); border: 1px solid var(--o-line); }
+.ej-validador .ej-marca { font-weight: 700; text-align: center; color: var(--o-ink-2); }
+.ej-validador li.bien .ej-marca { color: var(--o-ok); }
+.ej-validador li.alerta { border-color: rgba(251, 191, 36, .36); }
+.ej-validador li.alerta .ej-marca { color: var(--o-warn, #fbbf24); }
+.ej-validador li.mal { border-color: rgba(248, 113, 113, .42); }
+.ej-validador li.mal .ej-marca { color: var(--o-bad); }
+.ej-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ej-mas { margin: 6px 0 10px; }
+.ej-mas > summary { cursor: pointer; color: var(--o-ink-2); font-size: 13px; padding: 4px 0; }
+.ej-mas > summary:focus-visible { outline: 2px solid var(--o-focus, #60a5fa); outline-offset: 2px; border-radius: 4px; }
+.ej-libro-prueba { font-size: 12px; color: var(--o-ink-2); margin: 6px 0 4px; overflow-wrap: anywhere; }
+.ej-libro-prueba code, .ej-verif-r code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--o-ink); background: var(--o-surface); padding: 1px 4px; border-radius: 4px; }
+.ej-pasos { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.ej-verif-r { border-radius: 8px; padding: 10px 12px; margin-top: 4px; border: 1px solid var(--o-line); background: var(--o-surface-2); font-size: 13px; }
+.ej-verif-r.nuevo { border-color: rgba(52, 211, 153, .32); }
+.ej-verif-r.ya { border-color: rgba(251, 191, 36, .36); }
+.ej-verif-r ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 4px; }
+.ej-verif-r p { margin: 4px 0; }
+.ej-gemelos { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+#panel-integridad h3 { margin: 16px 0 6px; font-size: 15px; }
+.ej-reglas { list-style: none; margin: 4px 0 12px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.ej-reglas li { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr) 130px; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 6px; background: var(--o-surface-2); border: 1px solid var(--o-line); }
+.ej-reglas-n { text-align: right; font-variant-numeric: tabular-nums; }
+.ej-reglas-n.hay { color: var(--o-bad); font-weight: 600; }
+@media (max-width: 640px) {
+  .ej-reglas li { grid-template-columns: 1fr; gap: 2px; }
+  .ej-reglas-n { text-align: left; }
+  [data-seccion="precios"] td:first-child { min-width: 170px; }
 }

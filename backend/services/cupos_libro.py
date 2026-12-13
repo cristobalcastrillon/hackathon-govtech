@@ -33,6 +33,7 @@ import contextlib
 import copy
 import hashlib
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -49,8 +50,11 @@ from backend.services import pmo
 from decimal import ROUND_HALF_UP, Decimal
 
 from backend.services import dian_mock as dm
+from backend.services import integridad as ig
 from backend.services import price_benchmark as pb
 from backend.services import proyectos as pr
+
+log = logging.getLogger(__name__)
 
 MILLON = 1_000_000
 MONTO_MAXIMO = 10**16  # tope de cordura: 10.000 billones de pesos
@@ -103,6 +107,10 @@ TIPO_LEDGER = {
     # Precio de cada factura frente a la Tienda Virtual del Estado (bloque B4) y su aval.
     "PRECIOS_REVISADOS": "RECEIPT_GEE",
     "PRECIOS_AVALADOS": "RECEIPT_GEE",
+    # Intento que una regla de integridad bloqueó (factura o archivo repetido, proceso duplicado, sin
+    # capacidad residual…). El vocabulario canónico no tiene un evento de rechazo: se propone VENDOR_VET
+    # porque es la verificación de lo que intentó un actor.
+    "BLOQUEO_REGISTRADO": "VENDOR_VET",
 }
 # Eventos que cambian la propuesta y justifican pedir una nueva aprobación
 MOTIVO_RECALCULO = {
@@ -269,11 +277,21 @@ class ErrorCupo(Exception):
         "UPSTREAM": 502,
     }
 
-    def __init__(self, code: str, message: str, details: dict | None = None):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        details: dict | None = None,
+        *,
+        regla: str | None = None,
+        objeto: str | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
         self.details = details or {}
+        # Regla de integridad (integridad.REGLAS) que bloqueó: el intento queda en el libro.
+        self.regla, self.objeto = regla, objeto
 
     @property
     def http_status(self) -> int:
@@ -490,7 +508,16 @@ def _estado_vacio() -> dict:
         "contratos": {},
         "fuente_proyectos": None,
         "ultima_sincronizacion": None,
+        "gemelos": None,  # procesos duplicados: se calculan al pedirlos (gemelos_de)
+        "bloqueos": [],
     }
+
+
+def gemelos_de(estado: dict) -> dict[str, list[str]]:
+    """Procesos duplicados de SECOP II (integridad.procesos_duplicados), una vez por estado."""
+    if estado.get("gemelos") is None:
+        estado["gemelos"] = ig.procesos_duplicados(estado["proyectos"])
+    return estado["gemelos"]
 
 
 def aplicar_evento(estado: dict, ev: dict) -> None:
@@ -617,6 +644,7 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
             "actualizado": None,
         }
         estado["fuente_proyectos"] = p["fuente"]
+        estado["gemelos"] = None
     elif tipo == "PROYECTO_ACTUALIZADO":
         proyecto = estado["proyectos"][p["proyecto_id"]]
         for campo, (_antes, despues) in p["cambios"].items():
@@ -628,6 +656,7 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
             proyecto["rubro_id"] = p["clasificacion"]["rubro_id"]
         proyecto["actualizado"] = {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]}
         estado["fuente_proyectos"] = p["fuente"]
+        estado["gemelos"] = None
     elif tipo == "PROYECTOS_SINCRONIZADOS":
         estado["fuente_proyectos"] = p["fuente"]
         estado["ultima_sincronizacion"] = {
@@ -635,6 +664,7 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
             "creado": ev["creado"],
             "seq": ev["seq"],
             **{k: p[k] for k in ("en_archivo", "registrados", "actualizados", "ausentes")},
+            "duplicados": p.get("duplicados"),
         }
     elif tipo == "PROYECTO_RECLASIFICADO":
         proyecto = estado["proyectos"][p["proyecto_id"]]
@@ -681,6 +711,22 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
         }
     elif tipo in EVENTOS_CONTRATO:
         _aplicar_contrato(estado, ev)
+    elif tipo == "BLOQUEO_REGISTRADO":
+        campos = (
+            "regla",
+            "operacion",
+            "motivo",
+            "objeto",
+            "contrato_id",
+            "proyecto_id",
+            "nit",
+            "detalles",
+            "grupo_actor",
+        )
+        estado["bloqueos"].append(
+            {k: p.get(k) for k in campos}
+            | {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"], "hash": ev["hash"]}
+        )
     else:
         raise ValueError(f"Tipo de evento desconocido: {tipo}")
 
@@ -735,7 +781,9 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
     c = estado["contratos"][p["contrato_id"]]
     if tipo == "DOCUMENTO_CARGADO":
         c["documentos"].append(
-            {k: p.get(k) for k in ("hash", "tipo_documento", "bytes", "mime", "hito_id", "autor")} | quien
+            {k: p.get(k) for k in ("hash", "tipo_documento", "bytes", "mime", "hito_id", "autor")}
+            | quien
+            | {"evento_hash": ev["hash"]}
         )
     elif tipo == "AVANCE_REPORTADO":
         c["avances"][p["avance_id"]] = {
@@ -769,9 +817,14 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
     elif tipo == "PRECIOS_REVISADOS":
         campos = ("revision_id", "documento", "semaforo", "puntaje", "valor_total", "sobrecosto_estimado", "items")
         c.setdefault("revisiones_precio", {})[p["revision_id"]] = {
-            **{k: p.get(k) for k in campos + ("sin_referencia", "fuente", "semaforo_precio", "factura", "dian", "motivos")},
+            **{
+                k: p.get(k)
+                for k in campos
+                + ("sin_referencia", "fuente", "semaforo_precio", "factura", "dian", "motivos", "validacion", "avance")
+            },
             "aval": None,
             **quien,
+            "evento_hash": ev["hash"],
         }
     elif tipo == "PRECIOS_AVALADOS":
         r = c["revisiones_precio"][p["revision_id"]]
@@ -1236,6 +1289,11 @@ class Libro:
                     for tipo, payload in self._preparar(operacion, estado, datos, usuario):
                         self._escribir(conn, estado, estado["libro"], tipo, payload, usuario)
                 conn.execute("COMMIT")
+            except ErrorCupo as e:
+                conn.execute("ROLLBACK")
+                if e.regla and operacion != "nuevo_libro":
+                    self._registrar_bloqueo(conn, operacion, datos, e, usuario)
+                raise
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
@@ -1251,6 +1309,67 @@ class Libro:
             "por_tipo": {t: escritos.count(t) for t in dict.fromkeys(escritos)},
         }
         return vista
+
+    # Detalles del error que pueden ir al libro con el bloqueo: identificadores y montos, nada más.
+    _DETALLES_BLOQUEO = (
+        "contrato_id",
+        "revision_id",
+        "gemelos",
+        "contratos",
+        "valor",
+        "valor_contrato",
+        "valor_factura",
+        "facturado",
+        "pagado_con_factura",
+        "capacidad_financiera",
+        "comprometido",
+        "disponible",
+        "precio_base",
+    )
+
+    def _registrar_bloqueo(self, conn, operacion: str, datos: dict, e: ErrorCupo, usuario: str) -> None:
+        """Escribe BLOQUEO_REGISTRADO: una vez por persona, operación, regla y objeto (los reintentos no llenan el libro)."""
+        objeto = str(e.objeto or "")[:200]
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.Error:
+            log.exception("No se pudo abrir la transacción para registrar el bloqueo %s", e.regla)
+            return
+        try:
+            estado = self._estado_en(conn, usuario)
+            clave = (e.regla, operacion, objeto, usuario)
+            repetido = any((b["regla"], b["operacion"], b["objeto"], b["usuario"]) == clave for b in estado["bloqueos"])
+            if not repetido:
+                detalles = {
+                    k: v
+                    for k, v in e.details.items()
+                    if k in self._DETALLES_BLOQUEO
+                    and (
+                        (isinstance(v, (int, str)) and not isinstance(v, bool))
+                        or (isinstance(v, list) and all(isinstance(x, str) for x in v))
+                    )
+                }
+                payload = {
+                    "regla": e.regla,
+                    "nombre": ig.REGLAS.get(e.regla, e.regla),
+                    "operacion": operacion,
+                    "motivo": e.message[:400],
+                    "objeto": objeto,
+                    "detalles": detalles,
+                    **{k: datos[k][:60] for k in ("contrato_id", "proyecto_id") if isinstance(datos.get(k), str)},
+                }
+                if isinstance(datos.get("nit"), str) and _NIT.match(datos["nit"]):
+                    payload["nit"] = datos["nit"]
+                self._escribir(conn, estado, estado["libro"], "BLOQUEO_REGISTRADO", payload, usuario)
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            log.exception("No se pudo registrar el bloqueo %s", e.regla)
+
+    @staticmethod
+    def _contrato_activo(estado: dict, proyecto: dict) -> dict | None:
+        c = estado["contratos"].get(proyecto.get("contrato_id") or "")
+        return c if c and c["estado"] != "CANCELLED" else None
 
     def _estado_en(self, conn, usuario: str = "sistema") -> dict:
         libro = self._libro_actual(conn)
@@ -1384,6 +1503,7 @@ class Libro:
         """Proyectos del libro con filtros, del más costoso al menos costoso."""
         estado = self.estado()
         reservado = _reservado_por_proyecto(estado)
+        gemelos = gemelos_de(estado)
         buscado = pr.normalizar(texto) if texto else ""
         todos = sorted(estado["proyectos"].values(), key=lambda p: (-p["precio_base"], p["proyecto_id"]))
         facetas = {"rubros": {}, "departamentos": {}, "grupos": {}}
@@ -1422,6 +1542,7 @@ class Libro:
                 "confianza": p["clasificacion"]["confianza"],
                 "reclasificado": bool(p["reclasificado"]),
                 "reservado": reservado.get(p["proyecto_id"], 0),
+                "gemelos": gemelos.get(p["proyecto_id"], []),
             }
             for p in elegidos[desde : desde + limite]
         ]
@@ -1445,7 +1566,12 @@ class Libro:
         refs = {f"proyecto:{proyecto_id}"} | {f"asignacion:{a['asignacion_id']}" for a in asignaciones}
         historia = self.eventos(limite=200, libro=estado["libro"], entidad=refs)
         return {
-            "proyecto": {**p, "reservado": _reservado_por_proyecto(estado).get(proyecto_id, 0)},
+            "proyecto": {
+                **p,
+                "reservado": _reservado_por_proyecto(estado).get(proyecto_id, 0),
+                "gemelos": gemelos_de(estado).get(proyecto_id, []),
+                "huella": ig.huella_proceso(p),
+            },
             "asignaciones": sorted(asignaciones, key=lambda a: a["seq"], reverse=True),
             "historia": historia["eventos"],
             "verificacion": historia["verificacion"],
@@ -1773,6 +1899,17 @@ class Libro:
         proyecto_id_in = datos.get("proyecto_id")
         proyecto = self._proyecto(estado, proyecto_id_in) if proyecto_id_in not in (None, "") else None
         if proyecto:
+            reservado = _reservado_por_proyecto(estado)
+            for gid in gemelos_de(estado).get(proyecto["proyecto_id"], []):
+                if reservado.get(gid):
+                    raise ErrorCupo(
+                        "HARD_BLOCK",
+                        f"Este proceso es el mismo que {gid} (misma entidad y referencia en SECOP II), que ya tiene "
+                        "cupo reservado: el cupo de un proceso se reserva una sola vez",
+                        {"gemelos": gemelos_de(estado)[proyecto["proyecto_id"]]},
+                        regla="PROCESO_DUPLICADO",
+                        objeto=proyecto["proyecto_id"],
+                    )
             if not proyecto["rubro_id"]:
                 raise ErrorCupo(
                     "VALIDATION",
@@ -2017,6 +2154,10 @@ class Libro:
                 "ausentes": len(ausentes),
                 "ausentes_muestra": ausentes[:50],
             }
+            todos = {**estado["proyectos"], **{p["proyecto_id"]: p for p in archivo["proyectos"]}}
+            grupos = ig.grupos_duplicados(ig.procesos_duplicados(todos))
+            resumen["duplicados"] = len(grupos)
+            resumen["duplicados_muestra"] = [list(g) for g in grupos[:30]]
             eventos.append(("PROYECTOS_SINCRONIZADOS", resumen))
         if fuente.get("simulado"):
             for _, payload in eventos:
@@ -2129,8 +2270,25 @@ class Libro:
         proyecto = self._proyecto(estado, datos.get("proyecto_id"))
         if not proyecto["abierto"]:
             raise ErrorCupo("VALIDATION", "El proceso ya no recibe ofertas")
-        if proyecto["proyecto_id"] in prov["postulaciones"]:
+        pid = proyecto["proyecto_id"]
+        if pid in prov["postulaciones"]:
             raise ErrorCupo("CONFLICT", "Ya está postulado a este proyecto")
+        for gid in gemelos_de(estado).get(pid, []):
+            gemelo = estado["proyectos"][gid]
+            otro = self._contrato_activo(estado, gemelo)
+            if gid in prov["postulaciones"] or otro:
+                motivo = (
+                    "y ya está postulado allí: una empresa se postula una sola vez al mismo proceso"
+                    if gid in prov["postulaciones"]
+                    else f"y ya se contrató ({otro['contrato_id']}): un proceso no se contrata dos veces"
+                )
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    f"Este proceso es el mismo que {gid} (misma entidad y referencia en SECOP II) {motivo}",
+                    {"gemelos": gemelos_de(estado)[pid]},
+                    regla="PROCESO_DUPLICADO",
+                    objeto=f"{pid}|{nit}",
+                )
         # La capacidad financiera la vuelve a revisar el libro: nadie se postula por encima de ella.
         fin = prov.get("financiero")
         if fin is not None:
@@ -2146,6 +2304,22 @@ class Libro:
                     "HARD_BLOCK",
                     "El precio base del proceso supera la capacidad financiera del proveedor",
                     {"precio_base": precio, "capacidad_financiera": fin["capacidad"]},
+                )
+            usado, abiertos = ig.comprometido(estado["contratos"], nit)
+            if precio and usado and precio > fin["capacidad"] - usado:
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    "Con lo que le falta por cobrar de sus contratos abiertos, la empresa ya no tiene capacidad "
+                    "residual para este proceso",
+                    {
+                        "precio_base": precio,
+                        "capacidad_financiera": fin["capacidad"],
+                        "comprometido": usado,
+                        "disponible": max(0, fin["capacidad"] - usado),
+                        "contratos": abiertos,
+                    },
+                    regla="CAPACIDAD_RESIDUAL",
+                    objeto=f"{pid}|{nit}",
                 )
         puntaje_raw = datos.get("puntaje")
         puntaje = _entero(0 if puntaje_raw is None else puntaje_raw, "puntaje", permitir_cero=True)
@@ -2299,6 +2473,17 @@ class Libro:
             )
         if self._grupo_actual == GOBIERNO and grupo_de_orden(proyecto.get("entidad_orden")) == NACION:
             raise ErrorCupo("FORBIDDEN", "Este proceso es de una entidad nacional: lo adjudica la Nación")
+        for gid in gemelos_de(estado).get(proyecto["proyecto_id"], []):
+            otro = self._contrato_activo(estado, estado["proyectos"][gid])
+            if otro:
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    f"Este proceso es el mismo que {gid} (misma entidad y referencia en SECOP II), que ya tiene el "
+                    f"contrato {otro['contrato_id']}: un proceso no se contrata dos veces",
+                    {"contrato_id": otro["contrato_id"], "gemelos": gemelos_de(estado)[proyecto["proyecto_id"]]},
+                    regla="PROCESO_DUPLICADO",
+                    objeto=proyecto["proyecto_id"],
+                )
         nit = _nit(datos.get("nit"))
         prov = estado["proveedores"].get(nit or "")
         if prov is None:
@@ -2338,6 +2523,23 @@ class Libro:
                 "HARD_BLOCK",
                 "El valor del contrato supera la capacidad financiera del proveedor",
                 {"valor": valor, "capacidad_financiera": fin["capacidad"]},
+            )
+        usado, abiertos = ig.comprometido(estado["contratos"], nit)
+        if fin is not None and usado and valor > fin["capacidad"] - usado:
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                f"La empresa ya tiene {len(abiertos)} contrato(s) abiertos con "
+                f"{ig._pesos(usado)} por cobrar: con este pasaría su capacidad financiera "
+                f"({ig._pesos(fin['capacidad'])})",
+                {
+                    "valor": valor,
+                    "capacidad_financiera": fin["capacidad"],
+                    "comprometido": usado,
+                    "disponible": max(0, fin["capacidad"] - usado),
+                    "contratos": abiertos,
+                },
+                regla="CAPACIDAD_RESIDUAL",
+                objeto=f"{proyecto['proyecto_id']}|{nit}",
             )
         plazo = _entero(datos.get("plazo_dias") or PLAZO_POR_DEFECTO, "plazo_dias")
         if not 1 <= plazo <= 1095:
@@ -2424,6 +2626,7 @@ class Libro:
         tam = _entero(datos.get("bytes"), "bytes")
         if tam > DOCUMENTO_MAX_BYTES:
             raise ErrorCupo("VALIDATION", "El archivo pasa de 15 MB")
+        self._archivo_unico(estado, c, h, tipo)
         hito_id = datos.get("hito_id") or None
         if hito_id:
             self._hito(c, hito_id)
@@ -2441,6 +2644,23 @@ class Libro:
                 },
             )
         ]
+
+    @staticmethod
+    def _archivo_unico(estado: dict, c: dict, h: str, tipo: str) -> None:
+        """Un mismo archivo (misma huella SHA-256) no es soporte de dos contratos; solo «Otro soporte» se repite."""
+        for otro in estado["contratos"].values():
+            if otro["contrato_id"] == c["contrato_id"]:
+                continue
+            previo = next((d for d in otro["documentos"] if d["hash"] == h), None)
+            if previo and not (tipo == "OTRO" and previo["tipo_documento"] == "OTRO"):
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    f"Ese archivo ya está en el libro como soporte del contrato {otro['contrato_id']}: "
+                    "un mismo soporte no respalda dos contratos",
+                    {"contrato_id": otro["contrato_id"]},
+                    regla="ARCHIVO_REPETIDO",
+                    objeto=f"{h}|{c['contrato_id']}",
+                )
 
     def _op_reportar_avance(self, estado, datos, usuario):
         c = self._contrato(estado, datos.get("contrato_id"))
@@ -2520,6 +2740,30 @@ class Libro:
         self._entidad_del_contrato(estado, c)
         monto = _entero(datos.get("monto"), "monto")
         self._precios_permiten_pagar(c, datos.get("documento") or None)
+        documento = datos.get("documento") or None
+        if documento:
+            self._documentos_de(c, [documento])
+            if next(d for d in c["documentos"] if d["hash"] == documento)["tipo_documento"] == "FACTURA":
+                r = next((r for r in (c.get("revisiones_precio") or {}).values() if r["documento"] == documento), None)
+                if r is None:
+                    raise ErrorCupo(
+                        "VALIDATION",
+                        "Esa factura no ha pasado por el validador: valídela en la pestaña Facturas antes de pagarla",
+                    )
+                ya = ig.pagado_con(c, documento)
+                if ya + monto > ig.valor_factura(r):
+                    raise ErrorCupo(
+                        "HARD_BLOCK",
+                        f"Ese pago pasa el valor de la factura {r['revision_id']}: vale {ig._pesos(ig.valor_factura(r))} "
+                        f"y ya se pagaron {ig._pesos(ya)} con ella",
+                        {
+                            "revision_id": r["revision_id"],
+                            "valor_factura": ig.valor_factura(r),
+                            "pagado_con_factura": ya,
+                        },
+                        regla="PAGO_SOBRE_FACTURA",
+                        objeto=documento,
+                    )
         aprobado = pmo.valor_aprobado(c)
         if c["pagado"] + monto > aprobado:
             raise ErrorCupo(
@@ -2533,9 +2777,6 @@ class Libro:
                     "maximo": aprobado - c["pagado"],
                 },
             )
-        documento = datos.get("documento") or None
-        if documento:
-            self._documentos_de(c, [documento])
         n = sum(len(x["pagos"]) for x in estado["contratos"].values()) + 1
         return [
             (
@@ -2652,7 +2893,9 @@ class Libro:
         try:
             return pb.referencia_compartida()
         except FileNotFoundError:
-            raise ErrorCupo("UPSTREAM", "Falta la base de precios de referencia (scripts/precios_referencia.py)") from None
+            raise ErrorCupo(
+                "UPSTREAM", "Falta la base de precios de referencia (scripts/precios_referencia.py)"
+            ) from None
 
     @staticmethod
     def _precios_permiten_pagar(c: dict, documento: str | None) -> None:
@@ -2665,7 +2908,11 @@ class Libro:
             raise ErrorCupo(
                 "HARD_BLOCK",
                 "Hay una factura con alerta (precio o DIAN) sin resolver: el auditor debe avalarla o rechazarla antes de pagar",
-                {"revision_id": r["revision_id"], "semaforo": r["semaforo"], "sobrecosto_estimado": r["sobrecosto_estimado"]},
+                {
+                    "revision_id": r["revision_id"],
+                    "semaforo": r["semaforo"],
+                    "sobrecosto_estimado": r["sobrecosto_estimado"],
+                },
             )
         r = next((r for r in revisiones if documento and r["documento"] == documento), None)
         if r and (r["semaforo"] == pb.HARD or (r["aval"] or {}).get("decision") == "RECHAZADA"):
@@ -2684,7 +2931,9 @@ class Libro:
             raise ErrorCupo("VALIDATION", "Indique una factura ya cargada en el contrato")
         revisiones = c.get("revisiones_precio") or {}
         if any(r["documento"] == documento for r in revisiones.values()):
-            raise ErrorCupo("CONFLICT", "Esa factura ya tiene revisión de precios: si cambió, cargue la factura corregida")
+            raise ErrorCupo(
+                "CONFLICT", "Esa factura ya tiene revisión de precios: si cambió, cargue la factura corregida"
+            )
         for x in datos.get("items") if isinstance(datos.get("items"), list) else []:
             if isinstance(x, dict):  # la descripción queda en el libro: sin correos, teléfonos ni documentos
                 self._nota(x.get("descripcion"), "descripcion", maximo=300)
@@ -2693,21 +2942,53 @@ class Libro:
         except ValueError as e:
             raise ErrorCupo("VALIDATION", str(e)) from None
         factura = self._factura_leida(datos.get("factura"))
+        self._archivo_unico(estado, c, documento, "FACTURA")
         self._factura_no_duplicada(estado, c, factura)
         proyecto = estado["proyectos"].get(c["proyecto_id"], {})
         dian = dm.validar(factura, nit_emisor=c["nit"], nit_adquiriente=proyecto.get("entidad_nit"))
         semaforo, motivos = self._semaforo_factura(r, factura, dian)
-        if r["valor_total"] > c["valor"]:
+        valor = ig.valor_factura({"factura": factura, "valor_total": r["valor_total"]})
+        if max(valor, r["valor_total"]) > c["valor"]:
             raise ErrorCupo(
                 "HARD_BLOCK",
                 "La factura vale más que el contrato",
-                {"valor_contrato": c["valor"], "valor_factura": r["valor_total"]},
+                {"valor_contrato": c["valor"], "valor_factura": max(valor, r["valor_total"])},
+                regla="FACTURA_SOBRE_CONTRATO",
+                objeto=documento,
             )
+        # Lo facturado en el contrato (sin las facturas bloqueadas o rechazadas) no pasa su valor.
+        antes = ig.facturado(c)
+        if antes + valor > c["valor"]:
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                f"Con esta factura lo facturado ({ig._pesos(antes + valor)}) pasaría el valor del contrato "
+                f"({ig._pesos(c['valor'])}): ya hay {ig._pesos(antes)} facturado",
+                {"valor_contrato": c["valor"], "valor_factura": valor, "facturado": antes},
+                regla="FACTURA_SOBRE_CONTRATO",
+                objeto=documento,
+            )
+        # Y se mira contra el avance: cobrar más de lo que la misma empresa reporta como hecho pide aval.
+        aprobado, reportado = pmo.valor_aprobado(c), pmo.valor_reportado(c)
+        validacion = ig.verificacion_factura(
+            valor=valor,
+            antes=antes,
+            valor_contrato=c["valor"],
+            aprobado=aprobado,
+            reportado=reportado,
+            dian=dian,
+            semaforo_precio=r["semaforo"],
+        )
+        if antes + valor > reportado:
+            semaforo = max(semaforo, pb.SOFT, key=pb.ORDEN_SEMAFORO.get)
+            motivos.append(next(v["detalle"] for v in validacion if v["regla"] == "AVANCE"))
         n = sum(len(x.get("revisiones_precio") or {}) for x in estado["contratos"].values()) + 1
         ref_items = ("n", "cl", "uwl", "ucl", "sigma_log", "dispersa", "desde", "hasta")
         items = [
             {
-                **{k: x[k] for k in ("descripcion", "unidad", "cantidad", "precio_unitario", "valor", "veredicto", "puntaje")},
+                **{
+                    k: x[k]
+                    for k in ("descripcion", "unidad", "cantidad", "precio_unitario", "valor", "veredicto", "puntaje")
+                },
                 "referencia": {k: x["referencia"].get(k) for k in ref_items if k in x["referencia"]},
                 "sobrecosto_estimado": x.get("sobrecosto_estimado", 0),
                 "explicacion": x["explicacion"],
@@ -2733,6 +3014,15 @@ class Libro:
                     "sin_referencia": r["sin_referencia"],
                     "items": items,
                     "fuente": r["fuente"],
+                    "validacion": validacion,
+                    "avance": {
+                        "valor_contrato": c["valor"],
+                        "aprobado": aprobado,
+                        "reportado": reportado,
+                        "valor_factura": valor,
+                        "facturado_antes": antes,
+                        "facturado_despues": antes + valor,
+                    },
                 },
             )
         ]
@@ -2753,12 +3043,16 @@ class Libro:
             for r in (otro.get("revisiones_precio") or {}).values():
                 previa = r.get("factura") or {}
                 mismo_cufe = cufe and (previa.get("cufe") or "").lower() == cufe
-                mismo_numero = numero and otro["nit"] == c["nit"] and dm.numero_normalizado(previa.get("numero")) == numero
+                mismo_numero = (
+                    numero and otro["nit"] == c["nit"] and dm.numero_normalizado(previa.get("numero")) == numero
+                )
                 if mismo_cufe or mismo_numero:
                     raise ErrorCupo(
                         "HARD_BLOCK",
                         f"Factura duplicada: {'ese CUFE' if mismo_cufe else 'ese número de factura de la misma empresa'} ya se presentó en el contrato {otro['contrato_id']} ({r['revision_id']})",
                         {"contrato_id": otro["contrato_id"], "revision_id": r["revision_id"]},
+                        regla="FACTURA_REPETIDA",
+                        objeto=f"{c['contrato_id']}|{cufe or numero}",
                     )
 
     @staticmethod
@@ -2781,9 +3075,13 @@ class Libro:
         if subtotal:
             base = int(Decimal(subtotal).quantize(Decimal(1), rounding=ROUND_HALF_UP))
             if abs(r["valor_total"] - base) > max(len(r["items"]), base // 200):
-                detalle = f"Los ítems suman {r['valor_total']:,} y la factura dice {base:,} antes de impuestos".replace(",", ".")
+                detalle = f"Los ítems suman {r['valor_total']:,} y la factura dice {base:,} antes de impuestos".replace(
+                    ",", "."
+                )
                 if f.get("lectura") == "XML_UBL":
-                    raise ErrorCupo("VALIDATION", detalle + ": revise los ítems", {"items": r["valor_total"], "subtotal": base})
+                    raise ErrorCupo(
+                        "VALIDATION", detalle + ": revise los ítems", {"items": r["valor_total"], "subtotal": base}
+                    )
                 subir(pb.SOFT, detalle)
         return semaforo, motivos
 
@@ -2804,7 +3102,10 @@ class Libro:
         if decision not in ("APROBADA", "RECHAZADA"):
             raise ErrorCupo("VALIDATION", "decision debe ser APROBADA o RECHAZADA")
         if r["semaforo"] == pb.HARD and decision == "APROBADA":
-            raise ErrorCupo("HARD_BLOCK", "Una factura bloqueada (precio sobre el límite de control o rechazada por la DIAN) no se puede avalar: solo rechazar")
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "Una factura bloqueada (precio sobre el límite de control o rechazada por la DIAN) no se puede avalar: solo rechazar",
+            )
         observacion = self._nota(
             datos.get("observacion"),
             "observacion",

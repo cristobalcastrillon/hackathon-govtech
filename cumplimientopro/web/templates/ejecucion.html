@@ -6,7 +6,7 @@
 <title>{{ titulo }} — Forseti</title>
 <link rel="stylesheet" href="/static/cupos.css?v=20261213l">
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/ejecucion.css?v=20261213e">
+<link rel="stylesheet" href="/static/ejecucion.css?v=20261213g">
 <link rel="stylesheet" href="/static/precios.css?v=20261213b">
 <link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
@@ -65,12 +65,18 @@
     <div id="adjudicar"></div>
   </section>
 
+  <section class="panel" id="panel-integridad" data-spotlight hidden>
+    <h2>Integridad del libro <span class="muted" id="n-integridad"></span></h2>
+    <p class="muted">Lo que el libro no deja repetir ni pasar de su tope: la misma factura o el mismo soporte en dos contratos, lo facturado por encima del contrato, un pago por encima de su factura, un proceso contratado dos veces y una empresa por encima de su capacidad residual.</p>
+    <div id="integridad"></div>
+  </section>
+
   <div id="detalle" hidden></div>
 </main>
 
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
 <script src="/static/precios_grafico.js?v=20261213a"></script>
-<script src="/static/ejecucion.js?v=20261213f"></script>
+<script src="/static/ejecucion.js?v=20261213g"></script>
 </body>
 </html>

@@ -178,8 +178,12 @@ def test_adjudicar_exige_aval_y_capacidad(tmp_path):
     assert err.code == "HARD_BLOCK" and err.details["capacidad_financiera"] == 40 * M
     libro.adjudicar({**aval, "valor": 30 * M}, ALCALDIA)
     assert libro.estado()["contratos"]["C-0001"]["aval"].startswith("Multa de 2019")
+    # Capacidad residual: con 30 millones por cobrar en C-0001, de sus 40 le quedan 10
+    err = _error(libro.adjudicar, {**aval, "proyecto_id": "PRY2", "valor": 30 * M}, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.regla == "CAPACIDAD_RESIDUAL" and err.details["contratos"] == ["C-0001"]
+    assert err.details["comprometido"] == 30 * M and err.details["disponible"] == 10 * M
     hitos = [{"nombre": "Todo", "peso": 90}]
-    err = _error(libro.adjudicar, {**aval, "proyecto_id": "PRY2", "valor": 30 * M, "hitos": hitos}, ALCALDIA)
+    err = _error(libro.adjudicar, {**aval, "proyecto_id": "PRY2", "valor": 10 * M, "hitos": hitos}, ALCALDIA)
     assert err.code == "VALIDATION" and "suman 90" in err.message
 
 

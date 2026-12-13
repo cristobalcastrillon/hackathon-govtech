@@ -12,12 +12,16 @@ el avance que aprobó la auditoría y los pagos registrados. Nada se estima por 
 - **Gastado** = lo que la empresa reporta que lleva gastado, con soporte. Es su palabra, no un pago:
   se compara con lo aprobado y lo pagado para ver si va financiando la obra o si hay sobrecosto.
 - **Cronograma (Gantt)**: los hitos van uno detrás de otro; cada uno empieza cuando vence el anterior.
+- **Facturado** = lo que suman las facturas que pasaron el validador (sin las bloqueadas o rechazadas).
+  Se compara con el avance reportado: facturar por delante de la obra es una alerta.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
+
+from backend.services import integridad as ig
 
 HORA_COLOMBIA = timezone(timedelta(hours=-5))
 # Semáforo del contrato según el SPI (umbrales de esta plataforma, a la vista en la pantalla).
@@ -48,13 +52,24 @@ def valor_aprobado(c: dict) -> int:
     return c["valor"] * sum(h["peso"] * h["pct_aprobado"] for h in c["hitos"]) // 10_000
 
 
-def pct_reportado(c: dict) -> float:
-    """Avance si se aprobara todo lo que la empresa tiene en revisión."""
+def _pct_reportado_por_hito(c: dict) -> dict[str, int]:
     por_hito = {h["hito_id"]: h["pct_aprobado"] for h in c["hitos"]}
     for a in c["avances"].values():
         if a["estado"] == "EN_REVISION":
             por_hito[a["hito_id"]] = max(por_hito[a["hito_id"]], a["pct"])
+    return por_hito
+
+
+def pct_reportado(c: dict) -> float:
+    """Avance si se aprobara todo lo que la empresa tiene en revisión."""
+    por_hito = _pct_reportado_por_hito(c)
     return round(sum(h["peso"] * por_hito[h["hito_id"]] for h in c["hitos"]) / 100, 2)
+
+
+def valor_reportado(c: dict) -> int:
+    """Lo que vale el avance si se aprobara todo lo que está en revisión, en pesos (hacia abajo)."""
+    por_hito = _pct_reportado_por_hito(c)
+    return c["valor"] * sum(h["peso"] * por_hito[h["hito_id"]] for h in c["hitos"]) // 10_000
 
 
 def plan(c: dict) -> list[tuple[date, float]]:
@@ -232,6 +247,13 @@ def indicadores(c: dict, hoy: date | None = None) -> dict:
                 f"La empresa estima {ultimo['pct_estimado']} % de avance y el aprobado es {fisico:g} %: "
                 "hay avance por reportar o por auditar."
             )
+    facturado = ig.facturado(c)
+    reportado = valor_reportado(c)
+    if not final and facturado > reportado:
+        alertas.append(
+            f"Lo facturado ({_pesos(facturado)}) pasa el avance que reporta la empresa ({_pesos(reportado)}): "
+            "cobra por delante de la obra."
+        )
     cierre = c.get("cierre") or {}
     if cierre.get("estado") == "SOLICITADO":
         alertas.append("La empresa pidió el cierre: falta la revisión de la entidad.")
@@ -247,6 +269,9 @@ def indicadores(c: dict, hoy: date | None = None) -> dict:
         "liberado": (c.get("finalizado") or {}).get("liberado", 0),
         "pct_fisico": fisico,
         "pct_reportado": pct_reportado(c),
+        "reportado_valor": reportado,
+        "facturado": facturado,
+        "pct_facturado": round(facturado * 100 / c["valor"], 2),
         "pct_financiero": round(c["pagado"] * 100 / c["valor"], 2),
         "pct_planeado": planeado,
         "planeado_valor": c["valor"] * planeado / 100,

@@ -300,6 +300,7 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
     * `POST /api/ejecucion/contrato/{id}/avance`, `/auditar`, `/pago`, `/cierre` y `/finalizar`: la empresa reporta y pide el cierre; la entidad audita, paga hasta lo aprobado y finaliza.
     * `POST /api/ejecucion/contrato/{id}/estado {semaforo, corte?, resumen, logros?, problemas?, pct_estimado?, documentos?}`: la empresa reporta cómo va el proyecto (historial que ve la entidad).
     * `POST /api/ejecucion/contrato/{id}/gasto {concepto, monto, fecha?, descripcion, hito_id?, documentos}`: la empresa reporta lo que lleva gastado, con factura o soporte ya cargado.
+    * `GET /api/ejecucion/verificar?hash={sha256}|cufe={cufe}`: dice si un archivo (por su huella, calculada en el navegador) o una factura (por su CUFE) ya está en el libro, en qué contrato y evento, con el estado de la cadena. Otra empresa solo sabe que ya está.
 * `POST /api/docs/extract` — Extractor IA de RUT o Factura PDF/XML.
 * `POST /api/vendors/validate` — Ejecuta tu app de restrictivas + RUES real (`c82u-588k`) + RUB simulado + SECOP II $\to$ devuelve riesgo y cupo máximo del proveedor.
 * `POST /api/allocations` — Compuerta pre-asignación (cupo rubro + tope proveedor + 3W/4W + Clustering VP + Gráfico Control + Fuzzy).

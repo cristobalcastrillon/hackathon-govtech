@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from pathlib import Path
 from urllib.parse import quote
 
@@ -22,6 +23,7 @@ except ImportError:
     import inicio_web
 from flask import Response, jsonify, request
 
+from backend.services import integridad as ig
 from backend.services import pmo
 from backend.services.cupos_libro import (
     CONCEPTOS_GASTO,
@@ -33,6 +35,7 @@ from backend.services.cupos_libro import (
     PLAZO_POR_DEFECTO,
     TIPOS_DOCUMENTO,
     ErrorCupo,
+    gemelos_de,
     grupo_de_orden,
 )
 
@@ -59,8 +62,9 @@ NOMBRE_EVENTO = {
     "CONTRATO_FINALIZADO": "Contrato finalizado",
     "ESTADO_REPORTADO": "Estado reportado",
     "GASTO_REPORTADO": "Gasto reportado",
-    "PRECIOS_REVISADOS": "Precios de factura revisados",
-    "PRECIOS_AVALADOS": "Decisión sobre el precio",
+    "PRECIOS_REVISADOS": "Factura validada",
+    "PRECIOS_AVALADOS": "Decisión del auditor sobre la factura",
+    "BLOQUEO_REGISTRADO": "Intento bloqueado",
 }
 SEMAFORO_PRECIO = {
     "PASS": "precio normal",
@@ -162,10 +166,16 @@ def _resumen_evento(c: dict, ev: dict) -> tuple[str, str]:
         return entidad, f"Devuelve el cierre: {p['observacion']}"
     if t == "PRECIOS_REVISADOS":
         quien = "Empresa" if p.get("grupo_actor") == "PROVEEDOR" else entidad
-        texto = f"{p['revision_id']}: factura de {_pesos(p['valor_total'])}, {SEMAFORO_PRECIO.get(p['semaforo'], p['semaforo'])}"
+        valor = (p.get("avance") or {}).get("valor_factura", p["valor_total"])
+        texto = f"{p['revision_id']}: factura de {_pesos(valor)}, {SEMAFORO_PRECIO.get(p['semaforo'], p['semaforo'])}"
         if p.get("sobrecosto_estimado"):
             texto += f" · sobrecosto estimado {_pesos(p['sobrecosto_estimado'])}"
+        if p.get("avance"):
+            texto += f" · facturado en el contrato {_pesos(p['avance']['facturado_despues'])}"
         return quien, texto
+    if t == "BLOQUEO_REGISTRADO":
+        quien = "Empresa" if p.get("grupo_actor") == "PROVEEDOR" else entidad
+        return quien, f"{p.get('nombre') or p['regla']}: {p['motivo']}"
     if t == "PRECIOS_AVALADOS":
         verbo = "avala" if p["decision"] == "APROBADA" else "rechaza"
         return entidad, f"{p['revision_id']}: el auditor {verbo} el precio. {p['observacion']}"
@@ -198,7 +208,20 @@ def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
         ],
         "documentos": [
             {
-                **{k: d.get(k) for k in ("hash", "tipo_documento", "bytes", "mime", "hito_id", "autor", "creado")},
+                **{
+                    k: d.get(k)
+                    for k in (
+                        "hash",
+                        "tipo_documento",
+                        "bytes",
+                        "mime",
+                        "hito_id",
+                        "autor",
+                        "creado",
+                        "seq",
+                        "evento_hash",
+                    )
+                },
                 "tipo_nombre": TIPOS_DOCUMENTO.get(d["tipo_documento"], d["tipo_documento"]),
                 "nombre": nombres.get(d["hash"]),
             }
@@ -229,7 +252,12 @@ def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
         "finalizado": {k: v for k, v in (c.get("finalizado") or {}).items() if k != "usuario"} or None,
         "revisiones_precio": [
             {k: v for k, v in r.items() if k != "usuario"}
-            | {"aval": {k: v for k, v in (r.get("aval") or {}).items() if k != "usuario"} or None}
+            | {
+                "aval": {k: v for k, v in (r.get("aval") or {}).items() if k != "usuario"} or None,
+                "valor_factura": ig.valor_factura(r),
+                "cuenta": ig.cuenta(r),
+                "pagado_con": ig.pagado_con(c, r["documento"]),
+            }
             for r in sorted((c.get("revisiones_precio") or {}).values(), key=lambda r: r["seq"], reverse=True)
         ],
         "curva": pmo.curva(c),
@@ -275,6 +303,99 @@ def _verificar_archivo(archivo) -> tuple[bytes, str, str]:
     if not any(datos.startswith(f) for f in firmas):
         raise ErrorCupo("VALIDATION", f"El archivo no es un {ext[1:].upper()} válido")
     return datos, mime, nombre
+
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_CUFE = re.compile(r"^[0-9a-f]{96}$")
+
+
+def apariciones(estado: dict, sha: str | None, cufe: str | None, puede_ver) -> list[dict]:
+    """Dónde está en el libro un archivo (por su SHA-256) o una factura (por su CUFE).
+
+    A quien no ve el contrato (otra empresa) solo se le dice en qué contrato está y cuándo entró:
+    ni el valor ni la empresa.
+    """
+    out = []
+    for c in sorted(estado["contratos"].values(), key=lambda c: c["contrato_id"]):
+        ve = puede_ver(c)
+        for d in c["documentos"]:
+            if sha and d["hash"] == sha:
+                out.append(
+                    {
+                        "contrato_id": c["contrato_id"],
+                        "que": "DOCUMENTO",
+                        "tipo_nombre": TIPOS_DOCUMENTO.get(d["tipo_documento"], d["tipo_documento"]),
+                        **{k: d.get(k) for k in ("creado", "seq", "evento_hash")},
+                        "es_suyo": ve,
+                    }
+                )
+        for r in (c.get("revisiones_precio") or {}).values():
+            mismo_cufe = cufe and ((r.get("factura") or {}).get("cufe") or "").lower() == cufe
+            if (sha and r["documento"] == sha) or mismo_cufe:
+                x = {
+                    "contrato_id": c["contrato_id"],
+                    "que": "FACTURA",
+                    "revision_id": r["revision_id"],
+                    **{k: r.get(k) for k in ("creado", "seq", "evento_hash")},
+                    "es_suyo": ve,
+                }
+                if ve:
+                    x |= {
+                        "numero": (r.get("factura") or {}).get("numero"),
+                        "semaforo": r["semaforo"],
+                        "aval": (r.get("aval") or {}).get("decision"),
+                        "valor_factura": ig.valor_factura(r),
+                        "pagado_con": ig.pagado_con(c, r["documento"]),
+                    }
+                out.append(x)
+    return out
+
+
+def integridad(estado: dict, es_suyo) -> dict:
+    """Procesos duplicados de SECOP II e intentos que el libro bloqueó (sin correos)."""
+    duplicados = []
+    for grupo in ig.grupos_duplicados(gemelos_de(estado)):
+        proyectos = [estado["proyectos"][pid] for pid in grupo]
+        if not any(es_suyo(p) for p in proyectos):
+            continue
+        filas = []
+        for p in proyectos:
+            c = estado["contratos"].get(p.get("contrato_id") or "")
+            filas.append(
+                resumen_proyecto(p)
+                | {
+                    "estado": p.get("estado"),
+                    "fecha_publicacion": (p.get("fecha_publicacion") or "")[:10] or None,
+                    "contrato_id": c["contrato_id"] if c and c["estado"] != "CANCELLED" else None,
+                    "postulantes": len(p.get("postulantes", [])),
+                }
+            )
+        duplicados.append({"huella": ig.huella_proceso(proyectos[0]), "proyectos": filas})
+    duplicados.sort(key=lambda g: -max(x["precio_base"] or 0 for x in g["proyectos"]))
+
+    def visible(b: dict) -> bool:
+        if b.get("contrato_id") in estado["contratos"]:
+            c = estado["contratos"][b["contrato_id"]]
+            return es_suyo(estado["proyectos"].get(c["proyecto_id"], {}))
+        return es_suyo(estado["proyectos"].get(b.get("proyecto_id") or "", {}))
+
+    bloqueos = [
+        {k: v for k, v in b.items() if k != "usuario"}
+        | {
+            "nombre": ig.REGLAS.get(b["regla"], b["regla"]),
+            "empresa": (estado["proveedores"].get(b.get("nit") or "") or {}).get("razon_social"),
+        }
+        for b in reversed(estado["bloqueos"])
+        if visible(b)
+    ]
+    return {
+        "duplicados": duplicados,
+        "procesos_repetidos": sum(len(g["proyectos"]) for g in duplicados),
+        "bloqueos": bloqueos[:100],
+        "bloqueos_total": len(bloqueos),
+        "por_regla": {r: sum(1 for b in bloqueos if b["regla"] == r) for r in ig.REGLAS},
+        "reglas": ig.REGLAS,
+    }
 
 
 def estado_aval(postulante: dict, prov: dict) -> dict:
@@ -441,6 +562,18 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                 }
             )
         por_adjudicar.sort(key=lambda x: -max(y["puntaje"] for y in x["postulantes"]))
+        gemelos = gemelos_de(estado)
+        for x in por_adjudicar:
+            x["gemelos"] = [
+                {
+                    "proyecto_id": gid,
+                    "referencia": estado["proyectos"][gid].get("referencia"),
+                    "contrato_id": (
+                        estado["contratos"].get(estado["proyectos"][gid].get("contrato_id") or "") or {}
+                    ).get("contrato_id"),
+                }
+                for gid in gemelos.get(x["proyecto"]["proyecto_id"], [])
+            ]
         return jsonify(
             {
                 "cartera": pmo.cartera(contratos),
@@ -455,7 +588,9 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                     {
                         "contrato_id": c["contrato_id"],
                         "razon_social": c["razon_social"],
-                        **{k: r[k] for k in ("revision_id", "semaforo", "valor_total", "sobrecosto_estimado", "creado")},
+                        **{
+                            k: r[k] for k in ("revision_id", "semaforo", "valor_total", "sobrecosto_estimado", "creado")
+                        },
                     }
                     for c in contratos
                     for r in (c.get("revisiones_precio") or {}).values()
@@ -464,7 +599,41 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                 "plazo_por_defecto": PLAZO_POR_DEFECTO,
                 "hitos_por_defecto": [{"nombre": n, "peso": w} for n, w, _ in HITOS_POR_DEFECTO],
                 "alcance": "Procesos territoriales" if solo_territorial else "Todos los procesos",
+                "integridad": integridad(estado, es_suyo),
                 **CATALOGOS,
+            }
+        )
+
+    @bp.route("/api/ejecucion/verificar")
+    @login_required
+    def ejecucion_verificar():
+        """¿Este archivo o esta factura ya está en el libro? Por huella SHA-256 o por CUFE."""
+        sha = (request.args.get("hash") or "").strip().lower()
+        cufe = (request.args.get("cufe") or "").strip().lower()
+        if not (_SHA256.match(sha) or _CUFE.match(cufe)):
+            raise ErrorCupo(
+                "VALIDATION", "Indique la huella SHA-256 del archivo (64 caracteres) o el CUFE de la factura (96)"
+            )
+        libro = obtener()
+        estado = libro.estado()
+        # La entidad ve todo; una empresa, solo sus contratos; quien no es ninguna, solo dónde está
+        ve_todo = es_entidad()
+        nit = None if ve_todo else (proveedor_actual() or {}).get("nit")
+        encontrado = apariciones(
+            estado,
+            sha if _SHA256.match(sha) else None,
+            cufe if _CUFE.match(cufe) else None,
+            lambda c: ve_todo or (nit is not None and c["nit"] == nit),
+        )
+        cadena = libro.verificar_cadena()
+        return jsonify(
+            {
+                "hash": sha or None,
+                "cufe": cufe or None,
+                "registrada": bool(encontrado),
+                "apariciones": encontrado,
+                "cadena": {"ok": cadena["ok"], "eventos": cadena["eventos"]},
+                "libro": {"seq": estado["seq"], "hash": estado["hash"]},
             }
         )
 
@@ -596,7 +765,12 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
     def ejecucion_precios(contrato_id):
         exigir("revisar_precios")
         d = cuerpo()
-        datos = {"contrato_id": contrato_id, "nit": nit_que_actua(), "documento": d.get("documento"), "items": d.get("items")}
+        datos = {
+            "contrato_id": contrato_id,
+            "nit": nit_que_actua(),
+            "documento": d.get("documento"),
+            "items": d.get("items"),
+        }
         libro = obtener()
         c = contrato_visible(libro.estado(), contrato_id)
         # El encabezado de la factura (CUFE, número, totales) lo lee el servidor, no lo manda el navegador.

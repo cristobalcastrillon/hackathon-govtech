@@ -139,7 +139,7 @@ function pintarLista() {
     return;
   }
   $("panel-auditar").hidden = false;
-  $("n-auditar").textContent = `· ${d.por_auditar.length} avance(s), ${d.cierres.length} cierre(s) y ${(d.precios_por_avalar || []).length} factura(s) con alerta de precio`;
+  $("n-auditar").textContent = `· ${d.por_auditar.length} avance(s), ${d.cierres.length} cierre(s) y ${(d.precios_por_avalar || []).length} factura(s) con alerta`;
   $("t-auditar").innerHTML =
     d.por_auditar
       .map(
@@ -157,7 +157,7 @@ function pintarLista() {
       ? `<h3 style="margin-top:14px">Cierres pedidos</h3><ul>${d.cierres.map((c) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}" data-ir="cierre">${esc(c.contrato_id)}</button> ${esc(c.razon_social || "")} · ${esc(plata(c.valor))}</li>`).join("")}</ul>`
       : "") +
     ((d.precios_por_avalar || []).length
-      ? `<h3 style="margin-top:14px">Facturas con alerta de precio</h3><ul>${d.precios_por_avalar.map((x) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}" data-ir="precios">${esc(x.contrato_id)} · ${esc(x.revision_id)}</button> ${esc(x.razon_social || "")} · ${chipVeredicto(x.semaforo)} sobrecosto estimado ${esc(pesos(x.sobrecosto_estimado))}</li>`).join("")}</ul>`
+      ? `<h3 style="margin-top:14px">Facturas con alerta (precio, DIAN o avance)</h3><ul>${d.precios_por_avalar.map((x) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}" data-ir="precios">${esc(x.contrato_id)} · ${esc(x.revision_id)}</button> ${esc(x.razon_social || "")} · ${chipVeredicto(x.semaforo)} sobrecosto estimado ${esc(pesos(x.sobrecosto_estimado))}</li>`).join("")}</ul>`
       : "");
   $("panel-avalar").hidden = false;
   $("n-avalar").textContent = `· ${d.por_avalar.length} postulación(es)`;
@@ -169,6 +169,64 @@ function pintarLista() {
   aplicarPermisos($("adjudicar"));
   // Sin empresa adjudicable (aval pendiente o negado) no se adjudica, aunque el grupo tenga el permiso.
   $("adjudicar").querySelectorAll("form[data-sin-elegible] button").forEach((b) => (b.disabled = true));
+  pintarIntegridad(d.integridad);
+}
+
+const GRUPO_NOMBRE = { PROVEEDOR: "Empresa", GOBIERNO: "Gobierno territorial", NACION: "Nación" };
+// En el orden del flujo: postulación, contrato, facturas y pagos
+const REGLAS_LIBRO = [
+  ["PROCESO_DUPLICADO", "Un proceso que SECOP II publicó más de una vez se reserva, se contrata y recibe a cada empresa una sola vez."],
+  ["CAPACIDAD_RESIDUAL", "Una empresa no toma más de lo que su capacidad financiera permite: lo que aún le deben pagar de sus contratos abiertos cuenta."],
+  ["ARCHIVO_REPETIDO", "Un mismo soporte o factura (su huella SHA-256) no respalda dos contratos."],
+  ["FACTURA_REPETIDA", "Una factura, por su CUFE o su número, se presenta una sola vez."],
+  ["FACTURA_SOBRE_CONTRATO", "Lo facturado en un contrato no pasa su valor."],
+  ["PAGO_SOBRE_FACTURA", "Con una factura no se paga más de lo que ella vale."],
+];
+function pintarIntegridad(ig) {
+  const panel = $("panel-integridad");
+  if (!panel || !ig) return;
+  panel.hidden = false;
+  $("n-integridad").textContent = `· ${ig.duplicados.length} proceso(s) publicados más de una vez · ${ig.bloqueos_total} intento(s) bloqueado(s)`;
+  const kpis = `<div class="ej-kpis">
+    ${tile("Procesos publicados más de una vez", NUM(0).format(ig.duplicados.length), `${NUM(0).format(ig.procesos_repetidos)} publicaciones en SECOP II: se contratan una vez`)}
+    ${tile("Intentos bloqueados", NUM(0).format(ig.bloqueos_total), "cada uno queda como evento encadenado en el libro")}
+  </div>
+  <ul class="ej-reglas" aria-label="Reglas del libro">${REGLAS_LIBRO.map(
+    ([k, texto]) =>
+      `<li><b>${esc(ig.reglas[k] || k)}</b><span class="muted">${esc(texto)}</span><span class="ej-reglas-n${ig.por_regla[k] ? " hay" : ""}">${NUM(0).format(ig.por_regla[k] || 0)} <span class="muted">bloqueado(s)</span></span></li>`,
+  ).join("")}</ul>`;
+  const dup = ig.duplicados
+    .map((g) => {
+      const p0 = g.proyectos[0];
+      const lista = g.proyectos
+        .map(
+          (x) =>
+            `<li><b>${esc(x.referencia || x.proyecto_id)}</b> <span class="muted">${esc(x.proyecto_id)} · ${esc(x.estado || "")}${x.fecha_publicacion ? ` · ${esc(fechaCorta(x.fecha_publicacion))}` : ""}${x.postulantes ? ` · ${x.postulantes} postulada(s)` : ""}</span>${x.contrato_id ? ` <button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}">${esc(x.contrato_id)}</button>` : ""}</li>`,
+        )
+        .join("");
+      return `<tr><td><ul class="ej-gemelos">${lista}</ul></td><td>${esc(p0.entidad || "")}<br><span class="muted">${esc(corto(p0.descripcion, 110))}</span></td>
+        <td class="n">${p0.precio_base ? esc(plata(p0.precio_base)) : "—"}</td><td class="ej-hash">${esc(g.huella.slice(0, 12))}…</td></tr>`;
+    })
+    .join("");
+  const bloqueos = ig.bloqueos
+    .map(
+      (b) => `<tr><td>${esc(fecha(b.creado))}</td><td>${chip([`✕ ${b.nombre}`, "s-HARD_BLOCK"])}</td><td>${esc(b.motivo)}</td>
+      <td>${b.contrato_id ? `<button type="button" class="btn-sec btn-pq" data-ver="${esc(b.contrato_id)}" data-ir="historial">${esc(b.contrato_id)}</button>` : esc(b.proyecto_id || "—")}</td>
+      <td>${b.grupo_actor ? esc(GRUPO_NOMBRE[b.grupo_actor] || b.grupo_actor) : b.nit ? `Empresa<br><span class="muted">${esc(b.empresa || `NIT ${b.nit}`)}</span>` : "—"}</td><td class="n">#${esc(b.seq)}<br><span class="ej-hash">${esc(String(b.hash || "").slice(0, 10))}…</span></td></tr>`,
+    )
+    .join("");
+  $("integridad").innerHTML = `${kpis}
+    <details class="ej-mas" ${ig.duplicados.length && ig.duplicados.length <= 5 ? "open" : ""}><summary><b>Procesos publicados más de una vez en SECOP II</b> <span class="muted">· ${ig.duplicados.length}</span></summary>
+      <p class="muted">Misma entidad y la misma referencia escrita distinto («CD-2315-2026» y «CD-2315-2026.»), con el mismo objeto o precio. El libro los trata como un solo proceso: el cupo se reserva una vez, se contrata una vez y una empresa se postula una vez. La huella es el SHA-256 de entidad y referencia.</p>
+      <div class="tabla-wrap"><table><thead><tr><th>Publicaciones</th><th>Entidad y objeto</th><th class="n">Precio base</th><th>Huella</th></tr></thead>
+      <tbody>${dup || '<tr><td colspan="4" class="muted">Ningún proceso repetido.</td></tr>'}</tbody></table></div>
+    </details>
+    <h3>Intentos bloqueados</h3>
+    <p class="muted">Cada intento que una regla bloqueó queda como evento encadenado (BLOQUEO_REGISTRADO), una vez por persona, regla y objeto. No se muestran correos.</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Fecha</th><th>Regla</th><th>Qué pasó</th><th>Contrato o proceso</th><th>Quién</th><th class="n">Evento</th></tr></thead>
+    <tbody>${bloqueos || '<tr><td colspan="6" class="muted">Ningún intento bloqueado.</td></tr>'}</tbody></table></div>
+    <h3>Verificar una factura</h3>
+    ${htmlVerificador()}`;
 }
 
 function htmlAvalar(x) {
@@ -189,7 +247,9 @@ function htmlAvalar(x) {
 function htmlAdjudicar(x, n) {
   const p = x.proyecto;
   const mejor = x.postulantes[0];
-  const elegible = x.postulantes.findIndex(adjudicable);
+  const gemelos = x.gemelos || [];
+  const contratado = gemelos.find((g) => g.contrato_id);
+  const elegible = contratado ? -1 : x.postulantes.findIndex(adjudicable);
   const hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   const filas = x.postulantes
     .map((y, i) => {
@@ -209,13 +269,14 @@ function htmlAdjudicar(x, n) {
     <summary><span><b>${esc(p.referencia || p.proyecto_id)}</b> · ${esc(corto(p.descripcion, 110))}<br><span class="muted">${esc(p.entidad || "")} · ${esc(p.municipio_nombre || "")} · rubro ${esc(p.rubro_id || "sin rubro")}</span></span>
       <span class="muted" style="white-space:nowrap">${p.precio_base ? esc(plata(p.precio_base)) : "sin precio"} · ${x.postulantes.length} postulada(s) · mejor ${mejor.puntaje}</span></summary>
     ${!p.rubro_id ? '<p class="aviso pend">Este proceso no tiene rubro: reclasifíquelo en Procesos y actividad antes de adjudicar (el contrato reserva el cupo del rubro).</p>' : ""}
+    ${gemelos.length ? `<p class="aviso pend">SECOP II publicó este mismo proceso más de una vez: ${gemelos.map((g) => `«${esc(g.referencia || g.proyecto_id)}»${g.contrato_id ? ` (ya contratado en ${esc(g.contrato_id)})` : ""}`).join(", ")}. ${contratado ? "No se puede contratar dos veces." : "Se contrata una sola vez."}</p>` : ""}
     <form class="ej-form" data-accion="adjudicar" data-p="${esc(p.proyecto_id)}" ${elegible < 0 ? "data-sin-elegible" : ""}>
       <div class="ej-ancho tabla-wrap"><table><thead><tr><th></th><th>Empresa</th><th class="n">Puntaje</th><th>Debida diligencia</th><th>Aval del auditor</th><th>Capacidad financiera</th></tr></thead><tbody>${filas}</tbody></table></div>
       <label>Valor del contrato (pesos)<input name="valor" type="number" min="1" step="1" value="${p.precio_base || ""}" required></label>
       <label>Plazo (días)<input name="plazo" type="number" min="1" max="1095" value="${DATOS.plazo_por_defecto}" required></label>
       <label>Fecha de inicio<input name="inicio" type="date" value="${hoy}" required></label>
       <fieldset class="ej-ancho"><legend>Hitos (nombre y peso en %; deben sumar 100; vencen repartidos en el plazo)</legend><div class="ej-hitos-edit">${hitos}</div></fieldset>
-      ${elegible < 0 ? '<p class="aviso pend ej-ancho">Ninguna empresa postulada se puede adjudicar todavía: las que tienen alertas esperan el aval del auditor (Nación) o no lo obtuvieron.</p>' : ""}
+      ${elegible < 0 && !contratado ? '<p class="aviso pend ej-ancho">Ninguna empresa postulada se puede adjudicar todavía: las que tienen alertas esperan el aval del auditor (Nación) o no lo obtuvieron.</p>' : ""}
       <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="adjudicar">Adjudicar y reservar el cupo</button><span class="muted">Proceso ${n + 1}</span></div>
     </form>
   </details>`;
@@ -227,10 +288,11 @@ const PESTANAS = [
   ["cronograma", "Cronograma"],
   ["estado", "Estado"],
   ["finanzas", "Finanzas"],
+  ["facturas", "Facturas"],
   ["documentos", "Documentos"],
   ["historial", "Historial"],
 ];
-const DESTINO = { hitos: "cronograma", cierre: "resumen", precios: "finanzas" };
+const DESTINO = { hitos: "cronograma", cierre: "resumen", precios: "facturas" };
 let PESTANA = "resumen";
 const hoyISO = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
 const fechaCorta = (iso) => {
@@ -306,7 +368,8 @@ function htmlDetalle(d) {
   const cuenta = {
     cronograma: d.hitos.filter((h) => h.en_revision).length,
     estado: d.estados.length,
-    finanzas: d.gastos.length + d.pagos.length + d.revisiones_precio.filter(pendientePrecio).length,
+    finanzas: d.gastos.length + d.pagos.length,
+    facturas: d.revisiones_precio.length,
     documentos: d.documentos.length,
   };
   const tabs = PESTANAS.map(
@@ -334,6 +397,7 @@ function htmlDetalle(d) {
   ${panel("cronograma", htmlCronograma(d, vivo))}
   ${panel("estado", htmlEstado(d, vivo))}
   ${panel("finanzas", htmlFinanzas(d, vivo))}
+  ${panel("facturas", htmlFacturas(d, vivo))}
   ${panel("documentos", htmlDocumentos(d, vivo))}
   ${panel("historial", htmlHistorial(d))}`;
 }
@@ -562,18 +626,12 @@ function htmlEstado(d, vivo) {
 
 function htmlFinanzas(d, vivo) {
   const i = d.pmo;
-  const maximo = Math.max(d.valor, i.gastado) || 1;
-  const barras = [
+  const grafico = barrasPesos([
     ["Valor del contrato", d.valor, "var(--o-line-2)", "100 %"],
     ["Gastado según la empresa", i.gastado, "var(--serie-3)", porc(i.pct_gastado)],
     ["Avance aprobado", i.ganado, "var(--serie-1)", porc(i.pct_fisico)],
     ["Pagado", i.pagado, "var(--serie-2)", porc(i.pct_financiero)],
-  ];
-  const grafico = `<div class="f-barras" role="img" aria-label="${esc(barras.map(([n, v, , p]) => `${n}: ${pesos(v)} (${p})`).join("; "))}">${barras
-    .map(
-      ([n, v, color, p]) => `<div class="f-fila"><span class="f-n">${esc(n)}</span><span class="f-pista"><span class="f-barra" style="width:${(v * 100) / maximo}%;background:${color}" title="${esc(n)}: ${esc(pesos(v))}"></span></span><span class="f-v"><b>${esc(plata(v))}</b> <span class="muted">${esc(p)}</span></span></div>`,
-    )
-    .join("")}</div>`;
+  ]);
   const total = i.gastado || 1;
   const conceptos = Object.entries(i.gasto_por_concepto)
     .sort((a, b) => b[1] - a[1])
@@ -609,6 +667,7 @@ function htmlFinanzas(d, vivo) {
     ["Valor del contrato", pesos(d.valor), `cupo reservado en el rubro ${d.proyecto.rubro_id || ""}`],
     ["Gastado según la empresa", pesos(i.gastado), `${porc(i.pct_gastado)} · lo que reporta, con soporte`],
     ["Avance aprobado (valor ganado)", pesos(i.ganado), porc(i.pct_fisico)],
+    ["Facturado", pesos(i.facturado), `${porc(i.pct_facturado)} · facturas que pasaron el validador (pestaña Facturas)`],
     ["Pagado", pesos(i.pagado), porc(i.pct_financiero)],
     ["Aprobado sin pagar", pesos(i.saldo_por_pagar), "lo máximo que se puede pagar hoy"],
     ["Por ejecutar", pesos(i.por_ejecutar), ""],
@@ -628,8 +687,184 @@ function htmlFinanzas(d, vivo) {
     <div class="tabla-wrap"><table><thead><tr><th>Gasto</th><th>Fecha</th><th>Concepto</th><th>Qué</th><th>Hito</th><th class="n">Monto</th><th>Soporte</th></tr></thead>
     <tbody>${gastos || '<tr><td colspan="7" class="muted">Sin gastos reportados.</td></tr>'}</tbody></table></div>
   </section>
-  ${htmlPrecios(d, vivo)}
   ${htmlPagos(d, vivo)}`;
+}
+
+/* Barras en pesos sobre un solo eje (el mayor valor), con nombre y valor en cada fila. */
+function barrasPesos(barras) {
+  const maximo = Math.max(...barras.map((b) => b[1])) || 1;
+  return `<div class="f-barras" role="img" aria-label="${esc(barras.map(([n, v, , p]) => `${n}: ${pesos(v)} (${p})`).join("; "))}">${barras
+    .map(
+      ([n, v, color, p]) => `<div class="f-fila"><span class="f-n">${esc(n)}</span><span class="f-pista"><span class="f-barra" style="width:${(v * 100) / maximo}%;background:${color}" title="${esc(n)}: ${esc(pesos(v))}"></span></span><span class="f-v"><b>${esc(plata(v))}</b> <span class="muted">${esc(p)}</span></span></div>`,
+    )
+    .join("")}</div>`;
+}
+
+/* ── Facturas: subir, validar contra el avance y verificar en el libro ── */
+function htmlFacturas(d, vivo) {
+  const i = d.pmo;
+  // Orden validado para el tema oscuro (pares vecinos con ΔE CVD ≥ 11): lo que dice la empresa, lo que valida y gira la entidad.
+  const grafico = barrasPesos([
+    ["Valor del contrato", d.valor, "var(--o-line-2)", "100 %"],
+    ["Avance que reporta la empresa", i.reportado_valor, "var(--serie-3)", porc(i.pct_reportado)],
+    ["Facturado", i.facturado, "var(--serie-4)", porc(i.pct_facturado)],
+    ["Avance aprobado", i.ganado, "var(--serie-1)", porc(i.pct_fisico)],
+    ["Pagado", i.pagado, "var(--serie-2)", porc(i.pct_financiero)],
+  ]);
+  const adelante = i.facturado > i.reportado_valor;
+  const hitos = d.hitos.map((h) => `<option value="${esc(h.hito_id)}">${esc(h.nombre)}</option>`).join("");
+  const subir = vivo
+    ? `<section class="panel" data-seccion="factura-subir">
+    <h2>Subir una factura</h2>
+    <form class="ej-form" data-accion="factura-subir">
+      <label class="ej-ancho">Factura electrónica: mejor el XML; también PDF o foto, hasta 15 MB<input name="archivo" type="file" accept=".xml,.pdf,.jpg,.jpeg,.png" required></label>
+      <label>Hito que cobra (opcional)<select name="hito_id"><option value="">Todo el contrato</option>${hitos}</select></label>
+      <div class="ej-botones"><button class="btn btn-pq" data-permiso="cargar_documento">Subir y leer la factura</button></div>
+      <ol class="muted ej-ancho ej-pasos"><li>Se sube y su huella SHA-256 entra al libro. Si esa misma factura ya está en otro contrato, el libro la rechaza y deja constancia del intento.</li>
+        <li>Se lee: del XML, sin IA; de un PDF o una foto, la IA propone los ítems.</li>
+        <li>Usted revisa los ítems y la valida: DIAN, precio frente a la Tienda Virtual, valor del contrato y avance de la obra.</li></ol>
+    </form>
+  </section>`
+    : "";
+  return `<section class="panel" data-seccion="facturas-avance">
+    <h2>Facturado frente al avance</h2>
+    <p class="muted">Todo en pesos, sobre el mismo eje. El libro no deja facturar más que el valor del contrato. Una factura que cobra por delante del avance que reporta la empresa queda en alerta y espera el aval del auditor. Solo se paga lo aprobado.</p>
+    ${grafico}
+    ${adelante ? `<p class="aviso pend">Lo facturado (${esc(pesos(i.facturado))}) pasa el avance que reporta la empresa (${esc(pesos(i.reportado_valor))}): cobra por delante de la obra.</p>` : ""}
+  </section>
+  ${subir}
+  ${htmlPrecios(d, vivo)}
+  <section class="panel" data-seccion="verificar">
+    <h2>Verificar una factura en el libro</h2>
+    ${htmlVerificador()}
+  </section>`;
+}
+
+const VERIF = { OK: ["✓", "bien", "cumple"], ALERTA: ["▲", "alerta", "alerta"], BLOQUEO: ["✕", "mal", "bloquea"], INFO: ["•", "", "nota"] };
+function htmlValidacion(r) {
+  if (!r.validacion) return htmlDian(r.dian); // revisiones de antes del validador
+  return `<ul class="ej-validador" aria-label="Validación de la factura ${esc(r.revision_id)}">${r.validacion
+    .map((v) => {
+      const [marca, clase, texto] = VERIF[v.estado] || VERIF.INFO;
+      return `<li class="${clase}"><span class="ej-marca" aria-hidden="true">${marca}</span><span><b>${esc(v.nombre)}</b> <span class="ej-sr">(${texto})</span> · ${esc(v.detalle)}</span></li>`;
+    })
+    .join("")}</ul>
+    ${r.dian ? `<details class="ej-mas"><summary>Detalle de la DIAN (simulada)</summary>${htmlDian(r.dian)}</details>` : ""}`;
+}
+
+function htmlPruebaLibro(r) {
+  return `<p class="ej-libro-prueba">En el libro: evento #${esc(r.seq)} del ${esc(fecha(r.creado))} · huella del evento <code>${esc(String(r.evento_hash || "").slice(0, 16))}…</code> · huella del archivo <code>${esc(r.documento.slice(0, 16))}…</code></p>`;
+}
+
+function htmlVerificador() {
+  return `<form class="ej-form ej-verificar" data-accion="verificar">
+    <label>Archivo de la factura<input type="file" name="archivo_v" accept=".xml,.pdf,.jpg,.jpeg,.png"></label>
+    <label>o su CUFE<input name="cufe" maxlength="96" spellcheck="false" autocomplete="off" placeholder="96 caracteres hexadecimales"></label>
+    <div class="ej-botones"><button class="btn-sec btn-pq">Verificar en el libro</button></div>
+    <p class="muted ej-ancho">La huella SHA-256 se calcula en este navegador: el archivo no se sube. El libro dice si esa factura ya se presentó, en qué contrato y cuánto se pagó con ella.</p>
+    <div class="ej-verif ej-ancho" aria-live="polite"></div>
+  </form>`;
+}
+
+/* SHA-256 en JavaScript para cuando la página no es segura (http) y no hay crypto.subtle. */
+function sha256Js(buffer) {
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const datos = new Uint8Array(buffer);
+  const largo = datos.length;
+  const n = Math.ceil((largo + 9) / 64) * 64;
+  const m = new Uint8Array(n);
+  m.set(datos);
+  m[largo] = 0x80;
+  const dv = new DataView(m.buffer);
+  dv.setUint32(n - 8, Math.floor((largo * 8) / 4294967296));
+  dv.setUint32(n - 4, (largo * 8) >>> 0);
+  const w = new Uint32Array(64);
+  const rot = (x, k) => (x >>> k) | (x << (32 - k));
+  for (let i = 0; i < n; i += 64) {
+    for (let t = 0; t < 16; t++) w[t] = dv.getUint32(i + t * 4);
+    for (let t = 16; t < 64; t++) {
+      const s0 = rot(w[t - 15], 7) ^ rot(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+      const s1 = rot(w[t - 2], 17) ^ rot(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+      w[t] = w[t - 16] + s0 + w[t - 7] + s1;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let t = 0; t < 64; t++) {
+      const t1 = (h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + K[t] + w[t]) | 0;
+      const t2 = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + t1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) | 0;
+    }
+    H[0] += a;
+    H[1] += b;
+    H[2] += c;
+    H[3] += d;
+    H[4] += e;
+    H[5] += f;
+    H[6] += g;
+    H[7] += h;
+  }
+  return [...H].map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+
+async function huellaArchivo(archivo) {
+  const buffer = await archivo.arrayBuffer();
+  if (window.crypto && crypto.subtle) {
+    const h = await crypto.subtle.digest("SHA-256", buffer);
+    return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return sha256Js(buffer);
+}
+
+async function verificar(form, boton) {
+  const caja = form.querySelector(".ej-verif");
+  const archivo = form.querySelector('[name="archivo_v"]').files[0];
+  const cufe = form.querySelector('[name="cufe"]').value.trim().toLowerCase();
+  if (!archivo && !/^[0-9a-f]{96}$/.test(cufe)) return aviso("Elija el archivo de la factura o pegue su CUFE (96 caracteres)", "err");
+  boton.disabled = true;
+  caja.innerHTML = '<p class="muted">Calculando la huella y consultando el libro…</p>';
+  try {
+    const q = archivo ? `hash=${await huellaArchivo(archivo)}` : `cufe=${cufe}`;
+    caja.innerHTML = htmlVerificacion(await api("GET", `/api/ejecucion/verificar?${q}`));
+    aplicarPermisos(caja);
+  } catch (e) {
+    caja.innerHTML = "";
+    aviso(textoError(e), "err");
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+function htmlVerificacion(r) {
+  const cadena = r.cadena.ok
+    ? `Cadena del libro íntegra: ${NUM(0).format(r.cadena.eventos)} eventos verificados con SHA-256.`
+    : "La cadena del libro NO verifica: avise al administrador.";
+  const clave = r.hash ? `huella <code>${esc(r.hash.slice(0, 16))}…</code>` : `CUFE <code>${esc(r.cufe.slice(0, 16))}…</code>`;
+  if (!r.registrada)
+    return `<div class="ej-verif-r nuevo"><p><b>✓ No está en el libro.</b> Ningún contrato tiene esa factura (${clave}).</p><p class="muted">${esc(cadena)}</p></div>`;
+  const filas = r.apariciones
+    .map((a) => {
+      const que = a.que === "FACTURA" ? `Factura validada <b>${esc(a.revision_id)}</b>` : `Soporte «${esc(a.tipo_nombre)}»`;
+      const plata_ = a.es_suyo && a.que === "FACTURA" ? ` · ${a.numero ? `n.º ${esc(a.numero)} · ` : ""}${esc(pesos(a.valor_factura))}, pagado con ella ${esc(pesos(a.pagado_con))}` : "";
+      const abierto = decodeURIComponent(location.hash.slice(1)).split("/")[0] === a.contrato_id;
+      const abrir_ = a.es_suyo && !abierto ? ` <button type="button" class="btn-sec btn-pq" data-ver="${esc(a.contrato_id)}" data-ir="facturas">Abrir ${esc(a.contrato_id)}</button>` : "";
+      return `<li>${que} en el contrato <b>${esc(a.contrato_id)}</b> · ${esc(fecha(a.creado))} · evento #${esc(a.seq)} <code>${esc(String(a.evento_hash || "").slice(0, 12))}…</code>${plata_}${abrir_}</li>`;
+    })
+    .join("");
+  return `<div class="ej-verif-r ya"><p><b>▲ Ya está en el libro</b> (${clave}). Otra presentación de la misma factura se bloquea.</p><ul>${filas}</ul><p class="muted">${esc(cadena)}</p></div>`;
 }
 
 function htmlHistorial(d) {
@@ -806,15 +1041,15 @@ function htmlPrecios(d, vivo) {
       <div class="ej-lectura ej-ancho" aria-live="polite"></div>
       <fieldset class="ej-ancho"><legend>Ítems de la factura</legend><div class="ej-items-f">${filaItemFactura()}</div>
         <button type="button" class="btn-sec btn-pq" data-mas-item>+ Otro ítem</button></fieldset>
-      <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="revisar_precios">Revisar la factura</button>
-        <span class="muted">Se valida con la DIAN (simulada) y cada precio unitario se compara con compras parecidas de la Tienda Virtual del Estado, en pesos de hoy. La revisión queda en la actividad y decide si la factura se puede pagar.</span></div>
+      <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="revisar_precios">Validar y registrar en el libro</button>
+        <span class="muted">Se valida con la DIAN (simulada), cada precio unitario se compara con compras parecidas de la Tienda Virtual del Estado (en pesos de hoy) y lo facturado se mide contra el valor del contrato y el avance. La validación queda en el libro y decide si la factura se puede pagar.</span></div>
     </form>`
       : vivo
-        ? `<p class="muted">Cargue la factura en «Documentos» (tipo Factura; mejor el XML de la factura electrónica) para revisarla antes del pago. ${IR_DOCUMENTOS}</p>`
+        ? '<p class="muted">Suba la factura arriba (mejor el XML de la factura electrónica): se lee y se valida antes del pago.</p>'
         : "";
   const base = `/api/ejecucion/contrato/${encodeURIComponent(d.contrato_id)}/factura-prueba`;
   const prueba = vivo
-    ? `<p class="muted ej-prueba">Para la demo: descargue una factura electrónica de prueba de la DIAN simulada y cárguela en «Documentos» como Factura. <a href="${base}" download>Factura de prueba</a> · <a href="${base}?sobrecosto=1" download>Factura de prueba con sobrecosto</a></p>`
+    ? `<p class="muted ej-prueba">Para la demo: descargue una factura electrónica de prueba de la DIAN simulada y súbala arriba. <a href="${base}" download>Factura de prueba</a> · <a href="${base}?sobrecosto=1" download>Factura de prueba con sobrecosto</a></p>`
     : "";
   const revisiones = d.revisiones_precio
     .map((r) => {
@@ -832,6 +1067,7 @@ function htmlPrecios(d, vivo) {
           : pendientePrecio(r)
             ? '<p class="aviso pend">Esperando la decisión del auditor (Nación). Mientras tanto no se registran pagos en este contrato.</p>'
             : "";
+      const pagada = r.cuenta ? ` · pagado con ella ${esc(pesos(r.pagado_con))} de ${esc(pesos(r.valor_factura))}` : "";
       const items = r.items
         .map(
           (x) => `<tr><td>${esc(x.descripcion)}<br><span class="muted">${esc(x.explicacion)}</span></td><td class="n">${NUM(0).format(x.cantidad)}</td><td class="n">${esc(pesos(x.precio_unitario))}</td>
@@ -839,37 +1075,41 @@ function htmlPrecios(d, vivo) {
         )
         .join("");
       return `<article class="ej-revision">
-        <div class="ej-cab"><div><b>${esc(r.revision_id)}</b> · ${enlaceDoc(d, r.documento)} · ${esc(fecha(r.creado))}<br><span class="muted">Valor ${esc(pesos(r.valor_total))}${r.sobrecosto_estimado ? ` · sobrecosto estimado <b>${esc(pesos(r.sobrecosto_estimado))}</b>` : ""}${r.puntaje !== null && r.puntaje !== undefined ? ` · puntaje ${r.puntaje}/100` : ""}</span></div>${chipVeredicto(r.aval ? (r.aval.decision === "APROBADA" ? "PASS" : "HARD_BLOCK") : r.semaforo)}</div>
+        <div class="ej-cab"><div><b>${esc(r.revision_id)}</b> · ${enlaceDoc(d, r.documento)} · ${esc(fecha(r.creado))}<br><span class="muted">Valor ${esc(pesos(r.valor_factura))}${r.valor_factura !== r.valor_total ? ` (ítems ${esc(pesos(r.valor_total))} antes de impuestos)` : ""}${r.sobrecosto_estimado ? ` · sobrecosto estimado <b>${esc(pesos(r.sobrecosto_estimado))}</b>` : ""}${r.puntaje !== null && r.puntaje !== undefined ? ` · puntaje ${r.puntaje}/100` : ""}${pagada}</span></div>${chipVeredicto(r.aval ? (r.aval.decision === "APROBADA" ? "PASS" : "HARD_BLOCK") : r.semaforo)}</div>
         ${r.factura && r.factura.numero ? `<p class="muted">Factura <b>${esc(r.factura.numero)}</b>${r.factura.fecha ? ` del ${esc(r.factura.fecha)}` : ""}${r.factura.total ? ` · total ${esc(pesos(Math.round(r.factura.total)))}` : ""} · leída del ${esc(FUENTE_LECTURA[r.factura.lectura] || "formulario")}</p>` : ""}
         ${(r.motivos || []).length ? `<ul class="ej-motivos">${r.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
-        ${htmlDian(r.dian)}
+        ${htmlValidacion(r)}
+        ${htmlPruebaLibro(r)}
         <div class="tabla-wrap"><table><thead><tr><th>Ítem</th><th class="n">Cantidad</th><th class="n">Precio</th><th class="n">Mediana</th><th>Gráfico de control</th><th>Semáforo</th><th class="n">Sobrecosto</th></tr></thead><tbody>${items}</tbody></table></div>
         ${aval}${decidir}
       </article>`;
     })
     .join("");
   return `<section class="panel" data-seccion="precios">
-    <h2>Facturas: DIAN y precios <span class="muted">· ${d.revisiones_precio.length} revisión(es)</span></h2>
+    <h2>Facturas validadas <span class="muted">· ${d.revisiones_precio.length} · ${esc(pesos(d.pmo.facturado))} facturado</span></h2>
     ${form}${prueba}
-    ${revisiones || '<p class="muted">Ninguna factura revisada todavía.</p>'}
+    ${revisiones || '<p class="muted">Ninguna factura validada todavía.</p>'}
     <p class="muted">En el gráfico: verde hasta el límite de alerta, ámbar hasta el de bloqueo y rojo después; la raya es la mediana y el punto es el precio facturado. Detalle y gráfico completo en <a href="/precios">Precios de referencia</a>.</p>
   </section>`;
 }
 
 function htmlPagos(d, vivo) {
   const i = d.pmo;
-  const facturas = d.documentos
-    .filter((x) => x.tipo_documento === "FACTURA")
-    .map((x) => `<option value="${esc(x.hash)}">${esc(x.nombre || x.hash.slice(0, 12))}</option>`)
+  const facturas = d.revisiones_precio
+    .filter((r) => r.cuenta && r.pagado_con < r.valor_factura)
+    .map(
+      (r) =>
+        `<option value="${esc(r.documento)}">${esc(r.revision_id)}${r.factura && r.factura.numero ? ` · n.º ${esc(r.factura.numero)}` : ""} · saldo ${esc(pesos(r.valor_factura - r.pagado_con))}</option>`,
+    )
     .join("");
   const form =
     vivo && !EMPRESA
       ? `<form class="ej-form" data-accion="pago">
       <label>Monto (pesos)<input name="monto" type="number" min="1" max="${i.saldo_por_pagar}" step="1" value="${i.saldo_por_pagar || ""}" required></label>
-      <label>Factura (opcional)<select name="documento"><option value="">Ninguna</option>${facturas}</select></label>
+      <label>Factura validada (opcional)<select name="documento"><option value="">Ninguna</option>${facturas}</select></label>
       <label>Nota (opcional)<input name="nota" maxlength="500"></label>
       <div class="ej-botones"><button class="btn btn-pq" data-permiso="registrar_pago" ${i.saldo_por_pagar ? "" : "disabled"}>Registrar el pago</button></div>
-      <p class="muted ej-ancho">Puede pagar hasta ${esc(pesos(i.saldo_por_pagar))}: lo aprobado (${esc(pesos(i.ganado))}) menos lo pagado (${esc(pesos(i.pagado))}).</p>
+      <p class="muted ej-ancho">Puede pagar hasta ${esc(pesos(i.saldo_por_pagar))}: lo aprobado (${esc(pesos(i.ganado))}) menos lo pagado (${esc(pesos(i.pagado))}). Contra una factura, nunca más de lo que ella vale.</p>
       ${d.revisiones_precio.some(pendientePrecio) ? '<p class="aviso pend ej-ancho">Hay una factura con alerta (precio o DIAN) sin resolver: no se gira hasta que el auditor la avale o la rechace.</p>' : ""}
     </form>`
       : "";
@@ -922,6 +1162,22 @@ function htmlCierre(d, vivo) {
 }
 
 /* ── Acciones ───────────────────────────────────────────────────────── */
+async function subirArchivo(base, f, boton) {
+  boton.disabled = true;
+  try {
+    const resp = await fetch(`${base}/documentos`, { method: "POST", credentials: "same-origin", body: f });
+    if (resp.status === 401) {
+      location.href = "/login";
+      return null;
+    }
+    const datos = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw typeof datos.error === "object" && datos.error ? datos.error : { message: datos.error || "Error " + resp.status };
+    return datos;
+  } finally {
+    boton.disabled = false;
+  }
+}
+
 async function accion(form, boton) {
   const d = ACTUAL;
   const base = `/api/ejecucion/contrato/${encodeURIComponent(d ? d.contrato_id : "")}`;
@@ -954,19 +1210,31 @@ async function accion(form, boton) {
       break;
     }
     case "documento": {
-      boton.disabled = true;
-      try {
-        const resp = await fetch(`${base}/documentos`, { method: "POST", credentials: "same-origin", body: f });
-        if (resp.status === 401) return (location.href = "/login");
-        const datos = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw typeof datos.error === "object" && datos.error ? datos.error : { message: datos.error || "Error " + resp.status };
-        r = datos;
-      } finally {
-        boton.disabled = false;
-      }
+      r = await subirArchivo(base, f, boton);
+      if (!r) return;
       aviso("Documento cargado; su huella quedó en la actividad");
       break;
     }
+    case "factura-subir": {
+      f.set("tipo_documento", "FACTURA");
+      r = await subirArchivo(base, f, boton);
+      if (!r) return;
+      const validadas = new Set(r.revisiones_precio.map((x) => x.documento));
+      const nueva = r.documentos.find((x) => x.tipo_documento === "FACTURA" && !validadas.has(x.hash));
+      PESTANA = "facturas";
+      mostrarDetalle(r, false);
+      recargarLista();
+      const validar = $("detalle").querySelector('form[data-accion="precios"]');
+      if (nueva && validar) {
+        validar.querySelector('[name="documento"]').value = nueva.hash;
+        validar.scrollIntoView({ behavior: "smooth", block: "start" });
+        aviso("Factura subida: su huella entró al libro. Leyéndola…");
+        await leerFactura(validar.querySelector("[data-leer-factura]"));
+      }
+      return;
+    }
+    case "verificar":
+      return verificar(form, boton);
     case "aval": {
       const decision = boton.value;
       if (decision === "RECHAZADA" && !confirm("¿No avalar esta postulación? La empresa no se podrá adjudicar en este proceso.")) return;
@@ -1034,10 +1302,10 @@ async function accion(form, boton) {
       r = await enviar(`${base}/precios`, { documento: f.get("documento"), items }, boton);
       const rev = r.revisiones_precio[0];
       aviso(
-        rev.semaforo === "HARD_BLOCK" ? `Factura bloqueada para pago: ${(rev.motivos || [])[0] || "sobrecosto"}` : rev.semaforo === "SOFT_ALERT_AUDIT" ? "Factura en alerta: necesita el aval del auditor" : "Factura revisada: validada y con precios normales",
+        rev.semaforo === "HARD_BLOCK" ? `Factura bloqueada para pago: ${(rev.motivos || [])[0] || "sobrecosto"}` : rev.semaforo === "SOFT_ALERT_AUDIT" ? "Factura en alerta: necesita el aval del auditor" : "Factura validada y registrada en el libro",
         rev.semaforo === "HARD_BLOCK" ? "err" : "ok",
       );
-      PESTANA = "finanzas";
+      PESTANA = "facturas";
       mostrarDetalle(r, false);
       return recargarLista();
     }

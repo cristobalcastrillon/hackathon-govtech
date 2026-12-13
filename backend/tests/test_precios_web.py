@@ -83,7 +83,9 @@ def test_factura_de_prueba_se_lee_y_se_revisa(tmp_path, monkeypatch):
     r = c.post("/api/ejecucion/contrato/C-0001/precios", json={"documento": hashes[0], "items": items})
     assert r.status_code == 200, r.get_json()
     rev = r.get_json()["revisiones_precio"][0]
-    assert rev["semaforo"] == "PASS" and rev["dian"]["estado"] == "VALIDADA_DIAN" and rev["factura"]["lectura"] == "XML_UBL"
+    assert rev["semaforo_precio"] == "PASS" and rev["dian"]["estado"] == "VALIDADA_DIAN" and rev["factura"]["lectura"] == "XML_UBL"
+    # Precio normal, pero el contrato aún no reporta avance: cobra por delante de la obra y va al auditor
+    assert rev["semaforo"] == "SOFT_ALERT_AUDIT" and {v["regla"]: v["estado"] for v in rev["validacion"]}["AVANCE"] == "ALERTA"
 
     # La de sobrecosto: los ítems vienen del XML y la carpa queda bloqueada
     items = c.post("/api/ejecucion/contrato/C-0001/factura/leer", json={"documento": hashes[1]}).get_json()["factura"]["items"]
