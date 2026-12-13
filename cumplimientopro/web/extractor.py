@@ -157,17 +157,72 @@ def extraer_rut_texto(texto: str) -> dict:
     if direccion and not _es_encabezado(direccion):
         res["direccion"] = direccion
 
-    # 984/985: quien firma el RUT (suele ser el representante legal)
-    m_nom = re.search(r"984\.\s*Nombre\s+(.+)", texto or "")
-    m_car = re.search(r"985\.\s*Cargo\s+(.+?)(?:\s+Certificado)?\s*$", texto or "", re.M)
-    if m_nom:
-        nombre = m_nom.group(1).strip()
+    # Sección "Representación" (casillas 98-110): un bloque por representante, con su
+    # tipo de representación, documento, apellidos y nombres
+    reps = _representantes_rut(lineas)
+
+    # 984/985: quien firma el RUT. No siempre es el representante legal (puede ser un
+    # apoderado o la propia entidad), así que solo se usa si la sección de representación
+    # no trajo a nadie. Cada casilla se lee en su propia línea: la 985 suele venir vacía.
+    m_nom = re.search(r"984\.\s*Nombre[ \t]+(\S.*)", texto or "")
+    m_car = re.search(r"985\.\s*Cargo[ \t]+(\S.*?)(?:[ \t]+Certificado)?[ \t]*$", texto or "", re.M)
+    if m_nom and not reps:
         cargo = m_car.group(1).strip() if m_car else "Representante Legal"
-        res["representante_legal"] = nombre
-        res["representantes_legales"] = [{"nombre": nombre, "cedula": "", "cargo": cargo}]
-    else:
-        res["representantes_legales"] = []
+        reps.append({"nombre": m_nom.group(1).strip(), "cedula": "", "cargo": cargo})
+    res["representantes_legales"] = reps
+    if reps:
+        res["representante_legal"] = reps[0]["nombre"]
     return res
+
+
+_CARGOS_RUT = {"PRIN": "Representante legal principal", "SUPL": "Representante legal suplente"}
+_TIPOS_DOC_RUT = (("cédula de ciudadan", "CC"), ("cedula de ciudadan", "CC"), ("cédula de extranjer", "CE"),
+                  ("cedula de extranjer", "CE"), ("pasaporte", "PA"), ("tarjeta de identidad", "TI"),
+                  ("documento de identificación extranjero", "CE"), ("nit", "NIT"))
+
+
+def _es_valor(linea: str) -> bool:
+    """Línea con el contenido de una casilla (no un encabezado "104. Primer apellido…")."""
+    return bool(linea) and not re.match(r"^\s*\d{1,3}\.\s", linea) and not linea.startswith("Fecha generación")
+
+
+def _representantes_rut(lineas: list) -> list:
+    inicios = [i for i, l in enumerate(lineas) if re.search(r"\d+\.\s*Representaci[óo]n\s+\d+\.\s*Fecha inicio", l)]
+    reps = []
+    for n, ini in enumerate(inicios):
+        bloque = lineas[ini:inicios[n + 1] if n + 1 < len(inicios) else ini + 12]
+
+        def valor(patron):
+            for i, l in enumerate(bloque[:-1]):
+                if re.search(patron, l, re.I):
+                    v = bloque[i + 1].strip()
+                    return v if _es_valor(v) else ""
+            return ""
+
+        nombre = valor(r"Primer apellido.*Primer nombre")
+        if not re.search(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{2}", nombre):
+            # Representante que es una empresa: casillas 108-110 (NIT y razón social)
+            nombre = re.sub(r"^[\d ]+", "", valor(r"Raz[óo]n social representante legal")).strip()
+        if not re.search(r"[A-Za-zÁÉÍÓÚÑáéíóúñ]{2}", nombre):
+            continue
+        rep = {"nombre": re.sub(r"\s+", " ", nombre), "cedula": "", "cargo": "Representante legal"}
+
+        # 98. Representación: "REPRS LEGAL PRIN 2 0 1 7 0 5 0 1" (tipo + fecha de inicio)
+        tipo_rep = re.sub(r"[\d ]+$", "", valor(r"Representaci[óo]n\s+\d+\.\s*Fecha inicio")).strip()
+        for clave, cargo in _CARGOS_RUT.items():
+            if clave in tipo_rep.upper():
+                rep["cargo"] = cargo
+
+        # 100-101: "Cédula de Ciudadaní 1 2 3 4 5 6 7 8" (el nombre del tipo viene recortado)
+        doc = valor(r"Tipo de documento.*N[úu]mero de identificaci[óo]n")
+        m = re.match(r"^(\D*?)\s*((?:\d\s*){3,20})$", doc)
+        if m:
+            tipo_txt = m.group(1).strip().lower()
+            tipo = next((t for k, t in _TIPOS_DOC_RUT if tipo_txt.startswith(k[:len(tipo_txt)]) and tipo_txt), "CC")
+            rep["tipo_documento"] = tipo
+            rep["cedula"] = re.sub(r"\D", "", m.group(2))
+        reps.append(rep)
+    return reps
 
 
 def extraer_camara_comercio(file_bytes: bytes) -> dict:
