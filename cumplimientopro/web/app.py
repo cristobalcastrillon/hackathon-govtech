@@ -1,5 +1,5 @@
 """
-CumplimientoPRO — Plataforma web de cumplimiento
+Forseti — Plataforma web de cumplimiento
 Flask app principal
 """
 import os
@@ -843,7 +843,7 @@ def _sin_markdown(texto: str) -> str:
 
 _PAGINA_NO_ENCONTRADO = """<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reporte no encontrado · CumplimientoPRO</title>
+<title>Reporte no encontrado · Forseti</title>
 <style>
   body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
        font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f3f4f6;color:#203b5c}
@@ -856,7 +856,7 @@ _PAGINA_NO_ENCONTRADO = """<!DOCTYPE html>
 <body><main>
   <h1>Reporte no encontrado</h1>
   <p>El reporte no existe o no pertenece a tu empresa. Revisa «Reportes generados» en la aplicación.</p>
-  <a href="/">Volver a CumplimientoPRO</a>
+  <a href="/">Volver a Forseti</a>
 </main></body></html>"""
 
 
@@ -1555,5 +1555,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=5050)
     args, _ = parser.parse_known_args()
-    print(f"\n  CumplimientoPRO iniciando en http://localhost:{args.port}\n")
+    print(f"\n  Forseti iniciando en http://localhost:{args.port}\n")
     app.run(debug=False, host="0.0.0.0", port=args.port, threaded=True)

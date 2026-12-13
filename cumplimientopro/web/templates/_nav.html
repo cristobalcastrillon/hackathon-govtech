@@ -2,7 +2,7 @@
    Recibe `modulo` (un elemento de inicio_web.MODULOS) y `activo` (la pestaña abierta). #}
 {% set s = nav_sesion() %}
 <header class="topbar">
-  <a class="brand" href="{{ modulo.inicio }}">CumplimientoPRO<span>{{ modulo.nombre }}</span></a>
+  <a class="brand" href="{{ modulo.inicio }}">Forseti<span>{{ modulo.nombre }}</span></a>
   <nav class="nav" aria-label="Pantallas del módulo {{ modulo.nombre }}">
     {% for clave, ruta, nombre in modulo.pestanas %}
     <a class="back{{ ' activo' if activo == clave else '' }}" href="{{ ruta }}{{ '?m=' ~ modulo.clave if clave in PAGINAS_COMPARTIDAS else '' }}"{{ ' aria-current="page"'|safe if activo == clave else '' }}>{{ nombre }}</a>

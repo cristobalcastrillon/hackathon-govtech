@@ -90,21 +90,72 @@ function pasos(lista, grupo) {
     .join("");
 }
 
-/* ── Entrada: elegir el módulo ──────────────────────────────────── */
+/* ── Entrada (landing): cuatro pasos que agrupan las ocho etapas ── */
+function etapas4() {
+  const P = D.presupuesto, R = D.proyectos, V = D.proveedores;
+  return [
+    { n: 1, t: "Priorizar", d: "Aportes, necesidades y topes por rubro", q: ["NACION", "GOBIERNO"], href: "/cupos",
+      est: P.total > 0 && !D.recalculo.sugerido ? "listo" : "marcha", estTxt: D.recalculo.sugerido ? "Recálculo sugerido" : null,
+      dato: `${cifra(P.total)} en ${D.rubros.length} rubros` },
+    { n: 2, t: "Publicar proyectos", d: "Procesos del sismo en SECOP II", q: ["GOBIERNO", "NACION"], href: "/libro",
+      est: R.n ? "listo" : "marcha", dato: `${n0(R.n)} procesos · ${n0(R.abiertos)} abiertos` },
+    { n: 3, t: "Verificar proveedores", d: "Debida diligencia y proyectos que les encajan", q: ["PROVEEDOR", "NACION"], href: "/macheo",
+      est: V.evaluados ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas",
+      dato: `${n0(V.evaluados)} empresas · ${n0(V.postulaciones)} postulaciones` },
+    { n: 4, t: "Reservar y pagar", d: "Cupo reservado; factura y entrega verificadas", q: ["NACION"], href: "/cupos",
+      est: D.reservas.n ? "listo" : "marcha", dato: `${n0(D.reservas.n)} reservas · ${cifra(D.reservas.monto)}` },
+  ];
+}
+
 function pintarSelector() {
+  const P = D.presupuesto, L = D.libro;
   const C = {
     proveedores: `${n0(D.proyectos.abiertos)} procesos abiertos · ${n0(D.grupos_proyectos.length)} grupos de proyectos`,
     gobierno: `${n0(D.proyectos.por_grupo.GOBIERNO.n)} procesos de alcaldías y gobernaciones`,
-    nacion: `${cifra(D.presupuesto.total)} en topes · ${n0(D.rubros.length)} rubros`,
+    nacion: `${cifra(P.total)} en topes · ${n0(D.rubros.length)} rubros`,
   };
   document.querySelectorAll("[data-cifra]").forEach((el) => {
     el.textContent = C[el.dataset.cifra] || "";
   });
-  const lista = etapas();
-  $("flujo").innerHTML = pasos(lista, null);
-  const L = D.libro;
-  $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>Libro mayor: <b>${n0(L.eventos)}</b> eventos · ${L.cadena_ok ? "cadena íntegra ✓" : "cadena rota ✗"} · ${lista.filter((e) => e.est === "listo").length} de ${lista.length} etapas andando`;
+  $("cifras").innerHTML = [
+    [cifra(P.total), "recursos de la emergencia"],
+    [cifra(P.necesidad), "de necesidad reportada"],
+    [n0(D.proyectos.n), "proyectos en SECOP II"],
+    [n0(D.proveedores.evaluados), "empresas verificadas"],
+  ].map(([b, t]) => `<div class="aparece"><b>${b}</b><span>${esc(t)}</span></div>`).join("");
+  const lista = etapas4();
+  $("flujo").innerHTML = lista
+    .map((e) => `<li class="${e.est} aparece"><a href="${e.href}">
+      <span class="l-num">0${e.n}</span><h3>${esc(e.t)}</h3><p>${esc(e.d)}</p>
+      <span class="l-dato">${esc(e.dato)}</span>
+      <span class="l-quien">${e.q.map(chipG).join("")}</span>
+      <span class="l-est"><i></i>${esc(e.estTxt || EST[e.est])}</span></a></li>`)
+    .join("");
+  const listos = lista.filter((e) => e.est === "listo").length;
+  $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>${listos} de ${lista.length} pasos andando · cada uno deja su huella en el libro mayor`;
+  $("consola").innerHTML = [
+    `<span class="c-g">$</span> forseti libro verificar`,
+    `<span class="c-m">eventos</span>   ${n0(L.eventos)}`,
+    `<span class="c-m">cabeza</span>    ${esc(L.hash_cabeza)}…`,
+    `<span class="c-m">último</span>    ${esc(hace(L.ultimo_evento))}`,
+    L.cadena_ok ? `<span class="c-g">✓ cadena íntegra</span>: ningún registro fue alterado` : `<span class="c-r">✗ cadena rota</span>: revise el libro mayor`,
+  ].join("\n");
   $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en el libro). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
+  animarAlVer();
+}
+
+/* Aparición suave al hacer scroll (se omite si el sistema pide menos movimiento). */
+function animarAlVer() {
+  const els = document.querySelectorAll(".aparece:not(.visto)");
+  if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    els.forEach((e) => e.classList.add("visto"));
+    return;
+  }
+  document.body.classList.add("anima");
+  const io = new IntersectionObserver((ents) => ents.forEach((en) => {
+    if (en.isIntersecting) { en.target.classList.add("visto"); io.unobserve(en.target); }
+  }), { rootMargin: "0px 0px -8% 0px" });
+  els.forEach((e, i) => { e.style.transitionDelay = `${(i % 4) * 70}ms`; io.observe(e); });
 }
 
 /* ── Piezas de las páginas de módulo ────────────────────────────── */
@@ -299,6 +350,7 @@ async function iniciar() {
     D = await api("GET", "/api/inicio");
   } catch (e) {
     const caja = $("contenido") || $("flujo");
+    animarAlVer();
     caja.innerHTML = `<div class="aviso pend"><h3>No se pudieron cargar las cifras</h3><p>${esc(textoError(e))}</p></div>`;
     return;
   }

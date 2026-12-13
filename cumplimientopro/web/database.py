@@ -683,7 +683,7 @@ def usar_nonce_sso(nonce, exp):
 
 
 def usuario_sso_erp(erp_ref, empresa_id, nombre):
-    """Usuario de CumplimientoPRO para un usuario del ERP (lo crea la primera vez).
+    """Usuario de Forseti para un usuario del ERP (lo crea la primera vez).
     Correo interno y contraseña aleatoria: solo puede entrar por el ERP."""
     import secrets
     conn = get_db()
