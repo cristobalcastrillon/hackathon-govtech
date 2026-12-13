@@ -57,3 +57,15 @@
 .ej-item-f { display: grid; grid-template-columns: minmax(200px, 3fr) minmax(100px, 1fr) minmax(80px, 1fr) minmax(120px, 1.3fr); gap: 4px 12px; }
 .ej-revision { border-top: 1px solid var(--o-line); padding: 12px 0 4px; }
 .ej-revision .ej-cab { margin-bottom: 6px; }
+
+/* Lectura de la factura y DIAN simulada */
+.ej-lectura-caja { border: 1px solid var(--o-line); border-radius: 8px; padding: 10px 12px; margin: 4px 0; }
+.ej-lectura-caja p { margin: 2px 0; }
+.ej-lectura-caja dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
+.ej-lectura-caja dt { color: var(--o-ink-2); }
+.ej-lectura-caja dd { margin: 0; overflow-wrap: anywhere; }
+.ej-dian { margin: 6px 0; }
+.ej-dian ul { list-style: none; padding: 0; margin: 4px 0 0; font-size: .92em; }
+.ej-dian li.mal { color: var(--o-bad); }
+.ej-motivos { margin: 4px 0; padding-left: 18px; font-size: .92em; }
+.ej-prueba a { white-space: nowrap; }

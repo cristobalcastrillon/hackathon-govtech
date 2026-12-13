@@ -41,3 +41,58 @@ def test_revision_de_factura_por_la_api_exige_contrato(tmp_path):
     assert r.status_code == 404
     r = c.post("/api/ejecucion/contrato/C-9999/precios/aval", json={"revision_id": "R-0001", "decision": "RECHAZADA"})
     assert r.status_code == 404
+
+
+def test_factura_de_prueba_se_lee_y_se_revisa(tmp_path, monkeypatch):
+    import io
+
+    from backend.tests.test_ejecucion import ALCALDIA, NIT
+    from backend.tests.test_macheo import _cliente_macheo
+
+    monkeypatch.setenv("FACTURAS_IA", "0")  # el XML se lee sin IA
+    c = _cliente_macheo(tmp_path, monkeypatch)
+    s = c.sesion
+    s["usuario"] = "constructora@ejemplo.com"
+    c.get("/api/macheo/yo/proyectos")
+    c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"})
+    s.update(usuario="admin@ejemplo.com", admin=True)
+    c.post("/api/grupos", json={"email": ALCALDIA, "grupo": "GOBIERNO"})
+    s.update(usuario=ALCALDIA, admin=False)
+    assert c.post("/api/ejecucion/adjudicar", json={"proyecto_id": "PRY1", "nit": NIT, "fecha_inicio": "2026-12-01"}).status_code == 200
+
+    # La empresa descarga la factura de prueba (DIAN simulada) y la carga como XML
+    s["usuario"] = "constructora@ejemplo.com"
+    xml = c.get("/api/ejecucion/contrato/C-0001/factura-prueba")
+    assert xml.status_code == 200 and xml.mimetype == "application/xml" and b"DIAN SIMULADA" in xml.data
+    caro = c.get("/api/ejecucion/contrato/C-0001/factura-prueba?sobrecosto=1").data
+    hashes = []
+    for datos, nombre in ((xml.data, "factura.xml"), (caro, "factura cara.xml")):
+        r = c.post("/api/ejecucion/contrato/C-0001/documentos", data={"archivo": (io.BytesIO(datos), nombre), "tipo_documento": "FACTURA"}, content_type="multipart/form-data")
+        assert r.status_code == 200
+        hashes.append(next(d["hash"] for d in r.get_json()["documentos"] if d["nombre"] == nombre))
+    malo = {"archivo": (io.BytesIO(b"hola"), "factura.xml"), "tipo_documento": "FACTURA"}
+    assert c.post("/api/ejecucion/contrato/C-0001/documentos", data=malo, content_type="multipart/form-data").status_code == 422
+
+    # Leerla no escribe en el libro: devuelve los ítems y lo que diría la DIAN
+    lectura = c.post("/api/ejecucion/contrato/C-0001/factura/leer", json={"documento": hashes[0]}).get_json()
+    assert lectura["fuente"] == "XML_UBL" and lectura["dian"]["estado"] == "VALIDADA_DIAN" and lectura["ia_disponible"] is False
+    items = lectura["factura"]["items"]
+    assert len(items) == 3 and lectura["factura"]["nit_emisor"] == NIT
+    assert c.get("/api/ejecucion/contrato/C-0001").get_json()["revisiones_precio"] == []
+
+    r = c.post("/api/ejecucion/contrato/C-0001/precios", json={"documento": hashes[0], "items": items})
+    assert r.status_code == 200, r.get_json()
+    rev = r.get_json()["revisiones_precio"][0]
+    assert rev["semaforo"] == "PASS" and rev["dian"]["estado"] == "VALIDADA_DIAN" and rev["factura"]["lectura"] == "XML_UBL"
+
+    # La de sobrecosto: los ítems vienen del XML y la carpa queda bloqueada
+    items = c.post("/api/ejecucion/contrato/C-0001/factura/leer", json={"documento": hashes[1]}).get_json()["factura"]["items"]
+    rev = c.post("/api/ejecucion/contrato/C-0001/precios", json={"documento": hashes[1], "items": items}).get_json()["revisiones_precio"][0]
+    assert rev["semaforo"] == "HARD_BLOCK" and rev["dian"]["estado"] == "VALIDADA_DIAN" and rev["sobrecosto_estimado"] > 0
+    # Cambiar el precio en el navegador no sirve: los ítems deben sumar lo que dice el XML
+    otro = c.get("/api/ejecucion/contrato/C-0001/factura-prueba?sobrecosto=1").data
+    r = c.post("/api/ejecucion/contrato/C-0001/documentos", data={"archivo": (io.BytesIO(otro), "otra.xml"), "tipo_documento": "FACTURA"}, content_type="multipart/form-data")
+    h = next(d["hash"] for d in r.get_json()["documentos"] if d["nombre"] == "otra.xml")
+    barato = [{**x, "precio_unitario": 3_000_000} if "Carpa" in x["descripcion"] else x for x in items]
+    r = c.post("/api/ejecucion/contrato/C-0001/precios", json={"documento": h, "items": barato})
+    assert r.status_code == 422 and "suman" in r.get_json()["error"]["message"]
