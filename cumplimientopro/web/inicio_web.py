@@ -1,4 +1,8 @@
-"""Panel de inicio: el flujo del gasto del sismo visto por Gobierno, Nación o Proveedores.
+"""Entrada a la aplicación y módulos por grupo: Gobierno territorial, Nación y Proveedores.
+
+`GET /` elige el módulo. Cada módulo tiene su página de inicio (`/gobierno`, `/nacion`,
+`/proveedores`), su barra y sus pestañas; las pantallas compartidas (`/cupos`, `/libro`,
+`/macheo`) se muestran dentro del módulo desde el que se abren.
 
 `GET /api/inicio` es público a propósito: solo lleva cifras agregadas del presupuesto, los
 rubros, los procesos de SECOP II, los proveedores y el libro. Nunca correos, nombres de
@@ -10,12 +14,103 @@ from __future__ import annotations
 import threading
 from collections import Counter, defaultdict
 
-from flask import jsonify
+from flask import jsonify, make_response, redirect, render_template, request
 
 from backend.services import macheo as mc
 from backend.services.cupos_libro import GRUPOS
 
 ANONIMO = {"", "desconocido", None}
+COOKIE_MODULO = "cumpi_modulo"
+
+# Cada módulo: su barra, sus pestañas (clave de página, ruta, título) y lo que se hace en él.
+MODULOS: dict[str, dict] = {
+    "proveedores": {
+        "clave": "proveedores",
+        "grupo": "PROVEEDOR",
+        "nombre": "Proveedores",
+        "quienes": "Empresas (personas jurídicas) que quieren trabajar en la reconstrucción",
+        "inicio": "/proveedores",
+        "pestanas": [
+            ("inicio", "/proveedores", "Inicio"),
+            ("postulacion", "/postulacion", "Mi postulación"),
+            ("macheo", "/macheo", "Proyectos que le encajan"),
+        ],
+        "hace": [
+            "Postular la empresa con su RUT y su Cámara de Comercio",
+            "Pasar la debida diligencia (listas restrictivas, RUES y SECOP II)",
+            "Ver los procesos que le encajan y postularse",
+        ],
+    },
+    "gobierno": {
+        "clave": "gobierno",
+        "grupo": "GOBIERNO",
+        "nombre": "Gobierno territorial",
+        "quienes": "Alcaldías y gobernaciones",
+        "inicio": "/gobierno",
+        "pestanas": [
+            ("inicio", "/gobierno", "Inicio"),
+            ("cupos", "/cupos", "Necesidades y rubros"),
+            ("libro", "/libro", "Procesos y libro mayor"),
+        ],
+        "hace": [
+            "Reportar las necesidades de su territorio por rubro",
+            "Proponer el rubro de sus procesos de SECOP II",
+            "Ver qué proveedores encajan en cada proceso",
+        ],
+    },
+    "nacion": {
+        "clave": "nacion",
+        "grupo": "NACION",
+        "nombre": "Nación",
+        "quienes": "UNGRD, Fondo Milagro y entidades nacionales",
+        "inicio": "/nacion",
+        "pestanas": [
+            ("inicio", "/nacion", "Inicio"),
+            ("cupos", "/cupos", "Topes por rubro"),
+            ("libro", "/libro", "Libro mayor"),
+            ("macheo", "/macheo", "Proveedores postulados"),
+        ],
+        "hace": [
+            "Registrar aportes y aprobar los topes por rubro",
+            "Verificar las necesidades que reportan los territorios",
+            "Revisar la debida diligencia de los proveedores",
+        ],
+    },
+}
+DE_GRUPO = {m["grupo"]: k for k, m in MODULOS.items()}
+PAGINAS_COMPARTIDAS = ("cupos", "libro", "macheo")
+
+
+def _tiene(clave: str | None, pagina: str) -> bool:
+    return clave in MODULOS and any(p == pagina for p, _, _ in MODULOS[clave]["pestanas"])
+
+
+def modulo_para(pagina: str, grupo: str | None, admin: bool, pedido: str | None, guardado: str | None) -> str:
+    """Módulo cuya barra lleva una pantalla compartida: el pedido (?m=, lo ponen las pestañas), el del
+    grupo del usuario, el último que abrió o, si ninguno la tiene, Nación (o Proveedores en /macheo
+    para quien no es de la Nación). El grupo va antes que el último abierto: una empresa que miró el
+    módulo de la Nación sigue viendo sus proyectos en /macheo."""
+    for clave in (pedido, DE_GRUPO.get(grupo or ""), guardado):
+        if _tiene(clave, pagina):
+            return clave
+    if pagina == "macheo" and not admin and grupo != "NACION":
+        return "proveedores"
+    return "nacion"
+
+
+def _recordar(resp, clave: str):
+    resp.set_cookie(COOKIE_MODULO, clave, max_age=30 * 86400, samesite="Lax", httponly=True, secure=request.is_secure)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def pagina(plantilla: str, clave_pagina: str, yo):
+    """Pinta una pantalla compartida dentro de su módulo, con la barra y el título de ese módulo."""
+    q = yo()
+    clave = modulo_para(clave_pagina, q["grupo"], q["admin"], request.args.get("m"), request.cookies.get(COOKIE_MODULO))
+    m = MODULOS[clave]
+    titulo = next(t for p, _, t in m["pestanas"] if p == clave_pagina)
+    return _recordar(make_response(render_template(plantilla, modulo=m, activo=clave_pagina, titulo=titulo)), clave)
 
 
 def _sin_usuario(d: dict | None) -> dict | None:
@@ -153,6 +248,44 @@ def agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio) -
                     modelo = None
                 cache["datos"], cache["firma"] = resumen(libro, modelo), firma
             return cache["datos"]
+
+    @bp.app_context_processor
+    def _sesion_en_plantillas():
+        """`nav_sesion()` en las plantillas de la barra: quién entró y su grupo (se calcula solo si se usa)."""
+
+        def nav_sesion() -> dict:
+            email = usuario_actual()
+            if email in ANONIMO:
+                return {"autenticado": False, "usuario": None, "grupo": None, "admin": False}
+            q = yo()
+            return {"autenticado": True, "usuario": q["usuario"], "grupo": q["grupo"], "admin": q["admin"]}
+
+        return {"nav_sesion": nav_sesion, "MODULOS": MODULOS, "PAGINAS_COMPARTIDAS": PAGINAS_COMPARTIDAS}
+
+    def _inicio_de(clave: str):
+        def vista():
+            m = MODULOS[clave]
+            return _recordar(
+                make_response(render_template("modulo.html", modulo=m, activo="inicio", titulo=m["nombre"])), clave
+            )
+
+        vista.__name__ = f"modulo_{clave}"
+        return vista
+
+    for clave, m in MODULOS.items():  # públicas, como /api/inicio: cifras agregadas
+        bp.add_url_rule(m["inicio"], f"modulo_{clave}", _inicio_de(clave))
+
+    @bp.route("/entrar")
+    def entrar():
+        """Destino al iniciar sesión: el módulo del grupo; la empresa con la postulación sin enviar, a terminarla."""
+        if usuario_actual() in ANONIMO:
+            return redirect("/")
+        clave = DE_GRUPO.get(yo()["grupo"] or "")
+        if clave == "proveedores":
+            post = proveedor_actual()
+            if post and post.get("estado") in (None, "", "borrador"):
+                return redirect("/postulacion")
+        return redirect(MODULOS[clave]["inicio"] if clave else "/")
 
     @bp.route("/api/inicio")
     def api_inicio():

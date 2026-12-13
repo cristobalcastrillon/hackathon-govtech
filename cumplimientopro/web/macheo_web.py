@@ -24,7 +24,8 @@ import threading
 import time
 from pathlib import Path
 
-from flask import jsonify, render_template
+import inicio_web
+from flask import jsonify
 
 from backend.services import macheo as mc
 from backend.services import proveedores_secop as ps
@@ -176,7 +177,7 @@ def agregar_rutas(
     @bp.route("/macheo")
     @login_required
     def pagina_macheo():
-        return render_template("macheo.html")
+        return inicio_web.pagina("macheo.html", "macheo", yo)
 
     @bp.route("/api/macheo/yo")
     @login_required

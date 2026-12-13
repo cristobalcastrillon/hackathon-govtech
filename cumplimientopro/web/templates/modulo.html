@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ modulo.nombre }} — CumplimientoPRO</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213h">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213h">
+</head>
+<body class="inicio" data-modulo="{{ modulo.clave }}">
+{% include "_nav.html" %}
+
+<main class="page modulo-pag">
+  <div class="cab-modulo m-{{ modulo.clave }}">
+    <div>
+      <p class="eyebrow">Módulo</p>
+      <h1>{{ modulo.nombre }}</h1>
+      <p class="sub-mod">{{ modulo.quienes }}</p>
+    </div>
+    <p class="nota-mod" id="nota-mod"></p>
+  </div>
+  <div id="contenido"><div class="tarjeta-s centro">Cargando…</div></div>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213f"></script>
+<script src="/static/inicio.js?v=20261213h"></script>
+</body>
+</html>
