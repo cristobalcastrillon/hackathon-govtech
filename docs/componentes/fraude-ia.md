@@ -103,6 +103,7 @@ En la app, contrato → pestaña Finanzas → «Facturas: DIAN y precios»:
 En la app: «Precios de referencia» → «Usar un ejemplo» → «Comparar precios». Sale una carpa 3x3 a $9 M bloqueada (mediana $3,18 M), un kit de aseo a $95 mil en alerta y un tanque de 1.000 l a $900 mil normal.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — video de la demo (`video/`): instancia de demostración que recorre el ciclo completo con datos reales de SECOP II y una empresa ficticia (`servidor_video.py`, puerto 5090), capturas con Playwright, guion para ElevenLabs, prompt maestro (producción, clips con Computer Use / Browser Use, publicación) y proyecto de Remotion. No cambia código de la app ni interfaces.
 - 2026-12-13 — lectura automática de la factura (`doc_extractor.py`), DIAN simulada (`dian_mock.py`), duplicados exactos y factura de prueba descargable.
   - **Cambia para `motor-cupos`:**
     - La carga de documentos acepta `.xml` (`application/xml`).

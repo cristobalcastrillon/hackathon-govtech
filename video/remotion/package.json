@@ -1,0 +1,24 @@
+{
+  "name": "video-forseti",
+  "private": true,
+  "description": "Video de la demo de Forseti (Hackathon GovTech · PNUD), hecho con Remotion sobre capturas reales de la app",
+  "scripts": {
+    "estudio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Forseti salida/forseti.mp4 --codec h264 --crf 18",
+    "fotograma": "remotion still src/index.ts Forseti salida/fotograma.png",
+    "tipos": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/google-fonts": "4.0.549",
+    "@remotion/media-utils": "4.0.549",
+    "@remotion/transitions": "4.0.549",
+    "react": "^19",
+    "react-dom": "^19",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "typescript": "^5"
+  }
+}
