@@ -81,3 +81,50 @@ def test_vertex_envia_la_clave_en_x_goog_api_key_sin_bearer(monkeypatch):
     for hook in c._client.event_hooks["request"]:
         hook(req)
     assert "Authorization" not in req.headers
+
+
+# Página de "Representación" de un RUT ficticio, con la forma del texto que genera la DIAN
+RUT_CON_REPRESENTACION = RUT_JURIDICA.replace("984. Nombre PEREZ GOMEZ ANA\n985. Cargo Representante Legal Principal Certificado\n", """Representación
+98. Representación 99. Fecha inicio ejercicio representación
+REPRS LEGAL PRIN 2 0 1 7 0 5 0 1
+100. Tipo de documento 101. Número de identificación 102. DV 103. Número de tarjeta profesional
+Cédula de Ciudadaní 1 0 0 0 0 0 0 0 0 1
+1
+104. Primer apellido 105. Segundo apellido 106. Primer nombre 107. Otros nombres
+PEREZ GOMEZ ANA MARIA
+108. Número de Identificación Tributaria (NIT) 109. DV 110. Razón social representante legal
+98. Representación 99. Fecha inicio ejercicio representación
+REPRS LEGAL SUPL 2 0 2 0 0 1 1 5
+100. Tipo de documento 101. Número de identificación 102. DV 103. Número de tarjeta profesional
+Cédula de Extranjerí 5 0 0 0 0 2
+1
+104. Primer apellido 105. Segundo apellido 106. Primer nombre 107. Otros nombres
+FICTICIO RAMIREZ LUIS
+108. Número de Identificación Tributaria (NIT) 109. DV 110. Razón social representante legal
+98. Representación 99. Fecha inicio ejercicio representación
+100. Tipo de documento 101. Número de identificación 102. DV 103. Número de tarjeta profesional
+1
+104. Primer apellido 105. Segundo apellido 106. Primer nombre 107. Otros nombres
+108. Número de Identificación Tributaria (NIT) 109. DV 110. Razón social representante legal
+Fecha generación documento PDF: 01-12-2026 10:00:00AM
+984. Nombre ENTIDAD QUE FIRMA SAS
+985. Cargo
+""")
+
+
+def test_rut_trae_los_representantes_con_su_cedula():
+    d = ext.extraer_rut_texto(RUT_CON_REPRESENTACION)
+    assert d["representantes_legales"] == [
+        {"nombre": "PEREZ GOMEZ ANA MARIA", "cedula": "1000000001", "tipo_documento": "CC",
+         "cargo": "Representante legal principal"},
+        {"nombre": "FICTICIO RAMIREZ LUIS", "cedula": "500002", "tipo_documento": "CE",
+         "cargo": "Representante legal suplente"},
+    ]
+    # Quien firma (984) no es un representante si la sección de representación trae a alguien
+    assert d["representante_legal"] == "PEREZ GOMEZ ANA MARIA"
+
+
+def test_rut_sin_seccion_de_representacion_usa_quien_firma_y_cargo_vacio_no_se_corre():
+    texto = RUT_JURIDICA.replace("985. Cargo Representante Legal Principal Certificado", "985. Cargo\nFecha generación")
+    d = ext.extraer_rut_texto(texto)
+    assert d["representantes_legales"] == [{"nombre": "PEREZ GOMEZ ANA", "cedula": "", "cargo": "Representante Legal"}]
