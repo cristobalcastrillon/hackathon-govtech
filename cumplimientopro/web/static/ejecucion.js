@@ -701,7 +701,7 @@ function htmlDocumentos(d, vivo) {
     ? `<form class="ej-form" data-accion="documento">
       <label>Tipo<select name="tipo_documento">${tipos}</select></label>
       <label>Hito (opcional)<select name="hito_id"><option value="">Todo el contrato</option>${hitos}</select></label>
-      <label>Archivo (PDF, JPG, PNG, XLSX o DOCX, hasta 15 MB)<input name="archivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" required></label>
+      <label>Archivo (PDF, JPG, PNG, XLSX, DOCX o XML de factura electrónica, hasta 15 MB)<input name="archivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx,.xml" required></label>
       <div class="ej-botones"><button class="btn btn-pq" data-permiso="cargar_documento">Cargar</button></div>
       <p class="muted ej-ancho">A la actividad va solo la huella SHA-256 del archivo. El archivo queda en el servidor y lo ven la empresa y las entidades. No suba datos personales que no hagan falta.</p>
     </form>`
@@ -724,13 +724,74 @@ function htmlDocumentos(d, vivo) {
 /* ── Precios de las facturas (bloque B4) ───────────────────────────── */
 const pendientePrecio = (r) => ["SOFT_ALERT_AUDIT", "HARD_BLOCK"].includes(r.semaforo) && !r.aval;
 
-function filaItemFactura() {
+const UNIDADES_FACTURA = ["Unidad", "Kit", "Caja", "Paquete", "Kilogramo", "Litro", "Galón", "Metro", "Metro cuadrado"];
+const claveUnidad = (u) => String(u || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[ _]+/g, "_");
+function filaItemFactura(x = {}) {
+  const u = claveUnidad(x.unidad || "Unidad");
+  const unidades = UNIDADES_FACTURA.map((n) => `<option${claveUnidad(n) === u ? " selected" : ""}>${esc(n)}</option>`).join("");
+  const val = (v) => (v === null || v === undefined ? "" : ` value="${esc(v)}"`);
   return `<div class="ej-item-f">
-    <label>Descripción<input name="i_desc" required minlength="3" maxlength="300" placeholder="Ej.: carpa 3x3 con paredes"></label>
-    <label>Unidad<select name="i_unidad"><option>Unidad</option><option>Kit</option><option>Caja</option><option>Paquete</option><option>Kilogramo</option><option>Litro</option><option>Galón</option><option>Metro</option><option>Metro cuadrado</option></select></label>
-    <label>Cantidad<input name="i_cant" type="number" min="0.01" step="any" required></label>
-    <label>Precio unitario<input name="i_precio" type="number" min="1" step="1" required></label>
+    <label>Descripción<input name="i_desc" required minlength="3" maxlength="300" placeholder="Ej.: carpa 3x3 con paredes"${val(x.descripcion)}></label>
+    <label>Unidad<select name="i_unidad">${unidades}</select></label>
+    <label>Cantidad<input name="i_cant" type="number" min="0.01" step="any" required${val(x.cantidad)}></label>
+    <label>Precio unitario<input name="i_precio" type="number" min="1" step="1" required${val(x.precio_unitario)}></label>
   </div>`;
+}
+
+/* ── Lectura automática de la factura y DIAN simulada (bloque B4) ── */
+const DIAN = {
+  VALIDADA_DIAN: ["✓ Validada DIAN (simulada)", "s-PASS"],
+  RECHAZADA_DIAN: ["✕ Rechazada DIAN (simulada)", "s-HARD_BLOCK"],
+  NO_VERIFICABLE: ["▲ Sin validar en DIAN", "s-SOFT_ALERT_AUDIT"],
+};
+const FUENTE_LECTURA = { XML_UBL: "XML de la factura electrónica", PDF_TEXTO: "texto del PDF", IA: "IA", "PDF_TEXTO+IA": "texto del PDF e IA" };
+const marcaRegla = (ok) => (ok === true ? "✓" : ok === false ? "✕" : "–");
+
+function htmlDian(dian) {
+  if (!dian) return "";
+  return `<div class="ej-dian">${chip(DIAN[dian.estado] || [dian.estado, ""])}
+    <ul>${dian.verificaciones.map((v) => `<li class="${v.ok === false ? "mal" : v.ok ? "bien" : ""}"><span aria-hidden="true">${marcaRegla(v.ok)}</span> <b>${esc(v.regla)}:</b> ${esc(v.detalle)}</li>`).join("")}</ul></div>`;
+}
+
+function htmlLectura(l) {
+  const f = l.factura;
+  const conf = (k) => (l.confianza[k] !== undefined && l.confianza[k] < 0.9 ? ` <span class="muted">(revise)</span>` : "");
+  const datos = [
+    ["Número", f.numero, "numero"],
+    ["Fecha", f.fecha, "fecha"],
+    ["Emisor", [f.razon_social_emisor, f.nit_emisor && `NIT ${f.nit_emisor}`].filter(Boolean).join(" · "), "nit_emisor"],
+    ["Comprador", f.nit_adquiriente && `NIT ${f.nit_adquiriente}`, "nit_adquiriente"],
+    ["Subtotal", f.subtotal && pesos(Math.round(f.subtotal)), "subtotal"],
+    ["Total", f.total && pesos(Math.round(f.total)), "total"],
+    ["CUFE", f.cufe && `${f.cufe.slice(0, 16)}…${f.cufe.slice(-8)}`, "cufe"],
+  ].filter(([, v]) => v);
+  return `<div class="ej-lectura-caja">
+    <p><b>Leída del ${esc(FUENTE_LECTURA[l.fuente] || l.fuente)}</b>${l.fuente === "XML_UBL" ? "" : ' <span class="muted">· verifique lo que propone la lectura antes de enviar</span>'}</p>
+    <dl>${datos.map(([n, v, k]) => `<dt>${esc(n)}</dt><dd>${esc(v)}${conf(k)}</dd>`).join("")}</dl>
+    ${l.avisos.map((a) => `<p class="muted">${esc(a)}</p>`).join("")}
+    ${htmlDian(l.dian)}
+  </div>`;
+}
+
+async function leerFactura(boton) {
+  const form = boton.closest("form");
+  const caja = form.querySelector(".ej-lectura");
+  const documento = form.querySelector('[name="documento"]').value;
+  boton.disabled = true;
+  caja.innerHTML = '<p class="muted">Leyendo la factura…</p>';
+  try {
+    const l = await api("POST", `/api/ejecucion/contrato/${encodeURIComponent(ACTUAL.contrato_id)}/factura/leer`, { documento });
+    caja.innerHTML = htmlLectura(l);
+    if (l.factura.items && l.factura.items.length) {
+      form.querySelector(".ej-items-f").innerHTML = l.factura.items.map(filaItemFactura).join("");
+      aviso(`Se leyeron ${l.factura.items.length} ítem(s): revíselos antes de enviar`);
+    } else aviso("No se leyeron ítems: escríbalos", "err");
+  } catch (e) {
+    caja.innerHTML = "";
+    aviso(textoError(e), "err");
+  } finally {
+    boton.disabled = false;
+  }
 }
 
 function htmlPrecios(d, vivo) {
@@ -740,14 +801,21 @@ function htmlPrecios(d, vivo) {
     vivo && sinRevisar.length
       ? `<form class="ej-form" data-accion="precios">
       <label class="ej-ancho">Factura<select name="documento">${sinRevisar.map((x) => `<option value="${esc(x.hash)}">${esc(x.nombre || x.hash.slice(0, 12))} · ${esc(dia(x.creado))}</option>`).join("")}</select></label>
+      <div class="ej-botones ej-ancho"><button type="button" class="btn-sec btn-pq" data-leer-factura>Leer la factura</button>
+        <span class="muted">Del XML de la factura electrónica se leen todos los datos; de un PDF o una foto, la IA propone los ítems.</span></div>
+      <div class="ej-lectura ej-ancho" aria-live="polite"></div>
       <fieldset class="ej-ancho"><legend>Ítems de la factura</legend><div class="ej-items-f">${filaItemFactura()}</div>
         <button type="button" class="btn-sec btn-pq" data-mas-item>+ Otro ítem</button></fieldset>
-      <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="revisar_precios">Revisar precios</button>
-        <span class="muted">Cada precio unitario se compara con compras parecidas de la Tienda Virtual del Estado, en pesos de hoy. La revisión queda en la actividad y decide si la factura se puede pagar.</span></div>
+      <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="revisar_precios">Revisar la factura</button>
+        <span class="muted">Se valida con la DIAN (simulada) y cada precio unitario se compara con compras parecidas de la Tienda Virtual del Estado, en pesos de hoy. La revisión queda en la actividad y decide si la factura se puede pagar.</span></div>
     </form>`
       : vivo
-        ? `<p class="muted">Cargue la factura en «Documentos» (tipo Factura) para revisar sus precios antes del pago. ${IR_DOCUMENTOS}</p>`
+        ? `<p class="muted">Cargue la factura en «Documentos» (tipo Factura; mejor el XML de la factura electrónica) para revisarla antes del pago. ${IR_DOCUMENTOS}</p>`
         : "";
+  const base = `/api/ejecucion/contrato/${encodeURIComponent(d.contrato_id)}/factura-prueba`;
+  const prueba = vivo
+    ? `<p class="muted ej-prueba">Para la demo: descargue una factura electrónica de prueba de la DIAN simulada y cárguela en «Documentos» como Factura. <a href="${base}" download>Factura de prueba</a> · <a href="${base}?sobrecosto=1" download>Factura de prueba con sobrecosto</a></p>`
+    : "";
   const revisiones = d.revisiones_precio
     .map((r) => {
       const aval = r.aval
@@ -758,7 +826,7 @@ function htmlPrecios(d, vivo) {
           ? `<form class="ej-form" data-accion="aval-precio" data-r="${esc(r.revision_id)}">
         <label class="ej-ancho">Observación del auditor (al menos 15 caracteres)<textarea name="observacion" rows="2" maxlength="500" required></textarea></label>
         <div class="ej-botones ej-ancho">
-          ${r.semaforo === "SOFT_ALERT_AUDIT" ? '<button class="btn btn-pq" name="decision" value="APROBADA" data-permiso="avalar_precios">Avalar el precio</button>' : '<span class="muted">Un precio por encima del límite de bloqueo no se puede avalar.</span>'}
+          ${r.semaforo === "SOFT_ALERT_AUDIT" ? '<button class="btn btn-pq" name="decision" value="APROBADA" data-permiso="avalar_precios">Avalar la factura</button>' : '<span class="muted">Una factura bloqueada (precio sobre el límite o rechazada por la DIAN) no se puede avalar.</span>'}
           <button class="btn-sec btn-pq" name="decision" value="RECHAZADA" data-permiso="avalar_precios">Rechazar la factura</button>
         </div></form>`
           : pendientePrecio(r)
@@ -772,14 +840,17 @@ function htmlPrecios(d, vivo) {
         .join("");
       return `<article class="ej-revision">
         <div class="ej-cab"><div><b>${esc(r.revision_id)}</b> · ${enlaceDoc(d, r.documento)} · ${esc(fecha(r.creado))}<br><span class="muted">Valor ${esc(pesos(r.valor_total))}${r.sobrecosto_estimado ? ` · sobrecosto estimado <b>${esc(pesos(r.sobrecosto_estimado))}</b>` : ""}${r.puntaje !== null && r.puntaje !== undefined ? ` · puntaje ${r.puntaje}/100` : ""}</span></div>${chipVeredicto(r.aval ? (r.aval.decision === "APROBADA" ? "PASS" : "HARD_BLOCK") : r.semaforo)}</div>
+        ${r.factura && r.factura.numero ? `<p class="muted">Factura <b>${esc(r.factura.numero)}</b>${r.factura.fecha ? ` del ${esc(r.factura.fecha)}` : ""}${r.factura.total ? ` · total ${esc(pesos(Math.round(r.factura.total)))}` : ""} · leída del ${esc(FUENTE_LECTURA[r.factura.lectura] || "formulario")}</p>` : ""}
+        ${(r.motivos || []).length ? `<ul class="ej-motivos">${r.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
+        ${htmlDian(r.dian)}
         <div class="tabla-wrap"><table><thead><tr><th>Ítem</th><th class="n">Cantidad</th><th class="n">Precio</th><th class="n">Mediana</th><th>Gráfico de control</th><th>Semáforo</th><th class="n">Sobrecosto</th></tr></thead><tbody>${items}</tbody></table></div>
         ${aval}${decidir}
       </article>`;
     })
     .join("");
   return `<section class="panel" data-seccion="precios">
-    <h2>Precios de las facturas <span class="muted">· ${d.revisiones_precio.length} revisión(es)</span></h2>
-    ${form}
+    <h2>Facturas: DIAN y precios <span class="muted">· ${d.revisiones_precio.length} revisión(es)</span></h2>
+    ${form}${prueba}
     ${revisiones || '<p class="muted">Ninguna factura revisada todavía.</p>'}
     <p class="muted">En el gráfico: verde hasta el límite de alerta, ámbar hasta el de bloqueo y rojo después; la raya es la mediana y el punto es el precio facturado. Detalle y gráfico completo en <a href="/precios">Precios de referencia</a>.</p>
   </section>`;
@@ -799,7 +870,7 @@ function htmlPagos(d, vivo) {
       <label>Nota (opcional)<input name="nota" maxlength="500"></label>
       <div class="ej-botones"><button class="btn btn-pq" data-permiso="registrar_pago" ${i.saldo_por_pagar ? "" : "disabled"}>Registrar el pago</button></div>
       <p class="muted ej-ancho">Puede pagar hasta ${esc(pesos(i.saldo_por_pagar))}: lo aprobado (${esc(pesos(i.ganado))}) menos lo pagado (${esc(pesos(i.pagado))}).</p>
-      ${d.revisiones_precio.some(pendientePrecio) ? '<p class="aviso pend ej-ancho">Hay una factura con alerta de sobrecosto sin resolver: no se gira hasta que el auditor la avale o la rechace.</p>' : ""}
+      ${d.revisiones_precio.some(pendientePrecio) ? '<p class="aviso pend ej-ancho">Hay una factura con alerta (precio o DIAN) sin resolver: no se gira hasta que el auditor la avale o la rechace.</p>' : ""}
     </form>`
       : "";
   const filas = d.pagos
@@ -963,7 +1034,7 @@ async function accion(form, boton) {
       r = await enviar(`${base}/precios`, { documento: f.get("documento"), items }, boton);
       const rev = r.revisiones_precio[0];
       aviso(
-        rev.semaforo === "HARD_BLOCK" ? "Sobrecosto: la factura queda bloqueada para pago" : rev.semaforo === "SOFT_ALERT_AUDIT" ? "Precio en alerta: necesita el aval del auditor" : "Precios revisados",
+        rev.semaforo === "HARD_BLOCK" ? `Factura bloqueada para pago: ${(rev.motivos || [])[0] || "sobrecosto"}` : rev.semaforo === "SOFT_ALERT_AUDIT" ? "Factura en alerta: necesita el aval del auditor" : "Factura revisada: validada y con precios normales",
         rev.semaforo === "HARD_BLOCK" ? "err" : "ok",
       );
       PESTANA = "finanzas";
@@ -1014,6 +1085,8 @@ document.addEventListener("click", (ev) => {
   if (ver) return abrir(ver.dataset.ver, true, ver.dataset.ir || null);
   const fila = ev.target.closest("tr[data-c]");
   if (fila && !ev.target.closest("a,button,input")) return abrir(fila.dataset.c);
+  const leer = ev.target.closest("[data-leer-factura]");
+  if (leer) return leerFactura(leer);
   const mas = ev.target.closest("[data-mas-item]");
   if (mas) return mas.previousElementSibling.insertAdjacentHTML("beforeend", filaItemFactura());
   const abre = ev.target.closest("[data-abre]");

@@ -16,8 +16,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 try:
-    from . import inicio_web
+    from . import facturas_web, inicio_web
 except ImportError:
+    import facturas_web
     import inicio_web
 from flask import Response, jsonify, request
 
@@ -43,6 +44,8 @@ EXTENSIONES = {
     ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
     ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", (b"PK\x03\x04",)),
     ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", (b"PK\x03\x04",)),
+    # Factura electrónica (UBL 2.1); el contenido lo revisa doc_extractor al leerla.
+    ".xml": ("application/xml", (b"<?xml", b"\xef\xbb\xbf<?xml", b"<Invoice", b"<AttachedDocument")),
 }
 EXTENSION_DE = {mime: ext for ext, (mime, _) in EXTENSIONES.items() if ext != ".jpeg"}
 NOMBRE_EVENTO = {
@@ -262,7 +265,7 @@ def _verificar_archivo(archivo) -> tuple[bytes, str, str]:
     nombre = os.path.basename(archivo.filename.replace("\\", "/"))
     ext = os.path.splitext(nombre)[1].lower()
     if ext not in EXTENSIONES:
-        raise ErrorCupo("VALIDATION", "Solo se aceptan PDF, JPG, PNG, XLSX o DOCX")
+        raise ErrorCupo("VALIDATION", "Solo se aceptan PDF, JPG, PNG, XLSX, DOCX o XML (factura electrónica)")
     datos = archivo.read(DOCUMENTO_MAX_BYTES + 1)
     if not datos:
         raise ErrorCupo("VALIDATION", "El archivo está vacío")
@@ -312,6 +315,8 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         libro = obtener()
         estado = libro.estado()
         return jsonify(detalle(libro, estado, contrato_visible(estado, contrato_id)))
+
+    facturas_web.agregar_rutas(bp, login_required, obtener, cuerpo, contrato_visible, carpeta_documentos)
 
     @bp.route("/portal")
     @login_required
@@ -592,7 +597,11 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         exigir("revisar_precios")
         d = cuerpo()
         datos = {"contrato_id": contrato_id, "nit": nit_que_actua(), "documento": d.get("documento"), "items": d.get("items")}
-        obtener().revisar_precios(datos, usuario_actual())
+        libro = obtener()
+        c = contrato_visible(libro.estado(), contrato_id)
+        # El encabezado de la factura (CUFE, número, totales) lo lee el servidor, no lo manda el navegador.
+        datos["factura"] = facturas_web.para_libro(carpeta_documentos(libro), c, d.get("documento"))
+        libro.revisar_precios(datos, usuario_actual())
         return responder_contrato(contrato_id)
 
     @bp.route("/api/ejecucion/contrato/<contrato_id>/precios/aval", methods=["POST"])

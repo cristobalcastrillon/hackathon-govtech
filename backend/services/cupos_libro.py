@@ -46,6 +46,9 @@ from urllib.parse import urlparse
 
 from backend.services import budget_engine as be
 from backend.services import pmo
+from decimal import ROUND_HALF_UP, Decimal
+
+from backend.services import dian_mock as dm
 from backend.services import price_benchmark as pb
 from backend.services import proyectos as pr
 
@@ -217,6 +220,7 @@ TIPOS_DOCUMENTO = {
 }
 MIME_DOCUMENTO = (
     "application/pdf",
+    "application/xml",  # factura electrónica (UBL 2.1)
     "image/jpeg",
     "image/png",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -765,7 +769,7 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
     elif tipo == "PRECIOS_REVISADOS":
         campos = ("revision_id", "documento", "semaforo", "puntaje", "valor_total", "sobrecosto_estimado", "items")
         c.setdefault("revisiones_precio", {})[p["revision_id"]] = {
-            **{k: p.get(k) for k in campos + ("sin_referencia", "fuente")},
+            **{k: p.get(k) for k in campos + ("sin_referencia", "fuente", "semaforo_precio", "factura", "dian", "motivos")},
             "aval": None,
             **quien,
         }
@@ -2416,7 +2420,7 @@ class Libro:
         if tipo not in TIPOS_DOCUMENTO:
             raise ErrorCupo("VALIDATION", "Tipo de documento desconocido", {"tipos": list(TIPOS_DOCUMENTO)})
         if datos.get("mime") not in MIME_DOCUMENTO:
-            raise ErrorCupo("VALIDATION", "Solo se aceptan PDF, JPG, PNG, XLSX o DOCX")
+            raise ErrorCupo("VALIDATION", "Solo se aceptan PDF, JPG, PNG, XLSX, DOCX o XML")
         tam = _entero(datos.get("bytes"), "bytes")
         if tam > DOCUMENTO_MAX_BYTES:
             raise ErrorCupo("VALIDATION", "El archivo pasa de 15 MB")
@@ -2660,14 +2664,14 @@ class Libro:
             r = pendientes[0]
             raise ErrorCupo(
                 "HARD_BLOCK",
-                "Hay una factura con alerta de sobrecosto sin resolver: el auditor debe avalarla o rechazarla antes de pagar",
+                "Hay una factura con alerta (precio o DIAN) sin resolver: el auditor debe avalarla o rechazarla antes de pagar",
                 {"revision_id": r["revision_id"], "semaforo": r["semaforo"], "sobrecosto_estimado": r["sobrecosto_estimado"]},
             )
         r = next((r for r in revisiones if documento and r["documento"] == documento), None)
         if r and (r["semaforo"] == pb.HARD or (r["aval"] or {}).get("decision") == "RECHAZADA"):
             raise ErrorCupo(
                 "HARD_BLOCK",
-                "Esa factura tiene sobrecosto y fue rechazada: no se paga",
+                "Esa factura está bloqueada o fue rechazada (precio o DIAN): no se paga",
                 {"revision_id": r["revision_id"], "semaforo": r["semaforo"]},
             )
 
@@ -2688,6 +2692,11 @@ class Libro:
             r = pb.evaluar_factura(self._referencia_precios(), datos.get("items"), con_puntos=False)
         except ValueError as e:
             raise ErrorCupo("VALIDATION", str(e)) from None
+        factura = self._factura_leida(datos.get("factura"))
+        self._factura_no_duplicada(estado, c, factura)
+        proyecto = estado["proyectos"].get(c["proyecto_id"], {})
+        dian = dm.validar(factura, nit_emisor=c["nit"], nit_adquiriente=proyecto.get("entidad_nit"))
+        semaforo, motivos = self._semaforo_factura(r, factura, dian)
         if r["valor_total"] > c["valor"]:
             raise ErrorCupo(
                 "HARD_BLOCK",
@@ -2712,7 +2721,12 @@ class Libro:
                     **self._base_contrato(c),
                     "revision_id": f"R-{n:04d}",
                     "documento": documento,
-                    "semaforo": r["semaforo"],
+                    "semaforo": semaforo,
+                    "semaforo_precio": r["semaforo"],
+                    "motivos": motivos,
+                    # Sin NIT ni razón social: el emisor es la empresa del contrato y el adquiriente su entidad.
+                    "factura": {k: factura.get(k) for k in ("numero", "cufe", "fecha", "subtotal", "total", "lectura")},
+                    "dian": dian,
                     "puntaje": r["puntaje"],
                     "valor_total": r["valor_total"],
                     "sobrecosto_estimado": r["sobrecosto_estimado"],
@@ -2722,6 +2736,56 @@ class Libro:
                 },
             )
         ]
+
+    @staticmethod
+    def _factura_leida(f) -> dict:
+        """Encabezado de la factura que leyó el servidor (doc_extractor): solo campos conocidos."""
+        if not isinstance(f, dict):
+            return {"lectura": None}
+        texto = {k: str(f[k]).strip()[:120] for k in dm.CAMPOS_CUFE + ("cufe",) if f.get(k) not in (None, "")}
+        return {**texto, "lectura": str(f.get("lectura") or "")[:40] or None}
+
+    @staticmethod
+    def _factura_no_duplicada(estado: dict, c: dict, f: dict) -> None:
+        """Duplicado exacto en cualquier contrato: mismo CUFE, o mismo número del mismo emisor."""
+        cufe, numero = (f.get("cufe") or "").lower(), dm.numero_normalizado(f.get("numero"))
+        for otro in estado["contratos"].values():
+            for r in (otro.get("revisiones_precio") or {}).values():
+                previa = r.get("factura") or {}
+                mismo_cufe = cufe and (previa.get("cufe") or "").lower() == cufe
+                mismo_numero = numero and otro["nit"] == c["nit"] and dm.numero_normalizado(previa.get("numero")) == numero
+                if mismo_cufe or mismo_numero:
+                    raise ErrorCupo(
+                        "HARD_BLOCK",
+                        f"Factura duplicada: {'ese CUFE' if mismo_cufe else 'ese número de factura de la misma empresa'} ya se presentó en el contrato {otro['contrato_id']} ({r['revision_id']})",
+                        {"contrato_id": otro["contrato_id"], "revision_id": r["revision_id"]},
+                    )
+
+    @staticmethod
+    def _semaforo_factura(r: dict, f: dict, dian: dict) -> tuple[str, list[str]]:
+        """Semáforo de la factura: el peor entre el precio, la DIAN simulada y el cuadre de los ítems."""
+        motivos, semaforo = [], r["semaforo"]
+        if r["semaforo"] in (pb.SOFT, pb.HARD):
+            motivos.append("Precio por encima de lo que pagó el Estado por lo mismo")
+
+        def subir(a: str, motivo: str) -> None:
+            nonlocal semaforo
+            semaforo = max(semaforo, a, key=pb.ORDEN_SEMAFORO.get)
+            motivos.append(motivo)
+
+        if dian["estado"] == dm.RECHAZADA:
+            subir(pb.HARD, f"DIAN simulada: {dian['motivo']}")
+        elif dian["estado"] == dm.NO_VERIFICABLE:
+            subir(pb.SOFT, f"DIAN simulada sin validar: {dian['motivo']}")
+        subtotal = f.get("subtotal")
+        if subtotal:
+            base = int(Decimal(subtotal).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+            if abs(r["valor_total"] - base) > max(len(r["items"]), base // 200):
+                detalle = f"Los ítems suman {r['valor_total']:,} y la factura dice {base:,} antes de impuestos".replace(",", ".")
+                if f.get("lectura") == "XML_UBL":
+                    raise ErrorCupo("VALIDATION", detalle + ": revise los ítems", {"items": r["valor_total"], "subtotal": base})
+                subir(pb.SOFT, detalle)
+        return semaforo, motivos
 
     def _op_avalar_precios(self, estado, datos, usuario):
         c = self._contrato(estado, datos.get("contrato_id"))
@@ -2740,7 +2804,7 @@ class Libro:
         if decision not in ("APROBADA", "RECHAZADA"):
             raise ErrorCupo("VALIDATION", "decision debe ser APROBADA o RECHAZADA")
         if r["semaforo"] == pb.HARD and decision == "APROBADA":
-            raise ErrorCupo("HARD_BLOCK", "Un precio por encima del límite de control no se puede avalar: solo rechazar")
+            raise ErrorCupo("HARD_BLOCK", "Una factura bloqueada (precio sobre el límite de control o rechazada por la DIAN) no se puede avalar: solo rechazar")
         observacion = self._nota(
             datos.get("observacion"),
             "observacion",
