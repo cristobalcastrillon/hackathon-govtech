@@ -122,10 +122,10 @@ function pintarSelector() {
     [cifra(P.necesidad), "de necesidad reportada"],
     [n0(D.proyectos.n), "proyectos en SECOP II"],
     [n0(D.proveedores.evaluados), "empresas verificadas"],
-  ].map(([b, t]) => `<div data-reveal="fade-up"><b data-count>${b}</b><span>${esc(t)}</span></div>`).join("");
+  ].map(([b, t]) => `<div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b data-count>${esc(b)}</b><span>${esc(t)}</span></div>`).join("");
   const lista = etapas4();
   $("flujo").innerHTML = lista
-    .map((e) => `<li class="${e.est}" data-reveal="fade-up"><a href="${e.href}">
+    .map((e) => `<li class="${e.est}" data-reveal="fade-up" data-spotlight data-paso="${e.n}"><a href="${e.href}">
       <span class="l-num">0${e.n}</span><h3>${esc(e.t)}</h3><p>${esc(e.d)}</p>
       <span class="l-dato">${esc(e.dato)}</span>
       <span class="l-quien">${e.q.map(chipG).join("")}</span>
@@ -136,6 +136,130 @@ function pintarSelector() {
   $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en la actividad). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
   animarAlVer();
   if (window.ForsetiMotion) window.ForsetiMotion.observe(document);
+  initFlujoVivo();
+}
+
+/* Rail interactivo de capítulos en la landing: observa secciones y sincroniza el capítulo activo. */
+function initChapterRail() {
+  const rail = document.querySelector(".chapter-rail");
+  if (!rail || rail.dataset.bound === "1") return;
+  rail.dataset.bound = "1";
+  const items = Array.from(rail.querySelectorAll("[data-chapter]"));
+  const pares = items
+    .map((el) => ({ el, id: el.dataset.chapter, sec: document.getElementById(el.dataset.chapter) }))
+    .filter((p) => p.sec);
+  if (!pares.length) return;
+
+  const reducido = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let activoId = pares[0].id;
+
+  function marcar(id) {
+    if (!id || id === activoId && rail.querySelector(".chapter-item.is-active")) return;
+    activoId = id;
+    pares.forEach(({ el, id: pid }) => {
+      const on = pid === id;
+      el.classList.toggle("is-active", on);
+      if (on) el.setAttribute("aria-current", "true");
+      else el.removeAttribute("aria-current");
+    });
+  }
+
+  pares.forEach(({ el, id, sec }) => {
+    el.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      marcar(id);
+      sec.scrollIntoView({ behavior: reducido() ? "auto" : "smooth", block: "start" });
+      if (history.replaceState) {
+        try { history.replaceState(null, "", `#${id}`); } catch (_) {}
+      }
+    });
+  });
+
+  if ("IntersectionObserver" in window) {
+    const visibles = new Map();
+    const io = new IntersectionObserver(
+      (ents) => {
+        ents.forEach((en) => {
+          if (en.isIntersecting) visibles.set(en.target.id, en.intersectionRatio);
+          else visibles.delete(en.target.id);
+        });
+        if (visibles.size) {
+          const orden = pares.filter((p) => visibles.has(p.id));
+          if (orden.length) marcar(orden[0].id);
+        }
+      },
+      { rootMargin: "-26% 0px -54% 0px", threshold: [0, 0.15, 0.4] }
+    );
+    pares.forEach((p) => io.observe(p.sec));
+  }
+
+  let tick = false;
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (tick) return;
+      tick = true;
+      requestAnimationFrame(() => {
+        tick = false;
+        const y = window.scrollY || 0;
+        const vh = window.innerHeight || 800;
+        const docH = document.documentElement.scrollHeight || 0;
+        if (y < 140) {
+          marcar(pares[0].id);
+        } else if (docH > 0 && y + vh >= docH - 120) {
+          marcar(pares[pares.length - 1].id);
+        }
+      });
+    },
+    { passive: true }
+  );
+}
+
+/* Línea de flujo viva (#flujo): ilumina el conector progresivo y los pasos al entrar en vista. */
+function initFlujoVivo() {
+  const flujo = $("flujo");
+  if (!flujo) return;
+  const pasosEl = Array.from(flujo.querySelectorAll("li[data-paso]"));
+  if (!pasosEl.length) return;
+  const total = pasosEl.length;
+  const reducido = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function activarTodos() {
+    flujo.style.setProperty("--flujo-progress", "1");
+    pasosEl.forEach((li) => li.classList.add("paso-vivo"));
+  }
+
+  if (reducido || !("IntersectionObserver" in window)) {
+    activarTodos();
+    return;
+  }
+
+  let iluminados = 0;
+  function iluminarHasta(idx) {
+    if (idx <= iluminados) return;
+    const prev = iluminados;
+    iluminados = idx;
+    flujo.style.setProperty("--flujo-progress", (iluminados / total).toFixed(3));
+    for (let i = prev; i < iluminados; i++) {
+      const nodo = pasosEl[i];
+      setTimeout(() => nodo.classList.add("paso-vivo"), (i - prev) * 140);
+    }
+  }
+
+  const io = new IntersectionObserver(
+    (ents) => {
+      let maxIdx = iluminados;
+      ents.forEach((en) => {
+        if (!en.isIntersecting) return;
+        const idx = pasosEl.indexOf(en.target) + 1;
+        if (idx > maxIdx) maxIdx = idx;
+        io.unobserve(en.target);
+      });
+      if (maxIdx > iluminados) iluminarHasta(maxIdx);
+    },
+    { threshold: 0.2, rootMargin: "0px 0px -8% 0px" }
+  );
+  pasosEl.forEach((li) => io.observe(li));
 }
 
 /* Aparición suave al hacer scroll (se omite si el sistema pide menos movimiento). */
@@ -154,7 +278,7 @@ function animarAlVer() {
 
 /* ── Piezas de las páginas de módulo ────────────────────────────── */
 function kpis(lista) {
-  return `<div class="kpis-m" data-stagger>${lista.map(([l, v, n]) => `<div class="card elevable" data-reveal="fade-up"><div class="lbl">${esc(l)}</div><div class="val" data-count>${v}</div><div class="nota">${n || ""}</div></div>`).join("")}</div>`;
+  return `<div class="kpis-m" data-stagger>${lista.map(([l, v, n]) => `<div class="card elevable" data-reveal="fade-up" data-spotlight><div class="lbl">${esc(l)}</div><div class="val" data-count>${esc(v)}</div><div class="nota">${esc(n || "")}</div></div>`).join("")}</div>`;
 }
 
 function tareas(grupo, lista) {
@@ -163,7 +287,7 @@ function tareas(grupo, lista) {
     .map((a) => {
       const puede = !a.quien || s.admin || a.quien.includes(s.grupo);
       const etiqueta = a.quien && !puede ? `<span class="lo-hace">Lo hace ${a.quien.map(chipG).join(" ")}</span>` : "";
-      return `<a class="tarea elevable" data-reveal="fade-up" href="${a.href || enlace(grupo, a.pag)}"><span class="ti">${svg(a.ico)}</span><span class="tt"><b>${esc(a.t)}</b><span>${esc(a.d)}</span>${etiqueta}</span><span class="fl" aria-hidden="true">→</span></a>`;
+      return `<a class="tarea elevable" data-reveal="fade-up" data-spotlight href="${a.href || enlace(grupo, a.pag)}"><span class="ti">${svg(a.ico)}</span><span class="tt"><b>${esc(a.t)}</b><span>${esc(a.d)}</span>${etiqueta}</span><span class="fl" aria-hidden="true">→</span></a>`;
     })
     .join("")}</div>`;
 }
@@ -200,14 +324,14 @@ function moduloGobierno() {
       ["Procesos sin rubro", n0(D.proyectos.sin_clasificar), "proponga el rubro para que cuenten en el tope"],
     ])}
     <div class="dos-m" data-stagger>
-      <section class="tarjeta-s" data-reveal="fade-up"><h3>Procesos por departamento</h3><p class="ayuda">Publicados desde el sismo. <i class="ley-c" style="background:var(--o-cta)"></i>Alcaldías y gobernaciones <i class="ley-c" style="background:var(--o-accent)"></i>Entidades nacionales</p>
+      <section class="tarjeta-s" data-reveal="fade-up" data-spotlight><h3>Procesos por departamento</h3><p class="ayuda">Publicados desde el sismo. <i class="ley-c" style="background:var(--o-cta)"></i>Alcaldías y gobernaciones <i class="ley-c" style="background:var(--o-accent)"></i>Entidades nacionales</p>
         <div class="barras">${deptos
           .slice(0, 8)
           .map((d) => `<div class="fb"><span class="nom" title="${esc(d.departamento)}">${esc(d.departamento)}</span>
             <div class="pista" style="width:${(100 * d.n) / maxD}%"><span style="width:${(100 * d.GOBIERNO) / d.n}%;background:var(--o-cta)"></span><span style="width:${(100 * d.NACION) / d.n}%;background:var(--o-accent)"></span></div>
             <span class="val">${n0(d.n)}</span></div>`)
           .join("")}</div></section>
-      <section class="tarjeta-s" data-reveal="fade-up"><h3>A qué rubro van los procesos</h3><p class="ayuda">Precio base publicado por rubro (todas las entidades).</p>
+      <section class="tarjeta-s" data-reveal="fade-up" data-spotlight><h3>A qué rubro van los procesos</h3><p class="ayuda">Precio base publicado por rubro (todas las entidades).</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)}">${esc(r.nombre)}</span>
             <div class="pista"><span style="width:${(100 * r.proyectos.precio_base) / maxR}%;background:var(--o-cta)"></span></div>
@@ -237,14 +361,14 @@ function moduloNacion() {
       ["Rubros en alerta", n0(alerta.length), D.recalculo.sugerido ? "hay un recálculo sugerido" : "sin recálculo pendiente"],
     ])}
     <div class="dos-m" data-stagger>
-      <section class="tarjeta-s" data-reveal="fade-up"><h3>Tope y comprometido por rubro</h3><p class="ayuda">Por prioridad difusa (P1 = más urgente). La barra es el tope; lo oscuro, lo ya comprometido.</p>
+      <section class="tarjeta-s" data-reveal="fade-up" data-spotlight><h3>Tope y comprometido por rubro</h3><p class="ayuda">Por prioridad difusa (P1 = más urgente). La barra es el tope; lo oscuro, lo ya comprometido.</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)} · puntaje ${r.puntaje}"><span class="banda ${esc(r.banda)}">${esc(r.banda)}</span>${esc(r.nombre)}</span>
             <div class="pista" style="width:${Math.max(4, (100 * r.tope) / maxT)}%;background:rgba(0,229,153,.16)"><span style="width:${r.tope ? Math.min(100, (100 * r.obligado) / r.tope) : 0}%;background:var(--o-accent)"></span></div>
             <span class="val">${corta(r.tope)}</span></div>`)
           .join("")}</div>
         ${alerta.length ? `<p class="ayuda" style="margin-top:10px;color:var(--o-bad)">En alerta: ${alerta.map((r) => esc(r.nombre) + " (" + esc(r.estado) + ")").join(", ")}</p>` : ""}</section>
-      <section class="tarjeta-s" data-reveal="fade-up"><h3>De dónde viene la plata</h3><p class="ayuda">Aportes por tipo de actor.</p>
+      <section class="tarjeta-s" data-reveal="fade-up" data-spotlight><h3>De dónde viene la plata</h3><p class="ayuda">Aportes por tipo de actor.</p>
         <div class="apila">${actores.map(([t, v]) => `<span style="width:${(100 * v) / totA}%;background:${COLOR_ACTOR[t] || "#52525b"}" title="${esc(NOMBRE_ACTOR[t] || t)}: ${cifra(v)}">${(100 * v) / totA > 14 ? esc(NOMBRE_ACTOR[t] || t) : ""}</span>`).join("")}</div>
         <div class="ley">${actores.map(([t, v]) => `<span><i style="background:${COLOR_ACTOR[t] || "#52525b"}"></i>${esc(NOMBRE_ACTOR[t] || t)} ${cifra(v)}</span>`).join("")}</div>
         <h3 style="margin-top:20px">Proveedores y reservas</h3>
@@ -330,11 +454,11 @@ function cabecera({ eyebrow, titulo, sub, estado, cifras }) {
   const est = estado ? `<div class="i-estado i-${estado[1]}"><span>Estado</span><b>${esc(estado[0])}</b></div>` : "";
   $("cabecera").innerHTML = `<div class="i-cab-fila"><div><p class="i-eyebrow">${esc(eyebrow)}</p>
       <h1 class="i-titulo">${esc(titulo)}</h1><p class="i-sub">${sub}</p></div>${est}</div>
-    ${cifras ? `<div class="i-cifras">${cifras.map(([v, t, c]) => `<div class="${c || ""}"><b>${v}</b>${esc(t)}</div>`).join("")}</div>` : ""}`;
+    ${cifras ? `<div class="i-cifras" data-stagger>${cifras.map(([v, t, c]) => `<div class="${c || ""}" data-reveal="fade-up"><b data-count>${esc(v)}</b>${esc(t)}</div>`).join("")}</div>` : ""}`;
 }
 
 function panel(titulo, cuerpo, extra = "") {
-  return `<section class="i-panel"><div class="i-panel-cab"><h2>${esc(titulo)}</h2>${extra}</div>${cuerpo}</section>`;
+  return `<section class="i-panel elevable" data-reveal="fade-up" data-spotlight><div class="i-panel-cab"><h2>${esc(titulo)}</h2>${extra}</div>${cuerpo}</section>`;
 }
 
 function filaProceso(p, derecha) {
@@ -383,11 +507,11 @@ async function intranetProveedor() {
   else if (d.estado === "BLOQUEADO") siguiente = ["Su empresa no quedó habilitada", esc((v.hallazgos[0] || {}).mensaje || "Revise el resultado de la debida diligencia."), "/postulacion", "Ver el resultado"];
   else if (recomendados.length) siguiente = [`Tiene ${n0(recomendados.length)} procesos recomendados`, "Están dentro de su capacidad y encajan con su actividad. Postúlese desde la lista.", "/postulacion", "Ver y postularme"];
   else siguiente = ["Revise los procesos abiertos", "Hoy no hay procesos recomendados para su empresa; puede ver todos con su motivo.", "/postulacion", "Ver procesos"];
-  const banda = `<section class="i-siguiente"><div><span class="i-eyebrow">Siguiente paso</span><h2>${esc(siguiente[0])}</h2><p>${siguiente[1]}</p></div><a class="l-btn" href="${siguiente[2]}">${esc(siguiente[3])}</a></section>`;
+  const banda = `<section class="i-siguiente" data-reveal="fade-up" data-spotlight><div><span class="i-eyebrow">Siguiente paso</span><h2>${esc(siguiente[0])}</h2><p>${siguiente[1]}</p></div><a class="l-btn" href="${siguiente[2]}">${esc(siguiente[3])}</a></section>`;
 
   const top = recomendados.slice(0, 6);
   const listaTop = top.length
-    ? `<ol class="i-procs">${top.map((p) => filaProceso(p, `<span class="i-punt">${p.puntaje}</span>`)).join("")}</ol>`
+    ? `<ol class="i-procs">${top.map((p) => filaProceso(p, `<span class="i-punt">${esc(p.puntaje)}</span>`)).join("")}</ol>`
     : `<p class="i-ayuda">${d ? "Sin procesos recomendados por ahora." : "Se muestran cuando su empresa pase la verificación."}</p>`;
   const posts = x.postulaciones.length
     ? `<ol class="i-procs">${x.postulaciones.slice(0, 6).map((q) => {
@@ -399,11 +523,11 @@ async function intranetProveedor() {
     ? `<ol class="i-procs">${x.contratos.slice(0, 4).map((k) => filaProceso({ ...k.proyecto, precio_base: k.valor }, `<span class="i-chip">${n0(k.pmo && k.pmo.pct_fisico)} % avance</span>`)).join("")}</ol>`
     : '<p class="i-ayuda">Cuando gane un proceso, aquí verá el contrato, sus hitos y sus pagos.</p>';
 
-  const validacion = v ? `<div class="i-val">
-      <div><span>Cámara de Comercio</span><b>${c ? esc(String(c.estado_matricula || "sin estado").toLowerCase()) : "no encontrada"}</b><small>${c ? `${c.inscrito_proponente ? "Con RUP" : "Sin RUP"} · CIIU ${esc((c.ciiu || []).join(", ") || "—")}` : ""}</small></div>
-      <div><span>Listas restrictivas</span><b>${esc((SEMAFORO_I[v.semaforo] || [v.semaforo])[0])}</b><small>${v.hallazgos.length ? esc(v.hallazgos.length + " hallazgo(s)") : "sin hallazgos"}</small></div>
-      <div><span>Capacidad financiera</span><b>${f ? (f.apto ? cifra(f.capacidad) : "No apta") : "—"}</b><small>${f ? (f.apto ? `patrimonio ${cifra(f.patrimonio)}` : esc(f.motivo || "")) : ""}</small></div>
-      <div><span>SECOP II</span><b>${v.secop.contratos ? `${n0(v.secop.contratos)} contratos` : "Sin contratos"}</b><small>capacidad probada ${cifra(v.secop.capacidad)}</small></div>
+  const validacion = v ? `<div class="i-val" data-stagger>
+      <div data-reveal="fade-up" data-spotlight><span>Cámara de Comercio</span><b>${c ? esc(String(c.estado_matricula || "sin estado").toLowerCase()) : "no encontrada"}</b><small>${c ? `${c.inscrito_proponente ? "Con RUP" : "Sin RUP"} · CIIU ${esc((c.ciiu || []).join(", ") || "—")}` : ""}</small></div>
+      <div data-reveal="fade-up" data-spotlight><span>Listas restrictivas</span><b>${esc((SEMAFORO_I[v.semaforo] || [v.semaforo])[0])}</b><small>${v.hallazgos.length ? esc(v.hallazgos.length + " hallazgo(s)") : "sin hallazgos"}</small></div>
+      <div data-reveal="fade-up" data-spotlight><span>Capacidad financiera</span><b>${f ? (f.apto ? cifra(f.capacidad) : "No apta") : "—"}</b><small>${f ? (f.apto ? `patrimonio ${cifra(f.patrimonio)}` : esc(f.motivo || "")) : ""}</small></div>
+      <div data-reveal="fade-up" data-spotlight><span>SECOP II</span><b>${v.secop.contratos ? `${n0(v.secop.contratos)} contratos` : "Sin contratos"}</b><small>capacidad probada ${cifra(v.secop.capacidad)}</small></div>
     </div>` : '<p class="i-ayuda">La validación aparece cuando termine la debida diligencia.</p>';
 
   $("contenido").innerHTML = `${banda}
@@ -460,6 +584,7 @@ async function pintarModulo(clave) {
 }
 
 async function iniciar() {
+  initChapterRail();
   const vieja = { "#gobierno": "/gobierno", "#nacion": "/nacion", "#proveedores": "/proveedores" }[location.hash];
   if (vieja && $("modulos")) {
     location.replace(vieja); // enlaces del panel anterior

@@ -30,7 +30,7 @@
 .pie-sel{font-size:12px;color:var(--o-ink-2);text-align:center;margin-top:16px}
 
 /* Tarjeta blanca (como .tarjeta de la postulación) */
-.tarjeta-s{background:var(--o-surface);border-radius:12px;box-shadow:0 2px 5px -1px rgba(0,0,0,.6),0 1px 3px -1px rgba(0,0,0,.3);padding:24px;margin-bottom:20px;border:1px solid var(--o-line);transition:border-color .24s cubic-bezier(.22,1,.36,1)}
+.tarjeta-s{position:relative;overflow:hidden;background:var(--o-surface);border-radius:12px;box-shadow:0 2px 5px -1px rgba(0,0,0,.6),0 1px 3px -1px rgba(0,0,0,.3);padding:24px;margin-bottom:20px;border:1px solid var(--o-line);transition:border-color .24s cubic-bezier(.22,1,.36,1)}
 .tarjeta-s:hover{border-color:var(--o-line-2)}
 .tarjeta-s.centro{text-align:center;color:var(--o-ink-2)}
 .tarjeta-s h2{font-size:17px;margin:0 0 6px}
@@ -74,7 +74,7 @@
 .nota-mod a{color:var(--o-accent);font-weight:600}
 h2.sec{font-size:17px;margin:4px 0 12px}
 .tareas{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-bottom:24px}
-.tarea{display:flex;align-items:flex-start;gap:12px;background:var(--o-surface);border-radius:12px;padding:18px;text-decoration:none;color:var(--o-ink);border:1px solid var(--o-line);
+.tarea{position:relative;overflow:hidden;display:flex;align-items:flex-start;gap:12px;background:var(--o-surface);border-radius:12px;padding:18px;text-decoration:none;color:var(--o-ink);border:1px solid var(--o-line);
   box-shadow:0 2px 5px -1px rgba(0,0,0,.6),0 1px 3px -1px rgba(0,0,0,.3);transition:box-shadow .26s cubic-bezier(.22,1,.36,1),border-color .26s cubic-bezier(.22,1,.36,1),transform .26s cubic-bezier(.22,1,.36,1)}
 .tarea:hover{border-color:rgba(0,229,153,.45);box-shadow:0 14px 30px -12px rgba(0,0,0,.75);transform:translateY(-2px)}
 .tarea:focus-visible{outline:2px solid var(--o-accent);outline-offset:2px}
@@ -95,14 +95,14 @@ h2.sec{font-size:17px;margin:4px 0 12px}
 .fb{display:grid;grid-template-columns:minmax(0,170px) 1fr 74px;gap:10px;align-items:center;font-size:13px}
 .fb .nom{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fb .pista{display:flex;height:10px;border-radius:9999px;background:var(--o-surface-2);overflow:hidden;min-width:4px}
-.fb .pista span{display:block;height:100%}
+.fb .pista span{display:block;height:100%;transition:width 640ms cubic-bezier(.22,1,.36,1)}
 .fb .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--o-ink-2);font-size:12px}
 .banda{display:inline-block;font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px;margin-right:6px}
 .banda.P1{background:var(--o-bad-bg);color:var(--o-bad)}.banda.P2{background:var(--o-warn-bg);color:var(--o-warn)}
 .banda.P3{background:rgba(0,229,153,.1);color:var(--o-accent)}.banda.P4{background:var(--o-surface-2);color:var(--o-ink)}
 .ley-c{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 10px;vertical-align:0}
 .apila{display:flex;height:30px;border-radius:8px;overflow:hidden;margin:4px 0 10px}
-.apila span{display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}
+.apila span{display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;transition:width 640ms cubic-bezier(.22,1,.36,1)}
 .ley{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--o-ink-2)}
 .ley i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
 .mini{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;font-size:12px;color:var(--o-ink-2);margin-top:8px}
@@ -142,4 +142,40 @@ h2.sec{font-size:17px;margin:4px 0 12px}
   .pasos-f{grid-template-columns:1fr}
   .fb{grid-template-columns:minmax(0,110px) 1fr 64px}
   .mini{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* ── Banner editorial de Colombia en intranet de módulo (.i-cab.colombia-banner) ── */
+body.modulo .i-cab.colombia-banner{
+  display:block;
+  min-height:0;
+  padding:30px 34px 24px;
+  margin-bottom:18px;
+  border-radius:18px;
+  border:1px solid var(--o-line,#26282c);
+  background:#050b08;
+}
+body.modulo .i-cab.colombia-banner .colombia-banner-bg{
+  opacity:.38;
+  filter:saturate(1.06) contrast(1.06);
+}
+body.modulo .i-cab.colombia-banner::before{
+  background:
+    radial-gradient(62% 110% at 96% 8%,rgba(0,229,153,.20),transparent 66%),
+    linear-gradient(100deg,rgba(4,9,7,.93) 0%,rgba(6,13,10,.82) 56%,rgba(5,9,8,.68) 100%);
+}
+body.modulo .i-cab.colombia-banner::after{
+  background:linear-gradient(180deg,rgba(4,8,7,.16) 0%,rgba(4,8,7,.58) 100%);
+}
+body.modulo .i-cab-contenido{position:relative;z-index:1}
+body.modulo .i-cab-credit{position:relative;z-index:1;margin-top:18px;opacity:.78}
+body.modulo .i-panel,
+body.modulo .i-siguiente,
+body.modulo .i-val>div,
+body.modulo .kpis-m .card{position:relative;overflow:hidden}
+
+@media (max-width:560px){
+  body.modulo .i-cab.colombia-banner{padding:22px 18px 18px}
+}
+@media (prefers-reduced-motion:reduce){
+  .fb .pista span,.apila span{transition:none}
 }

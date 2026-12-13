@@ -5,19 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ modulo.nombre }} — Forseti</title>
 <link rel="stylesheet" href="/static/cupos.css?v=20261213j">
-<link rel="stylesheet" href="/static/inicio.css?v=20261213k">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213l">
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/landing.css?v=20261213f">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
+<link rel="stylesheet" href="/static/landing.css?v=20261213g">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
 <link rel="stylesheet" href="/static/intranet.css?v=20261213a">
 </head>
 <body class="inicio landing modulo intranet" data-modulo="{{ modulo.clave }}">
 {% set _transiciones_cargadas = true %}
 {% from "_logo.html" import logo %}
 {% set s = nav_sesion() %}
-<header class="l-nav">
+{% set MOD_BANNER = {
+  "proveedores": ("/static/img/colombia-proveedores.png", "Colombia · Proveedores verificados"),
+  "gobierno": ("/static/img/colombia-territorio.png", "Chocó y Andes · Obra territorial"),
+  "nacion": ("/static/img/colombia-nacion.png", "Bogotá · Control previo nacional"),
+} %}
+{% set banner_src, banner_cap = MOD_BANNER.get(modulo.clave, ("/static/img/colombia-hero.png", "Colombia · Control previo")) %}
+<header class="l-nav vt-nav">
   <div class="l-in l-nav-in">
-    {{ logo() }}
+    {{ logo(clase="l-marca vt-brand") }}
     <span class="l-mod-nombre"><span>{{ modulo.nombre }}</span></span>
     <nav class="l-tabs" aria-label="Pantallas del módulo {{ modulo.nombre }}">
       {% for clave, ruta, nombre in modulo.pestanas %}
@@ -38,10 +44,14 @@
 
 <main class="i-main">
   <div class="l-in">
-    <section class="i-cab" id="cabecera" aria-live="polite">
-      <p class="i-eyebrow">Intranet · {{ modulo.nombre }}</p>
-      <h1 class="i-titulo">{{ modulo.nombre }}</h1>
-      <p class="i-sub">Cargando su información…</p>
+    <section class="i-cab colombia-banner compacto vt-banner" data-curtain>
+      <img class="colombia-banner-bg" src="{{ banner_src }}" alt="" data-parallax="0.14" loading="eager" decoding="async" aria-hidden="true">
+      <div id="cabecera" class="i-cab-contenido" aria-live="polite">
+        <p class="i-eyebrow">Intranet · {{ modulo.nombre }}</p>
+        <h1 class="i-titulo">{{ modulo.nombre }}</h1>
+        <p class="i-sub">Cargando su información…</p>
+      </div>
+      <span class="colombia-credit i-cab-credit" aria-hidden="true">{{ banner_cap }}</span>
     </section>
     <div id="contenido"></div>
   </div>
@@ -52,7 +62,7 @@
 </footer>
 
 <div id="toast" role="status"></div>
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+<script defer src="/static/transiciones.js?v=20261213b"></script>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
 <script src="/static/inicio.js?v=20261213p"></script>
 </body>

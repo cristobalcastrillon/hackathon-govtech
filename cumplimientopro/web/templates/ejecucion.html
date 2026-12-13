@@ -4,19 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ titulo }} — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213k">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213l">
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/ejecucion.css?v=20261213d">
+<link rel="stylesheet" href="/static/ejecucion.css?v=20261213e">
 <link rel="stylesheet" href="/static/precios.css?v=20261213b">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 </head>
 <body data-modo="{{ activo }}">
 {% include "_nav.html" %}
 
 <main class="page">
-  <section class="colombia-banner compacto" data-reveal="fade-up" aria-label="Ejecución y PMO de contratos">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Ejecución y PMO de contratos">
     <img class="colombia-banner-bg" src="/static/img/colombia-territorio.png" alt="" aria-hidden="true" data-parallax="0.15">
     <p class="colombia-banner-eyebrow">{% if activo == "portal" %}Ejecución de contratos · Portal del proveedor{% else %}Ejecución y PMO · Seguimiento contractual{% endif %}</p>
     <h1>{{ titulo }} <span id="b-grupo" class="badge" hidden></span></h1>
@@ -31,35 +31,35 @@
   <div id="sin-acceso" class="aviso pend" hidden></div>
   <section id="resumen" hidden></section>
 
-  <section class="panel" id="panel-auditar" hidden>
+  <section class="panel" id="panel-auditar" data-spotlight hidden>
     <h2>Por auditar <span class="muted" id="n-auditar"></span></h2>
     <div class="tabla-wrap"><table><thead><tr><th>Contrato</th><th>Empresa</th><th>Hito</th><th class="n">Reporta</th><th class="n">Aprobado</th><th class="n">Soportes</th><th>Fecha</th><th></th></tr></thead><tbody id="t-auditar"></tbody></table></div>
     <div id="cierres"></div>
   </section>
 
-  <section class="panel" id="panel-contratos" hidden>
+  <section class="panel" id="panel-contratos" data-spotlight hidden>
     <h2>Contratos</h2>
     <div class="tabla-wrap"><table><thead><tr><th>Contrato</th><th id="th-quien">Empresa</th><th>Estado</th><th>PMO</th><th class="n">Valor</th><th class="n">Aprobado / planeado</th><th class="n">Pagado</th><th></th></tr></thead><tbody id="t-contratos"></tbody></table></div>
   </section>
 
-  <section class="panel" id="panel-gantt" hidden>
+  <section class="panel" id="panel-gantt" data-spotlight hidden>
     <h2>Cronograma de la cartera</h2>
     <p class="muted">Un contrato por fila, de su inicio a su fin. El relleno es el avance aprobado; la marca, lo que debería llevar hoy según el plan; en rojo, el tiempo vencido sin terminar. Toque un contrato para abrir su cronograma.</p>
     <div id="gantt-cartera"></div>
   </section>
 
-  <section class="panel" id="panel-postulaciones" hidden>
+  <section class="panel" id="panel-postulaciones" data-spotlight hidden>
     <h2>Mis postulaciones</h2>
     <div class="tabla-wrap"><table><thead><tr><th>Proceso</th><th>Entidad</th><th class="n">Precio base</th><th class="n">Puntaje</th><th>Situación</th></tr></thead><tbody id="t-postulaciones"></tbody></table></div>
   </section>
 
-  <section class="panel" id="panel-avalar" hidden>
+  <section class="panel" id="panel-avalar" data-spotlight hidden>
     <h2>Por avalar <span class="muted" id="n-avalar"></span></h2>
     <p class="muted">Postulaciones de empresas con alertas en la debida diligencia (SOFT_ALERT_AUDIT). Un auditor de la Nación decide si se avalan; sin aval no se pueden adjudicar. La decisión queda en la actividad con su huella SHA-256 y se pierde si la debida diligencia de la empresa cambia.</p>
     <div id="avalar"></div>
   </section>
 
-  <section class="panel" id="panel-adjudicar" hidden>
+  <section class="panel" id="panel-adjudicar" data-spotlight hidden>
     <h2>Por adjudicar <span class="muted" id="n-adjudicar"></span></h2>
     <p class="muted">Procesos con empresas postuladas y sin contrato. Adjudicar reserva el cupo del rubro del proceso; el sistema vuelve a revisar la debida diligencia y la capacidad financiera de la empresa.</p>
     <div id="adjudicar"></div>

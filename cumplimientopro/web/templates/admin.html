@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Postulaciones</title>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213n">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213o">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% set _transiciones_cargadas = true %}
 <style>
   .contenedor { max-width: 1100px; }
   table.lista { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -17,12 +18,12 @@
   .lista tbody tr:hover td { background: var(--o-surface-2); }
   .lista .sec { color: var(--o-ink-2); font-size: 12px; }
   .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600;
-    background: var(--s-bg); color: var(--o-ink-2); }
+    background: var(--s-bg); color: var(--o-ink-2); transition: filter .18s ease, box-shadow .18s ease; }
   .chip.enviada { background: var(--o-surface-2); color: var(--o-accent); }
   .chip.done { background: var(--o-ok-bg); color: var(--o-ok); }
   .chip.error { background: var(--o-bad-bg); color: var(--o-bad); }
   .vacio { text-align: center; color: var(--o-ink-2); padding: 28px; }
-  @media (prefers-reduced-motion: reduce) { .lista td { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .lista td, .chip { transition: none; } }
 </style>
 </head>
 {% from "_logo.html" import isotipo %}<body>
@@ -33,7 +34,7 @@
   </div>
 </header>
 <main class="contenedor">
-  <section class="colombia-banner compacto" data-reveal="fade-up" aria-label="Panel de cumplimiento nacional">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Panel de cumplimiento nacional">
     <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.15">
     <p class="colombia-banner-eyebrow">Panel de cumplimiento · Supervisión nacional</p>
     <h1>Postulaciones</h1>
@@ -41,7 +42,7 @@
     <span class="colombia-credit" aria-hidden="true">Bogotá · Cumplimiento</span>
   </section>
 
-  <section class="tarjeta" data-reveal="fade-up">
+  <section class="tarjeta elevable" data-reveal="fade-up" data-spotlight>
     <div class="aviso error" id="error" role="alert" hidden></div>
     <table class="lista">
       <thead><tr><th>Empresa</th><th>Contacto</th><th>Estado</th><th>Verificación</th><th>Documentos y reporte</th></tr></thead>

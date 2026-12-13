@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Postulación de proveedores</title>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213n">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213o">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 <!-- Al terminar la verificación: validación y todos los procesos del sismo (macheo, Daniel) -->
 <link rel="stylesheet" href="/static/proyectos_postulacion.css?v=20261213c">
@@ -74,7 +74,7 @@
 </header>
 
 <main class="contenedor">
-  <section class="colombia-banner compacto" data-reveal="fade-up" aria-label="Postulación de proveedores en Colombia">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Postulación de proveedores en Colombia">
     <img class="colombia-banner-bg" src="/static/img/colombia-proveedores.png" alt="" aria-hidden="true" data-parallax="0.15">
     <p class="colombia-banner-eyebrow">Registro de proveedores · Reconstrucción Colombia</p>
     <p class="colombia-banner-title">Postulación con debida diligencia automatizada</p>
@@ -89,7 +89,7 @@
     <li data-paso="enviar"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Revisión y envío</span></button></li>
   </ol>
 
-  <section class="enviada" id="enviada" hidden>
+  <section class="enviada elevable" id="enviada" data-spotlight hidden>
     <div class="enviada-txt">
       <span class="enviada-sello" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
       <div><b>Postulación enviada</b><span id="estado-fecha"></span>
@@ -114,7 +114,7 @@
   <div id="cargando" class="tarjeta centro" role="status">Cargando…</div>
 
   <!-- Paso 1: crear la cuenta -->
-  <section class="tarjeta" id="paso-cuenta" hidden>
+  <section class="tarjeta elevable" id="paso-cuenta" data-spotlight hidden>
     <h1 id="cuenta-h1">Postúlate como proveedor</h1>
     <p class="sub" id="cuenta-sub">Crea la cuenta de tu empresa. Con ella completas la postulación y luego consultas su estado y el reporte de verificación.
       Solo para <strong>personas jurídicas</strong> con NIT colombiano.</p>
@@ -175,7 +175,7 @@
   </section>
 
   <!-- Paso 2: datos de la empresa -->
-  <section class="tarjeta" id="paso-empresa" hidden>
+  <section class="tarjeta elevable" id="paso-empresa" data-spotlight hidden>
     <h1>Documentos y datos de la empresa</h1>
     <p class="sub">Sube en PDF el <strong>RUT</strong> y el <strong>certificado de Cámara de Comercio</strong> (de no más de 30 días). Los dos son obligatorios: con ellos se llenan los datos de la empresa y de sus representantes. Revisa lo que se llene antes de seguir.</p>
     <div class="croma-bar" id="croma-rues-bar" hidden>
@@ -258,7 +258,7 @@
   </section>
 
   <!-- Paso 3: representantes legales -->
-  <section class="tarjeta" id="paso-representantes" hidden>
+  <section class="tarjeta elevable" id="paso-representantes" data-spotlight hidden>
     <h1>Representantes legales</h1>
     <p class="sub">Agrega al menos uno. Cada representante se verifica en listas restrictivas, antecedentes y vigencia de la cédula; por eso se pide la fecha de expedición.</p>
     <div class="croma-bar croma-bar-compact" id="croma-reps-bar" hidden>
@@ -275,7 +275,7 @@
   </section>
 
   <!-- Paso 4: revisión y envío -->
-  <section class="tarjeta" id="paso-enviar" hidden>
+  <section class="tarjeta elevable" id="paso-enviar" data-spotlight hidden>
     <h1 id="enviar-h1">Revisa y envía tu postulación</h1>
     <p class="sub" id="enviar-sub">Al enviarla se consulta a la empresa y a sus representantes en las listas restrictivas (OFAC, ONU, Procuraduría, Contraloría, Policía, entre otras). Después de enviarla ya no se puede modificar.</p>
     <div id="resumen"></div>
