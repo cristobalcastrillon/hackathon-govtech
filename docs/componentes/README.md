@@ -10,7 +10,7 @@ va y qué cambió.
 | Motor de cupos (B2) | [motor-cupos.md](motor-cupos.md) | daniel | `daniel/motor-cupos` |
 | Proveedores / listas restrictivas (B3) | [proveedores.md](proveedores.md) | juan | `feat/vendors` |
 | Núcleo CumplimientoPRO | [nucleo-cumplimiento.md](nucleo-cumplimiento.md) | daniel | `nucleo-sin-interfaz`, `proveedores` |
-| Fraude + IA (B4) | [fraude-ia.md](fraude-ia.md) | _TBD_ | — |
+| Fraude + IA (B4) | [fraude-ia.md](fraude-ia.md) | cristobal | 🟡 alerta de sobrecosto |
 | Ledger + satélite (B5) | [ledger-satelite.md](ledger-satelite.md) | _TBD_ | — |
 | Frontend (B6) | [frontend.md](frontend.md) | _TBD_ | — |
 

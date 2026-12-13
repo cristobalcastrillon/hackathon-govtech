@@ -3,8 +3,9 @@ body[data-modo] {
   /* Series de la curva S (paleta validada sobre --o-surface #111214: ΔE CVD 27,5, contraste ≥ 3:1) */
   --serie-1: #338ced; /* avance aprobado */
   --serie-2: #e76624; /* pagado */
+  --serie-3: #00a888; /* gastado según la empresa (los tres validados juntos, todos los pares) */
 }
-@media print { body[data-modo] { --serie-1: #257de0; --serie-2: #f47230; } }
+@media print { body[data-modo] { --serie-1: #257de0; --serie-2: #f47230; --serie-3: #00b894; } }
 
 .ej-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0 16px; }
 .ej-kpi { background: var(--o-surface); border: 1px solid var(--o-line); border-radius: 10px; padding: 12px 14px;
@@ -102,6 +103,68 @@ tr[data-c] td { transition: background-color .18s ease, box-shadow .2s cubic-bez
   .ej-cab { flex-direction: column; }
   .ej-chips { justify-content: flex-start; }
   .ej-kpi b { font-size: 18px; }
+}
+
+/* ── Un contrato = un módulo con pestañas ─────────────────────────────── */
+.ej-cabeza { margin-bottom: 2px; padding-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.ej-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--o-ink-2); font-size: 13px; }
+.ej-par { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--o-ink-2); }
+.ej-tabs { display: flex; gap: 2px; margin-top: 14px; overflow-x: auto; scrollbar-width: thin; }
+.ej-tabs [role="tab"] { background: transparent; color: var(--o-ink-2); border-radius: 8px 8px 0 0; padding: 10px 14px; border-bottom: 2px solid transparent; white-space: nowrap; }
+.ej-tabs [role="tab"]:hover { color: var(--o-ink); }
+.ej-tabs [role="tab"][aria-selected="true"] { color: var(--o-ink); background: var(--o-surface-2); border-bottom-color: var(--o-accent); }
+.ej-tabs [role="tab"]:focus-visible { outline: 2px solid var(--o-accent); outline-offset: -2px; }
+.ej-n { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--o-line); color: var(--o-ink); font-size: 11px; margin-left: 4px; text-align: center; }
+[role="tabpanel"] > .panel:first-child { border-top-left-radius: 0; border-top-right-radius: 0; }
+.ej-h3 { margin: 16px 0 8px; font-size: 14px; }
+
+.ej-reporte { border: 1px solid var(--o-line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.ej-reporte header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 13px; }
+.ej-reporte p { margin: 4px 0; font-size: 13px; }
+
+/* Gantt: etiquetas a la izquierda, un solo eje de tiempo a la derecha */
+.g-gantt { --g-etq: 240px; font-size: 12px; margin-top: 6px; }
+.g-fila { display: grid; grid-template-columns: var(--g-etq) minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--o-line); }
+.g-fila.g-cab { border-bottom-color: var(--o-line-2); }
+.g-clic { cursor: pointer; }
+.g-clic:hover { background: var(--o-surface-2); }
+.g-etq { padding: 6px 12px 6px 4px; min-width: 0; }
+.g-etq b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--o-ink); font-weight: 600; font-size: 13px; }
+.g-sub { display: block; color: var(--o-ink-2); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-sub.g-mal { color: var(--o-bad); }
+.g-pista { position: relative; height: 42px; margin-right: 8px; }
+.g-cab .g-pista { height: 38px; }
+.g-meses span { position: absolute; top: 3px; transform: translateX(-50%); color: var(--o-ink-3); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.g-meses .g-hoy-et { top: 20px; color: var(--o-ink); font-weight: 600; }
+.g-hoy { position: absolute; top: 0; bottom: 0; border-left: 1.5px dashed var(--o-ink-2); pointer-events: none; z-index: 2; }
+.g-barra { position: absolute; top: 13px; height: 16px; border-radius: 4px; background: var(--o-line-2); overflow: hidden; z-index: 1; }
+.g-barra:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; }
+.g-hecho { position: absolute; left: 0; top: 0; bottom: 0; background: var(--serie-1); }
+.g-rev { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, var(--serie-1) 0 3px, transparent 3px 7px); }
+.g-plan { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--o-ink); }
+.g-atraso { position: absolute; top: 13px; height: 16px; border-radius: 0 4px 4px 0; background: repeating-linear-gradient(135deg, var(--o-bad) 0 3px, transparent 3px 7px); }
+.g-CERRADO { opacity: .6; }
+.g-tip { position: fixed; z-index: 60; max-width: 320px; }
+.g-tip .g-l { color: var(--o-ink); margin: 2px 0; }
+.ej-leyenda i.g-l-rev { background: repeating-linear-gradient(45deg, var(--serie-1) 0 2px, transparent 2px 4px); }
+.ej-leyenda i.g-l-atraso { background: repeating-linear-gradient(135deg, var(--o-bad) 0 2px, transparent 2px 4px); }
+.ej-leyenda i.g-l-plan { width: 2px; background: var(--o-ink); border-radius: 0; }
+
+/* Finanzas: valor, gastado, aprobado y pagado en barras sobre el mismo eje */
+.f-barras { display: grid; gap: 10px; margin: 12px 0 16px; }
+.f-fila { display: grid; grid-template-columns: 200px minmax(0, 1fr) 150px; gap: 12px; align-items: center; font-size: 13px; }
+.f-n { color: var(--o-ink-2); }
+.f-pista { height: 14px; }
+.f-barra { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; }
+.f-v { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.f-v b { color: var(--o-ink); }
+td.f-mini { width: 140px; }
+td.f-mini span { display: block; height: 8px; min-width: 2px; border-radius: 0 3px 3px 0; background: var(--serie-3); }
+
+@media (max-width: 720px) {
+  .g-gantt { --g-etq: 128px; }
+  .f-fila { grid-template-columns: 1fr; gap: 3px; }
+  td.f-mini { width: 70px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

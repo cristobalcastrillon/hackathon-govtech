@@ -46,6 +46,7 @@ from urllib.parse import urlparse
 
 from backend.services import budget_engine as be
 from backend.services import pmo
+from backend.services import price_benchmark as pb
 from backend.services import proyectos as pr
 
 MILLON = 1_000_000
@@ -92,6 +93,13 @@ TIPO_LEDGER = {
     "CIERRE_DEVUELTO": "RECEIPT_GEE",
     "PAGO_REGISTRADO": "DISBURSEMENT",
     "CONTRATO_FINALIZADO": "ALLOCATION",
+    # Lo que la empresa reporta de su ejecución (estado del proyecto y gasto con soporte) también es
+    # evidencia recibida: RECEIPT_GEE. No mueve plata del libro.
+    "ESTADO_REPORTADO": "RECEIPT_GEE",
+    "GASTO_REPORTADO": "RECEIPT_GEE",
+    # Precio de cada factura frente a la Tienda Virtual del Estado (bloque B4) y su aval.
+    "PRECIOS_REVISADOS": "RECEIPT_GEE",
+    "PRECIOS_AVALADOS": "RECEIPT_GEE",
 }
 # Eventos que cambian la propuesta y justifican pedir una nueva aprobación
 MOTIVO_RECALCULO = {
@@ -117,7 +125,7 @@ GRUPOS = {
     PROVEEDOR: {
         "nombre": "Proveedores",
         "quienes": "Empresas que contratan con el Estado",
-        "hace": "Pasan la debida diligencia, se postulan y, si ganan, reportan el avance de sus contratos",
+        "hace": "Pasan la debida diligencia, se postulan y, si ganan, reportan avance, estado y gasto de sus contratos",
     },
 }
 # Qué operación del libro puede hacer cada grupo. Lo que no está aquí lo hace solo un administrador.
@@ -140,9 +148,13 @@ PERMISOS: dict[str, set[str]] = {
     "adjudicar": {GOBIERNO, NACION},
     "cargar_documento": {PROVEEDOR, GOBIERNO, NACION},
     "reportar_avance": {PROVEEDOR},
+    "reportar_estado": {PROVEEDOR},
+    "reportar_gasto": {PROVEEDOR},
     "solicitar_cierre": {PROVEEDOR},
     "auditar_avance": {GOBIERNO, NACION},
     "registrar_pago": {GOBIERNO, NACION},
+    "revisar_precios": {PROVEEDOR, GOBIERNO, NACION},
+    "avalar_precios": {NACION},
     "finalizar_contrato": {GOBIERNO, NACION},
 }
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,120}\.[^@\s]{2,}$")
@@ -219,6 +231,25 @@ HITOS_POR_DEFECTO = (
     ("Entrega final y recibo a satisfacción", 40, 1.0),
 )
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# Gasto que la empresa reporta, por concepto. Es lo que dice la empresa con su soporte: no es un pago.
+CONCEPTOS_GASTO = {
+    "MATERIALES": "Materiales e insumos",
+    "MANO_DE_OBRA": "Mano de obra",
+    "TRANSPORTE": "Transporte y logística",
+    "EQUIPOS": "Equipos y maquinaria",
+    "SUBCONTRATOS": "Subcontratos",
+    "ADMINISTRACION": "Administración e imprevistos",
+    "OTROS": "Otros",
+}
+# Cómo dice la empresa que va su proyecto: mismo vocabulario que el semáforo de la PMO.
+SEMAFOROS_ESTADO = ("AL_DIA", "EN_RIESGO", "ATRASADO")
+# Los textos libres van al libro (inmutable): no se aceptan correos, teléfonos ni números de documento.
+_PII_CORREO = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+# Siete o más dígitos seguidos (cédula, celular, NIT) salvo que sean plata: "$1500000" o "1500000 pesos".
+_PII_NUMERO = re.compile(
+    r"(?<![\d.,$])(?<!\$ )\d{7,}(?![\d.,])(?!\s*(?:pesos|cop|millones)\b)|\b3\d{2}[ -]\d{3}[ -]\d{4}\b",
+    re.IGNORECASE,
+)
 RIESGOS_PROVEEDOR = ("BAJO", "MEDIO", "ALTO")
 
 
@@ -627,7 +658,13 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
     elif tipo == "PROVEEDOR_POSTULADO":
         estado["proveedores"][p["nit"]]["postulaciones"].append(p["proyecto_id"])
         estado["proyectos"][p["proyecto_id"]].setdefault("postulantes", []).append(
-            {"nit": p["nit"], "razon_social": p["razon_social"], "puntaje": p["puntaje"], "seq": ev["seq"], "aval": None}
+            {
+                "nit": p["nit"],
+                "razon_social": p["razon_social"],
+                "puntaje": p["puntaje"],
+                "seq": ev["seq"],
+                "aval": None,
+            }
         )
     elif tipo == "POSTULACION_AVALADA":
         x = next(x for x in estado["proyectos"][p["proyecto_id"]]["postulantes"] if x["nit"] == p["nit"])
@@ -659,6 +696,10 @@ EVENTOS_CONTRATO = (
     "CIERRE_SOLICITADO",
     "CIERRE_DEVUELTO",
     "CONTRATO_FINALIZADO",
+    "ESTADO_REPORTADO",
+    "GASTO_REPORTADO",
+    "PRECIOS_REVISADOS",
+    "PRECIOS_AVALADOS",
 )
 
 
@@ -678,6 +719,9 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
             "avances": {},
             "pagos": [],
             "pagado": 0,
+            "estados": [],
+            "gastos": [],
+            "gastado": 0,
             "cierre": None,
             "finalizado": None,
             "adjudicado": quien,
@@ -707,10 +751,27 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
         c["pagos"].append({k: p.get(k) for k in ("pago_id", "monto", "documento", "nota")} | quien)
         c["pagado"] += p["monto"]
         c["estado"] = "PARTIAL"
+    elif tipo == "ESTADO_REPORTADO":
+        campos = ("estado_id", "corte", "semaforo", "resumen", "logros", "problemas", "pct_estimado", "documentos")
+        c["estados"].append({k: p.get(k) for k in campos} | quien)
+    elif tipo == "GASTO_REPORTADO":
+        campos = ("gasto_id", "concepto", "monto", "fecha", "descripcion", "documentos", "hito_id")
+        c["gastos"].append({k: p.get(k) for k in campos} | quien)
+        c["gastado"] += p["monto"]
     elif tipo == "CIERRE_SOLICITADO":
         c["cierre"] = {"estado": "SOLICITADO", "documentos": p["documentos"], "nota": p.get("nota"), **quien}
     elif tipo == "CIERRE_DEVUELTO":
         c["cierre"] = {**c["cierre"], "estado": "DEVUELTO", "observacion": p["observacion"], "devuelto": quien}
+    elif tipo == "PRECIOS_REVISADOS":
+        campos = ("revision_id", "documento", "semaforo", "puntaje", "valor_total", "sobrecosto_estimado", "items")
+        c.setdefault("revisiones_precio", {})[p["revision_id"]] = {
+            **{k: p.get(k) for k in campos + ("sin_referencia", "fuente")},
+            "aval": None,
+            **quien,
+        }
+    elif tipo == "PRECIOS_AVALADOS":
+        r = c["revisiones_precio"][p["revision_id"]]
+        r["aval"] = {"decision": p["decision"], "observacion": p["observacion"]} | quien
     elif tipo == "CONTRATO_FINALIZADO":
         c["estado"] = p["estado"]
         c["finalizado"] = {
@@ -1550,8 +1611,24 @@ class Libro:
     def registrar_pago(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("registrar_pago", datos, usuario)
 
+    def reportar_estado(self, datos: dict, usuario: str) -> dict:
+        return self._transaccion("reportar_estado", datos, usuario)
+
+    def reportar_gasto(self, datos: dict, usuario: str) -> dict:
+        return self._transaccion("reportar_gasto", datos, usuario)
+
     def solicitar_cierre(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("solicitar_cierre", datos, usuario)
+
+    def revisar_precios(self, datos: dict, usuario: str) -> dict:
+        """Compara los precios unitarios de una factura del contrato con la Tienda Virtual del
+        Estado (gráfico de control a valor presente) y deja el resultado en el libro."""
+        return self._transaccion("revisar_precios", datos, usuario)
+
+    def avalar_precios(self, datos: dict, usuario: str) -> dict:
+        """El auditor (Nación) avala o rechaza una factura con alerta de precio. Un HARD_BLOCK solo
+        se puede rechazar: esa factura no se paga."""
+        return self._transaccion("avalar_precios", datos, usuario)
 
     def finalizar_contrato(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("finalizar_contrato", datos, usuario)
@@ -2184,11 +2261,24 @@ class Libro:
         return out
 
     @staticmethod
-    def _nota(valor, campo: str = "nota", minimo: int = 0, mensaje: str | None = None) -> str | None:
-        texto = re.sub(r"\s+", " ", str(valor or "")).strip()[:500]
+    def _nota(valor, campo: str = "nota", minimo: int = 0, mensaje: str | None = None, maximo: int = 500) -> str | None:
+        """Texto libre que va al libro: sin correos, teléfonos ni números de documento (Ley 1581)."""
+        texto = re.sub(r"\s+", " ", str(valor or "")).strip()[:maximo]
         if len(texto) < minimo:
             raise ErrorCupo("VALIDATION", mensaje or f"{campo} debe tener al menos {minimo} caracteres")
+        if _PII_CORREO.search(texto) or _PII_NUMERO.search(texto):
+            raise ErrorCupo(
+                "VALIDATION",
+                f"{campo}: no escriba correos, teléfonos ni números de documento; el texto queda en el libro",
+                {"campo": campo},
+            )
         return texto or None
+
+    def _entidad_del_contrato(self, estado: dict, c: dict) -> None:
+        """Gobierno territorial no audita, paga ni cierra contratos de procesos nacionales."""
+        proyecto = estado["proyectos"].get(c["proyecto_id"], {})
+        if self._grupo_actual == GOBIERNO and grupo_de_orden(proyecto.get("entidad_orden")) == NACION:
+            raise ErrorCupo("FORBIDDEN", "Este contrato es de un proceso nacional: lo gestiona la Nación")
 
     @staticmethod
     def _base_contrato(c: dict) -> dict:
@@ -2382,6 +2472,7 @@ class Libro:
 
     def _op_auditar_avance(self, estado, datos, usuario):
         c = self._contrato(estado, datos.get("contrato_id"))
+        self._entidad_del_contrato(estado, c)
         av = c["avances"].get(datos.get("avance_id")) if isinstance(datos.get("avance_id"), str) else None
         if av is None:
             raise ErrorCupo("NOT_FOUND", f"Avance desconocido: {datos.get('avance_id')}")
@@ -2422,7 +2513,9 @@ class Libro:
 
     def _op_registrar_pago(self, estado, datos, usuario):
         c = self._contrato(estado, datos.get("contrato_id"))
+        self._entidad_del_contrato(estado, c)
         monto = _entero(datos.get("monto"), "monto")
+        self._precios_permiten_pagar(c, datos.get("documento") or None)
         aprobado = pmo.valor_aprobado(c)
         if c["pagado"] + monto > aprobado:
             raise ErrorCupo(
@@ -2454,6 +2547,213 @@ class Libro:
             )
         ]
 
+    def _op_reportar_estado(self, estado, datos, usuario):
+        """Reporte de estado de la empresa: cómo va, qué logró, qué problemas o riesgos tiene."""
+        c = self._contrato(estado, datos.get("contrato_id"))
+        if not self._empresa(c, datos):
+            raise ErrorCupo("FORBIDDEN", "Solo la empresa del contrato reporta su estado")
+        semaforo = str(datos.get("semaforo") or "").upper()
+        if semaforo not in SEMAFOROS_ESTADO:
+            raise ErrorCupo("VALIDATION", f"semaforo debe ser uno de {', '.join(SEMAFOROS_ESTADO)}")
+        hoy = pmo.hoy_colombia()
+        corte = self._fecha(datos.get("corte") or hoy.isoformat(), "corte")
+        if not date.fromisoformat(c["fecha_inicio"]) <= corte <= hoy:
+            raise ErrorCupo("VALIDATION", f"La fecha de corte va del inicio del contrato ({c['fecha_inicio']}) a hoy")
+        resumen = self._nota(
+            datos.get("resumen"),
+            "resumen",
+            minimo=20,
+            maximo=1000,
+            mensaje="Cuente en el resumen cómo va el proyecto (al menos 20 caracteres)",
+        )
+        problemas = self._nota(datos.get("problemas"), "problemas", maximo=1000)
+        if semaforo != "AL_DIA" and not problemas:
+            raise ErrorCupo("VALIDATION", "Si el proyecto no va al día, cuente qué problemas o riesgos tiene")
+        pct = datos.get("pct_estimado")
+        pct_estimado = None
+        if pct not in (None, ""):
+            pct_estimado = _entero(pct, "pct_estimado", permitir_cero=True)
+            if pct_estimado > 100:
+                raise ErrorCupo("VALIDATION", "El avance estimado va de 0 a 100 %")
+        n = sum(len(x["estados"]) for x in estado["contratos"].values()) + 1
+        return [
+            (
+                "ESTADO_REPORTADO",
+                {
+                    **self._base_contrato(c),
+                    "estado_id": f"E-{n:04d}",
+                    "corte": corte.isoformat(),
+                    "semaforo": semaforo,
+                    "resumen": resumen,
+                    "logros": self._nota(datos.get("logros"), "logros", maximo=1000),
+                    "problemas": problemas,
+                    "pct_estimado": pct_estimado,
+                    "documentos": self._documentos_de(c, datos.get("documentos") or [], minimo=0),
+                },
+            )
+        ]
+
+    def _op_reportar_gasto(self, estado, datos, usuario):
+        """Gasto ejecutado que reporta la empresa, por concepto y con su factura o soporte."""
+        c = self._contrato(estado, datos.get("contrato_id"))
+        if not self._empresa(c, datos):
+            raise ErrorCupo("FORBIDDEN", "Solo la empresa del contrato reporta su gasto")
+        concepto = str(datos.get("concepto") or "").upper()
+        if concepto not in CONCEPTOS_GASTO:
+            raise ErrorCupo("VALIDATION", f"concepto debe ser uno de {', '.join(CONCEPTOS_GASTO)}")
+        monto = _entero(datos.get("monto"), "monto")
+        if monto > c["valor"]:
+            raise ErrorCupo(
+                "VALIDATION",
+                "Un solo gasto no puede pasar el valor del contrato",
+                {"valor": c["valor"], "pedido": monto},
+            )
+        hoy = pmo.hoy_colombia()
+        fecha = self._fecha(datos.get("fecha") or hoy.isoformat(), "fecha")
+        if fecha > hoy:
+            raise ErrorCupo("VALIDATION", "La fecha del gasto no puede ser futura")
+        hito_id = datos.get("hito_id") or None
+        if hito_id:
+            hito_id = self._hito(c, hito_id)["hito_id"]
+        n = sum(len(x["gastos"]) for x in estado["contratos"].values()) + 1
+        return [
+            (
+                "GASTO_REPORTADO",
+                {
+                    **self._base_contrato(c),
+                    "gasto_id": f"G-{n:04d}",
+                    "concepto": concepto,
+                    "monto": monto,
+                    "fecha": fecha.isoformat(),
+                    "descripcion": self._nota(
+                        datos.get("descripcion"),
+                        "descripcion",
+                        minimo=5,
+                        maximo=300,
+                        mensaje="Describa el gasto (al menos 5 caracteres)",
+                    ),
+                    "hito_id": hito_id,
+                    "documentos": self._documentos_de(c, datos.get("documentos")),
+                    "gastado_despues": c["gastado"] + monto,
+                },
+            )
+        ]
+
+    # -- precio de las facturas (bloque B4)
+    referencia_precios: pb.Referencia | None = None  # las pruebas ponen una propia
+
+    def _referencia_precios(self) -> pb.Referencia:
+        if self.referencia_precios is not None:
+            return self.referencia_precios
+        try:
+            return pb.referencia_compartida()
+        except FileNotFoundError:
+            raise ErrorCupo("UPSTREAM", "Falta la base de precios de referencia (scripts/precios_referencia.py)") from None
+
+    @staticmethod
+    def _precios_permiten_pagar(c: dict, documento: str | None) -> None:
+        """No se gira mientras haya una factura con sobrecosto sin resolver, ni contra una factura
+        bloqueada, rechazada o con alerta sin aval."""
+        revisiones = (c.get("revisiones_precio") or {}).values()
+        pendientes = [r for r in revisiones if r["semaforo"] in (pb.SOFT, pb.HARD) and not r["aval"]]
+        if pendientes:
+            r = pendientes[0]
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "Hay una factura con alerta de sobrecosto sin resolver: el auditor debe avalarla o rechazarla antes de pagar",
+                {"revision_id": r["revision_id"], "semaforo": r["semaforo"], "sobrecosto_estimado": r["sobrecosto_estimado"]},
+            )
+        r = next((r for r in revisiones if documento and r["documento"] == documento), None)
+        if r and (r["semaforo"] == pb.HARD or (r["aval"] or {}).get("decision") == "RECHAZADA"):
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "Esa factura tiene sobrecosto y fue rechazada: no se paga",
+                {"revision_id": r["revision_id"], "semaforo": r["semaforo"]},
+            )
+
+    def _op_revisar_precios(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        self._empresa(c, datos)
+        documento = datos.get("documento")
+        doc = next((d for d in c["documentos"] if d["hash"] == documento), None) if isinstance(documento, str) else None
+        if doc is None or doc["tipo_documento"] != "FACTURA":
+            raise ErrorCupo("VALIDATION", "Indique una factura ya cargada en el contrato")
+        revisiones = c.get("revisiones_precio") or {}
+        if any(r["documento"] == documento for r in revisiones.values()):
+            raise ErrorCupo("CONFLICT", "Esa factura ya tiene revisión de precios: si cambió, cargue la factura corregida")
+        for x in datos.get("items") if isinstance(datos.get("items"), list) else []:
+            if isinstance(x, dict):  # la descripción queda en el libro: sin correos, teléfonos ni documentos
+                self._nota(x.get("descripcion"), "descripcion", maximo=300)
+        try:
+            r = pb.evaluar_factura(self._referencia_precios(), datos.get("items"), con_puntos=False)
+        except ValueError as e:
+            raise ErrorCupo("VALIDATION", str(e)) from None
+        if r["valor_total"] > c["valor"]:
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "La factura vale más que el contrato",
+                {"valor_contrato": c["valor"], "valor_factura": r["valor_total"]},
+            )
+        n = sum(len(x.get("revisiones_precio") or {}) for x in estado["contratos"].values()) + 1
+        ref_items = ("n", "cl", "uwl", "ucl", "sigma_log", "dispersa", "desde", "hasta")
+        items = [
+            {
+                **{k: x[k] for k in ("descripcion", "unidad", "cantidad", "precio_unitario", "valor", "veredicto", "puntaje")},
+                "referencia": {k: x["referencia"].get(k) for k in ref_items if k in x["referencia"]},
+                "sobrecosto_estimado": x.get("sobrecosto_estimado", 0),
+                "explicacion": x["explicacion"],
+            }
+            for x in r["items"]
+        ]
+        return [
+            (
+                "PRECIOS_REVISADOS",
+                {
+                    **self._base_contrato(c),
+                    "revision_id": f"R-{n:04d}",
+                    "documento": documento,
+                    "semaforo": r["semaforo"],
+                    "puntaje": r["puntaje"],
+                    "valor_total": r["valor_total"],
+                    "sobrecosto_estimado": r["sobrecosto_estimado"],
+                    "sin_referencia": r["sin_referencia"],
+                    "items": items,
+                    "fuente": r["fuente"],
+                },
+            )
+        ]
+
+    def _op_avalar_precios(self, estado, datos, usuario):
+        c = self._contrato(estado, datos.get("contrato_id"))
+        rid = datos.get("revision_id")
+        r = (c.get("revisiones_precio") or {}).get(rid) if isinstance(rid, str) else None
+        if r is None:
+            raise ErrorCupo("NOT_FOUND", f"Revisión de precios desconocida: {rid}")
+        self._entidad_del_contrato(estado, c)
+        if r["semaforo"] not in (pb.SOFT, pb.HARD):
+            raise ErrorCupo("VALIDATION", "Esa factura no tiene alerta de precio: no necesita aval")
+        if r["aval"]:
+            raise ErrorCupo("CONFLICT", "Esa revisión ya tiene decisión del auditor")
+        if r["usuario"] == usuario:
+            raise ErrorCupo("FORBIDDEN", "Quien registró la factura no puede avalarla")
+        decision = str(datos.get("decision") or "").upper()
+        if decision not in ("APROBADA", "RECHAZADA"):
+            raise ErrorCupo("VALIDATION", "decision debe ser APROBADA o RECHAZADA")
+        if r["semaforo"] == pb.HARD and decision == "APROBADA":
+            raise ErrorCupo("HARD_BLOCK", "Un precio por encima del límite de control no se puede avalar: solo rechazar")
+        observacion = self._nota(
+            datos.get("observacion"),
+            "observacion",
+            minimo=15,
+            mensaje="Explique la decisión en la observación (al menos 15 caracteres)",
+        )
+        return [
+            (
+                "PRECIOS_AVALADOS",
+                {**self._base_contrato(c), "revision_id": rid, "decision": decision, "observacion": observacion},
+            )
+        ]
+
     def _op_solicitar_cierre(self, estado, datos, usuario):
         c = self._contrato(estado, datos.get("contrato_id"))
         if not self._empresa(c, datos):
@@ -2478,6 +2778,7 @@ class Libro:
 
     def _op_finalizar_contrato(self, estado, datos, usuario):
         c = self._contrato(estado, datos.get("contrato_id"))
+        self._entidad_del_contrato(estado, c)
         decision = str(datos.get("decision") or "APROBADO").upper()
         pedido = (c["cierre"] or {}).get("estado") == "SOLICITADO"
         if decision == "RECHAZADO":

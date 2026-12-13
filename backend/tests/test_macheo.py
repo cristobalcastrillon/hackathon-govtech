@@ -617,13 +617,14 @@ def test_modulos_por_grupo_y_entrada(tmp_path, monkeypatch):
     c = _cliente_macheo(tmp_path, monkeypatch)
     import inicio_web  # ya en sys.path por _cliente_macheo
 
-    for ruta, nombre in (("/proveedores", "Proveedores"), ("/gobierno", "Gobierno territorial"), ("/nacion", "Nación")):
-        html = c.get(ruta).get_data(as_text=True)  # públicas, como /api/inicio
-        assert f"<span>{nombre}</span>" in html and 'href="/login"' in html
+    for clave in ("proveedores", "gobierno", "nacion"):  # intranets: sin sesión llevan al login del módulo
+        r = c.get(f"/{clave}")
+        assert r.status_code == 302 and r.headers["Location"].endswith(f"/login?modulo={clave}")
     assert c.get("/entrar").headers["Location"].endswith("/")
 
     c.sesion["usuario"] = "constructora@ejemplo.com"  # empresa con la postulación enviada
     assert c.get("/entrar").headers["Location"].endswith("/proveedores")
+    assert "<span>Proveedores</span>" in c.get("/proveedores").get_data(as_text=True)  # con sesión sí entra
     r = c.get("/macheo")
     html = r.get_data(as_text=True)
     assert "<span>Proveedores</span>" in html and "Proyectos que le encajan" in html and "/logout" in html

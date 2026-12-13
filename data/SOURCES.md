@@ -14,6 +14,7 @@ Obligatorio para toda fuente que use el proyecto (ver AGENTS.md §6). Una fila p
 | `ch_secop_vendors` | SECOP II Proveedores | https://www.datos.gov.co/resource/qmzu-gj57.json | Perfil y vínculos 1-hop. B2 (macheo): categoría UNSPSC principal del proveedor y nombres en español de las familias UNSPSC (sin contactos) | Guía · daniel | 2026-12-13 (en vivo por NIT) |
 | `ch_secop_contracts` | SECOP II Contratos | https://www.datos.gov.co/resource/jbjy-vk9h.json | Historial + clustering a VP. B2 (macheo): contratos de un NIT (UNSPSC, valor, lugar) y, agregados, qué familias UNSPSC contratan las empresas de cada CIIU | Guía · daniel | 2026-12-13 (en vivo por NIT; 54.226 contratos 2024–2026 de los 5 departamentos para la afinidad) |
 | `ch_secop_sanctions` | SECOP II Multas y Sanciones | https://www.datos.gov.co/resource/it5q-hg94.json | Incumplimientos y multas. B2 (macheo): multas y cláusulas penales del NIT como alerta (590 registros; no trae caducidades) | Guía · daniel | 2026-12-13 (en vivo por NIT) |
+| _(B4: `data/demo/precios_referencia_tvec.json`)_ | Tienda Virtual del Estado Colombiano · órdenes de compra | https://www.datos.gov.co/resource/rgxm-mmea.json | Precio unitario de referencia para la alerta de sobrecosto: ítems (descripción, unidad, cantidad, valor) de órdenes que nombran bienes de emergencia. No se pide el campo `solicitante` (nombre de persona) ni se guarda el proveedor | cristobal | 2026-12-13: 4.452 órdenes 2021–2026 → 6.400 ítems (`scripts/precios_referencia.py`) |
 | `ch_dane_indices` | IPC / ICCP (DANE) | _TBD: definir URL_ | Traer valores a valor presente | — | _pendiente_ |
 
 ## Otras fuentes reales
@@ -22,6 +23,7 @@ Obligatorio para toda fuente que use el proyecto (ver AGENTS.md §6). Una fila p
 |---|---|---|---|
 | Google Earth Engine · `GOOGLE/DYNAMICWORLD/V1` | API GEE (credenciales en `.env`) | Avance de obras civiles | Guía |
 | CumplimientoPRO (listas restrictivas) | App del equipo, adaptador `restrictive_lists.py` | ONU, OFAC, SIRI, Contraloría, PEP… | Equipo |
+| Banco Mundial · `FP.CPI.TOTL` (IPC anual de Colombia, 2010 = 100) | https://api.worldbank.org/v2/country/COL/indicator/FP.CPI.TOTL | Llevar precios de la TVEC a valor presente (B4), mientras no haya URL del DANE para `ch_dane_indices`. Va dentro de `data/demo/precios_referencia_tvec.json` | cristobal |
 
 ## Datos base del escenario (curados por el equipo)
 
