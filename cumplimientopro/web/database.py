@@ -126,6 +126,20 @@ CREATE TABLE IF NOT EXISTS pagos (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+-- Postulación de un prospecto de proveedor (persona jurídica): una por empresa.
+-- estado: borrador -> enviada. job_id es la consulta en listas que se lanza al enviar.
+CREATE TABLE IF NOT EXISTS postulaciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL UNIQUE REFERENCES empresas(id),
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+    estado TEXT NOT NULL DEFAULT 'borrador',
+    datos TEXT DEFAULT '{}',
+    representantes TEXT DEFAULT '[]',
+    job_id TEXT,
+    enviada_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -503,6 +517,100 @@ def get_empresa_by_nit(nit):
 
 
 # ── Usuarios ──────────────────────────────────────────────────────
+def registrar_proveedor(razon_social, nit, nombre, email, password):
+    """Crea empresa, usuario (rol proveedor) y su postulación en borrador, todo o nada.
+    Devuelve (usuario_id, None) o (None, motivo) con motivo 'nit' o 'email'."""
+    conn = get_db()
+    try:
+        with conn:
+            if conn.execute("SELECT 1 FROM empresas WHERE nit = ?", (nit,)).fetchone():
+                return None, "nit"
+            if conn.execute("SELECT 1 FROM usuarios WHERE email = ?", (email,)).fetchone():
+                return None, "email"
+            emp = conn.execute("INSERT INTO empresas (nombre, nit) VALUES (?, ?)",
+                               (razon_social, nit)).lastrowid
+            uid = conn.execute(
+                "INSERT INTO usuarios (empresa_id, nombre, email, password_hash, role) "
+                "VALUES (?, ?, ?, ?, 'proveedor')",
+                (emp, nombre, email, generate_password_hash(password))).lastrowid
+            conn.execute("INSERT INTO postulaciones (empresa_id, usuario_id, datos) VALUES (?, ?, ?)",
+                         (emp, uid, json.dumps({"razon_social": razon_social, "nit": nit})))
+            return uid, None
+    except sqlite3.IntegrityError:
+        # Carrera entre dos registros simultáneos con el mismo NIT o correo
+        return None, "email"
+    finally:
+        conn.close()
+
+
+def _postulacion(r):
+    if not r:
+        return None
+    d = dict(r)
+    # SQLite guarda CURRENT_TIMESTAMP en UTC: se entrega como ISO 8601 con zona
+    for k in ("created_at", "updated_at", "enviada_at"):
+        v = d.get(k)
+        if v is not None and not isinstance(v, str):
+            d[k] = v.strftime("%Y-%m-%dT%H:%M:%SZ")
+        elif isinstance(v, str) and v:
+            d[k] = v.replace(" ", "T")[:19] + "Z"
+    d["datos"] = json.loads(d.get("datos") or "{}")
+    d["representantes"] = json.loads(d.get("representantes") or "[]")
+    return d
+
+
+def get_postulacion(empresa_id):
+    conn = get_db()
+    r = conn.execute("SELECT * FROM postulaciones WHERE empresa_id = ?", (empresa_id,)).fetchone()
+    conn.close()
+    return _postulacion(r)
+
+
+def guardar_postulacion(empresa_id, datos, representantes):
+    """Guarda el borrador. Una postulación enviada ya no cambia (devuelve False)."""
+    with get_db() as conn:
+        c = conn.execute(
+            "UPDATE postulaciones SET datos = ?, representantes = ?, updated_at = CURRENT_TIMESTAMP "
+            "WHERE empresa_id = ? AND estado = 'borrador'",
+            (json.dumps(datos, ensure_ascii=False), json.dumps(representantes, ensure_ascii=False),
+             empresa_id))
+        return c.rowcount == 1
+
+
+def reservar_envio_postulacion(empresa_id):
+    """Marca 'enviando' antes de lanzar la consulta; solo una petición lo logra."""
+    with get_db() as conn:
+        c = conn.execute(
+            "UPDATE postulaciones SET estado = 'enviando', updated_at = CURRENT_TIMESTAMP "
+            "WHERE empresa_id = ? AND estado = 'borrador'", (empresa_id,))
+        return c.rowcount == 1
+
+
+def completar_envio_postulacion(empresa_id, job_id):
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE postulaciones SET estado = 'enviada', job_id = ?, enviada_at = CURRENT_TIMESTAMP, "
+            "updated_at = CURRENT_TIMESTAMP WHERE empresa_id = ?", (job_id, empresa_id))
+
+
+def revertir_envio_postulacion(empresa_id):
+    with get_db() as conn:
+        conn.execute("UPDATE postulaciones SET estado = 'borrador' WHERE empresa_id = ? AND estado = 'enviando'",
+                     (empresa_id,))
+
+
+def listar_postulaciones():
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT p.*, e.nombre AS empresa_nombre, e.nit AS empresa_nit,
+                  u.nombre AS contacto_nombre, u.email AS contacto_email
+           FROM postulaciones p JOIN empresas e ON e.id = p.empresa_id
+           JOIN usuarios u ON u.id = p.usuario_id
+           ORDER BY COALESCE(p.enviada_at, p.created_at) DESC""").fetchall()
+    conn.close()
+    return [_postulacion(r) for r in rows]
+
+
 def crear_usuario(empresa_id, nombre, email, password, role='user'):
     with get_db() as conn:
         try:
