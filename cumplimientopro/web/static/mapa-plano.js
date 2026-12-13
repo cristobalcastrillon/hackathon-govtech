@@ -11,6 +11,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const n0 = (x) => new Intl.NumberFormat("es-CO").format(Number(x || 0));
+  const pl = (n, s, p) => (Number(n) === 1 ? s : p);
   const plata = (x) => (typeof window.corta === "function" ? window.corta(x) : "$" + n0(x));
   const tip = $("mp-tip"), fichaEl = $("mp-ficha");
   let proy = null, ETIQ = {};
@@ -52,7 +53,7 @@
 
   function fichaMunicipio(m, nodo) {
     mostrar(`<h4>${esc(m.nombre)}</h4><p class="mp-sub">${esc(m.departamento)}</p>
-      <div class="mp-num"><span><b>${n0(m.procesos)}</b>procesos</span><span><b>${n0(m.abiertos)}</b>abiertos</span><span><b>${esc(plata(m.monto_cop))}</b>precio base</span></div>
+      <div class="mp-num"><span><b>${n0(m.procesos)}</b>${pl(m.procesos, "proceso", "procesos")}</span><span><b>${n0(m.abiertos)}</b>${pl(m.abiertos, "abierto", "abiertos")}</span><span><b>${esc(plata(m.monto_cop))}</b>precio base</span></div>
       <p class="mp-sub">${rubrosTxt(m.rubros)}</p>
       <ul>${(m.muestra || []).map((p) => `<li><b>${esc(p.titulo)}</b><br>${esc(p.entidad)} · ${esc(plata(p.precio_base))}</li>`).join("")}</ul>`, nodo);
   }
@@ -63,10 +64,10 @@
       return;
     }
     const top = [...d.municipios].sort((a, b) => b.procesos - a.procesos);
-    mostrar(`<h4>${esc(nombre)}</h4><p class="mp-sub">${n0(d.municipios.length)} municipios con procesos del sismo</p>
-      <div class="mp-num"><span><b>${n0(d.procesos)}</b>procesos</span><span><b>${n0(d.abiertos)}</b>abiertos</span><span><b>${esc(plata(d.monto))}</b>precio base</span></div>
+    mostrar(`<h4>${esc(nombre)}</h4><p class="mp-sub">${n0(d.municipios.length)} ${pl(d.municipios.length, "municipio", "municipios")} con procesos del sismo</p>
+      <div class="mp-num"><span><b>${n0(d.procesos)}</b>${pl(d.procesos, "proceso", "procesos")}</span><span><b>${n0(d.abiertos)}</b>${pl(d.abiertos, "abierto", "abiertos")}</span><span><b>${esc(plata(d.monto))}</b>precio base</span></div>
       <p class="mp-sub">${rubrosTxt(d.rubros)}</p>
-      <ul>${top.slice(0, 6).map((m) => `<li><b>${esc(m.nombre)}</b> · ${n0(m.procesos)} procesos · ${esc(plata(m.monto_cop))}</li>`).join("")}</ul>`, nodo);
+      <ul>${top.slice(0, 6).map((m) => `<li><b>${esc(m.nombre)}</b> · ${n0(m.procesos)} ${pl(m.procesos, "proceso", "procesos")} · ${esc(plata(m.monto_cop))}</li>`).join("")}</ul>`, nodo);
   }
 
   Promise.all([
@@ -91,8 +92,8 @@
     geo.departamentos.forEach((dep) => {
       const d = porDepto.get(dep.nombre);
       const p = el("path", { d: dep.d, class: "mp-depto" + (d ? " con" : ""), tabindex: 0, role: "button",
-        "aria-label": `${dep.nombre}: ${d ? `${d.procesos} procesos del sismo` : "sin procesos del sismo"}` }, capaD);
-      p.addEventListener("mousemove", (ev) => verTip(ev, `<b>${esc(dep.nombre)}</b><small>${d ? `${n0(d.procesos)} procesos del sismo` : "sin procesos del sismo"}</small>`));
+        "aria-label": `${dep.nombre}: ${d ? `${d.procesos} ${pl(d.procesos, "proceso", "procesos")} del sismo` : "sin procesos del sismo"}` }, capaD);
+      p.addEventListener("mousemove", (ev) => verTip(ev, `<b>${esc(dep.nombre)}</b><small>${d ? `${n0(d.procesos)} ${pl(d.procesos, "proceso", "procesos")} del sismo` : "sin procesos del sismo"}</small>`));
       p.addEventListener("mouseleave", ocultarTip);
       p.addEventListener("click", () => fichaDepto(dep.nombre, d, p));
       p.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fichaDepto(dep.nombre, d, p); } });
@@ -111,8 +112,8 @@
     [...muni].sort((a, b) => b.procesos - a.procesos).forEach((m) => {
       const [x, y] = xy(m.lon, m.lat);
       const c = el("circle", { cx: x, cy: y, r: 5 + Math.sqrt(m.procesos) * 2.4, class: "mp-mun", tabindex: 0, role: "button",
-        "aria-label": `${m.nombre}: ${m.procesos} procesos` }, capaM);
-      c.addEventListener("mousemove", (ev) => verTip(ev, `<b>${esc(m.nombre)}</b><small>${esc(m.departamento)} · ${n0(m.procesos)} procesos</small>`));
+        "aria-label": `${m.nombre}: ${m.procesos} ${pl(m.procesos, "proceso", "procesos")}` }, capaM);
+      c.addEventListener("mousemove", (ev) => verTip(ev, `<b>${esc(m.nombre)}</b><small>${esc(m.departamento)} · ${n0(m.procesos)} ${pl(m.procesos, "proceso", "procesos")}</small>`));
       c.addEventListener("mouseleave", ocultarTip);
       c.addEventListener("click", (ev) => { ev.stopPropagation(); fichaMunicipio(m, c); });
       c.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fichaMunicipio(m, c); } });

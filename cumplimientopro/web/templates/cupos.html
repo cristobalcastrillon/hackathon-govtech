@@ -4,22 +4,23 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cupos por rubro — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213p">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 <link rel="stylesheet" href="/static/carga.css?v=20261213b">
 <script defer src="/static/carga.js?v=20261213a"></script>
 </head>
-<body>
+<body data-foto="nacion">
 {% include "_nav.html" %}
 
 <main class="page">
   <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Control presupuestal nacional y cupos">
     <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.15">
     <p class="colombia-banner-eyebrow">Control presupuestal nacional</p>
-    <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
+    <h1>{{ titulo }}</h1>
+    <div class="cab-meta" aria-label="Contexto del registro"><span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>Escenario simulado</span><span id="b-grupo" class="badge" hidden></span></div>
     <p class="sub" id="subtitulo"><span class="esq esq-linea media" style="max-width:420px"></span></p>
   </section>
 
@@ -29,19 +30,19 @@
 
   <section class="panel" data-reveal="fade-up" data-spotlight>
     <h2>Rubros: tope vigente y propuesta del motor difuso</h2>
-    <p class="muted" style="margin-bottom:10px">El <b>% del total</b> es la parte del presupuesto de cada rubro. El <b>% de la plata libre</b> es la parte de la plata aún sin comprometer que el motor le daría: baja a medida que el rubro se cubre. Haga clic en un rubro para ver por qué tiene esa prioridad.</p>
+    <p class="muted" style="margin-bottom:10px">El <b>% del total</b> es la parte del presupuesto asignada a cada rubro. El <b>% de saldo libre</b> es la proporción de los recursos aún sin comprometer que el motor le asignaría: baja a medida que el rubro se cubre. Haga clic en un rubro para ver por qué tiene esa prioridad.</p>
     <div class="tabla-wrap">
       <table>
         <thead>
           <tr>
             <th colspan="4"></th>
-            <th colspan="4" class="grupo sep">Vigente (lo que manda hoy)</th>
+            <th colspan="4" class="grupo sep">Vigente (lo que rige hoy)</th>
             <th colspan="3" class="grupo sep">Propuesta difusa</th>
           </tr>
           <tr>
             <th>Rubro</th><th>Prioridad</th><th class="n">Necesidad</th><th class="n">Obligado · cobertura</th>
             <th class="n sep">Tope</th><th class="n">% del total</th><th class="n">Disponible</th><th>Estado</th>
-            <th class="n sep">Tope</th><th class="n">% del total</th><th class="n">% plata libre</th>
+            <th class="n sep">Tope</th><th class="n">% del total</th><th class="n">% saldo libre</th>
           </tr>
         </thead>
         <tbody id="t-rubros">{{ filas(11, 6) }}</tbody>
@@ -55,13 +56,13 @@
       <form id="f-aporte">
         <div class="dos">
           <div><label for="ap-accion">Movimiento</label>
-            <select id="ap-accion"><option value="aporte">Entra plata (aporte)</option><option value="retiro">Sale plata (retiro)</option></select></div>
+            <select id="ap-accion"><option value="aporte">Aporte de recursos</option><option value="retiro">Retiro de recursos</option></select></div>
           <div><label for="ap-actor">Actor</label><select id="ap-actor"></select></div>
         </div>
         <div class="dos" id="ap-nuevo">
           <div><label for="ap-nombre">Nombre del actor nuevo</label><input id="ap-nombre" maxlength="160" placeholder="Ej. Gobernación del Chocó"></div>
           <div><label for="ap-tipo-actor">Tipo de actor</label>
-            <select id="ap-tipo-actor"><option>PUBLICO</option><option>FONDO_MILAGRO</option><option>ONG</option><option>PRIVADO</option></select></div>
+            <select id="ap-tipo-actor"><option value="PUBLICO">Entidad pública</option><option value="FONDO_MILAGRO">Fondo especial</option><option value="ONG">ONG / cooperación</option><option value="PRIVADO">Sector privado</option></select></div>
         </div>
         <div class="dos">
           <div><label for="ap-tipo">Tipo de aporte</label>
@@ -89,7 +90,7 @@
           <div><label for="rs-mpio">Municipio DIVIPOLA (opcional)</label><input id="rs-mpio" inputmode="numeric" maxlength="5" placeholder="27001"></div>
         </div>
         <div class="fila" style="margin-top:12px"><button data-permiso="reservar" class="btn" type="submit">Reservar</button>
-          <span class="muted" id="rs-ayuda">Si supera el disponible, el sistema la bloquea antes de comprometer plata.</span></div>
+          <span class="muted" id="rs-ayuda">Si supera el disponible, el sistema la bloquea antes de comprometer recursos.</span></div>
       </form>
     </section>
 
@@ -136,7 +137,7 @@
         <div class="suma" id="manual-suma"></div>
         <label for="mn-motivo">Motivo</label><input id="mn-motivo" maxlength="500" required placeholder="Ej. Acta del comité fiduciario n.º 12">
         <div class="fila" style="margin-top:12px"><button data-permiso="fijar_manual" class="btn btn-sec" type="submit">Aplicar ajuste manual</button>
-          <span class="muted">Si un rubro queda por debajo de lo obligado pasa a FROZEN_DEFICIT; los contratos firmados no se tocan.</span></div>
+          <span class="muted">Si un rubro queda por debajo de lo obligado pasa a déficit congelado; los contratos firmados no se modifican.</span></div>
       </form>
     </section>
 
@@ -157,11 +158,11 @@
       <span id="cadena"></span>
     </div>
     <p class="muted" style="margin:6px 0 10px">Cada cambio queda con quién, cuándo y un hash SHA-256 encadenado al anterior. Si alguien altera un evento, la verificación falla.</p>
-    <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
+    <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Etapa</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
     <details style="margin-top:14px"><summary>Abrir un registro nuevo</summary>
-      <p class="muted" style="margin:8px 0">El registro actual no se borra: queda guardado y encadenado. El escenario demo agrega operaciones <b>simuladas</b> sobre los datos reales.</p>
+      <p class="muted" style="margin:8px 0">El registro actual no se borra: queda guardado y encadenado. El escenario de demostración agrega operaciones <b>simuladas</b> sobre los datos reales.</p>
       <div class="fila"><button class="btn btn-sec" type="button" data-libro="base" data-permiso="nuevo_libro">Registro nuevo con los datos base</button>
-        <button class="btn btn-am" type="button" data-libro="demo" data-permiso="nuevo_libro">Libro nuevo con el escenario demo</button></div>
+        <button class="btn btn-am" type="button" data-libro="demo" data-permiso="nuevo_libro">Registro nuevo con escenario simulado</button></div>
     </details>
   </section>
 
@@ -171,7 +172,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/cupos.js?v=20261213f"></script>
+<script src="/static/cupos_comun.js?v=20261213q"></script>
+<script src="/static/cupos.js?v=20261213g"></script>
 </body>
 </html>

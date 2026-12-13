@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Reporte Due Diligence — {{ nombre }} — Forseti</title>
-<link rel="stylesheet" href="/static/style.css?v=20261213j">
-<link rel="stylesheet" href="/static/reporte.css?v=20261213j">
+<link rel="stylesheet" href="/static/style.css?v=20261213p">
+<link rel="stylesheet" href="/static/reporte.css?v=20261213p">
 {%- set _rid = (reporte_id|default('')|string)|replace('"', '')|replace('\\', '') %}
 <style>
   @page {
@@ -15,20 +15,19 @@
     display: inline-block;
     margin-left: 6px;
     padding: 1px 7px;
-    border-radius: 999px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: .02em;
-    color: var(--o-info, #93c5fd);
-    background: var(--o-info-bg, rgba(147, 197, 253, .12));
-    border: 1px solid rgba(147, 197, 253, .35);
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--o-ink-2, #a1a1aa);
+    background: var(--o-surface-2, #18191c);
+    border: 1px solid var(--o-line, #26282c);
     vertical-align: middle;
   }
   .rpt-btn-retry {
     background: var(--o-warn-bg, rgba(251, 191, 36, .14));
     color: var(--o-warn, #fbbf24);
     border: 1px solid rgba(251, 191, 36, .45);
-    border-radius: 9999px;
+    border-radius: 8px;
   }
   .rpt-btn-retry:hover {
     background: rgba(251, 191, 36, .24);
@@ -55,9 +54,9 @@
     text-align: center;
   }
 </style>
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/reporte-v2.css?v=20261213f">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213b" media="screen">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/reporte-v2.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p" media="screen">
 <style>
   @media screen {
     .rv-veredicto, .rv-sujeto {
@@ -79,7 +78,7 @@
   }
 </style>
 </head>
-{% from "_logo.html" import isotipo %}<body class="reporte-body rv-body">
+{% from "_logo.html" import isotipo %}<body class="reporte-body rv-body" data-foto="nacion">
 {#- ══════════════════════════════════════════════════════════════════
     Estados (contrato): limpio | coincidencia | coincidencia_nombre |
     no_consultada | omitida.  Fallback a los campos viejos si no viene
@@ -96,7 +95,7 @@
 
 {%- macro etiqueta(e, r) -%}
   {%- if r.estado_texto -%}{{ r.estado_texto }}
-  {%- elif e == 'coincidencia' -%}{% if (r.encontrados or 0) > 0 %}{{ r.encontrados }} coincidencia(s){% else %}Coincidencia{% endif %}
+  {%- elif e == 'coincidencia' -%}{% if (r.encontrados or 0) > 0 %}{{ r.encontrados }} {{ 'coincidencia' if r.encontrados == 1 else 'coincidencias' }}{% else %}Coincidencia{% endif %}
   {%- elif e == 'coincidencia_nombre' -%}Posible homónimo — revisar
   {%- elif e == 'no_consultada' -%}No se pudo consultar
   {%- elif e == 'omitida' -%}Omitida — no consultada
@@ -195,7 +194,7 @@
       <h3 class="rpt-rep-title">
         <span class="rpt-rep-avatar" aria-hidden="true">{% if icono %}{{ icono }}{% else %}{{ nombre_sujeto[0] if nombre_sujeto else '?' }}{% endif %}</span>
         <span>{{ titulo }}</span>
-        <span class="rpt-badge rpt-badge-{{ _nr }}" style="margin-left:auto">{% if _nr == 'incompleto' %}Incompleto{% else %}Riesgo {{ _nr|replace('_', ' ')|upper }}{% endif %}</span>
+        <span class="rpt-badge rpt-badge-{{ _nr }}" style="margin-left:auto">{% if _nr == 'incompleto' %}Incompleto{% else %}Riesgo {{ _nr|replace('_', ' ') }}{% endif %}</span>
       </h3>
       <div class="rpt-rep-meta">{{ meta }}</div>
 
@@ -326,6 +325,13 @@
     <div class="rv-meta">Consultado el {{ _f_consulta }}{% if _rid %} · ID {{ _rid }}{% endif %}{% if _f_impresion %} · Impreso el {{ _f_impresion }}{% endif %}</div>
   </header>
 
+  <section class="colombia-banner compacto rv-banner no-print" aria-label="Reporte oficial de debida diligencia en Colombia">
+    <img class="colombia-banner-bg no-print" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true">
+    <p class="colombia-banner-eyebrow">Verificación oficial de cumplimiento · Colombia</p>
+    <p class="colombia-banner-title">Reporte de debida diligencia</p>
+    <p class="colombia-banner-sub">Trazabilidad pública en listas restrictivas, registros societarios y fuentes nacionales e internacionales.</p>
+  </section>
+
   <main id="rpt-contenido">
   <!-- ── Resultado: lo primero que se lee ── -->
   <section class="rv-veredicto rv-n-{{ _nivel }} rpt-risk-{{ _nivel }}">
@@ -341,9 +347,9 @@
     </div>
 
     <div class="rv-cifras">
-      <div><b>{{ _todas|length }}</b>consultas</div>
+      <div><b>{{ _todas|length }}</b>{{ 'consulta' if _todas|length == 1 else 'consultas' }}</div>
       <div class="ok"><b>{{ _cnt.limpio }}</b>sin coincidencias</div>
-      <div class="{{ 'malo' if _cnt.coinc else '' }}"><b>{{ _cnt.coinc }}</b>coincidencias</div>
+      <div class="{{ 'malo' if _cnt.coinc else '' }}"><b>{{ _cnt.coinc }}</b>{{ 'coincidencia' if _cnt.coinc == 1 else 'coincidencias' }}</div>
       <div class="{{ 'alerta' if _cnt.nc else '' }}"><b>{{ _cnt.nc }}</b>sin consultar</div>
       {% if _sujetos %}<div><b>{{ _sujetos|length }}</b>{{ 'sujeto' if _sujetos|length == 1 else 'sujetos' }}</div>{% endif %}
     </div>
@@ -358,7 +364,7 @@
     <div class="rv-analisis">
       <h2>Análisis</h2>
       <div id="rpt-ai-summary" class="rpt-executive-summary">{{ _analisis|trim|replace("**", "") }}</div>
-      {% if _incompleto %}<p class="rv-nota">Se calculó solo con las fuentes que sí respondieron; {{ _n_nc + _n_om if (_n_nc + _n_om) > 0 else 'algunas' }} quedaron sin consultar.</p>{% endif %}
+      {% if _incompleto %}{% set _falt = _n_nc + _n_om %}<p class="rv-nota">Se calculó solo con las fuentes que sí respondieron; {% if _falt == 1 %}1 fuente quedó sin consultar{% elif _falt > 1 %}{{ _falt }} fuentes quedaron sin consultar{% else %}algunas fuentes quedaron sin consultar{% endif %}.</p>{% endif %}
     </div>
     {% endif %}
   </section>
@@ -380,7 +386,7 @@
         <h3><span class="rv-ico" aria-hidden="true">{{ ICO[sj.ico]|safe }}</span><span><b>{{ sj.t }}</b><small>{{ sj.m }}</small></span>
           <span class="rpt-badge rpt-badge-{{ _nr }}">{% if _nr == 'incompleto' %}Incompleto{% else %}Riesgo {{ _nr|replace('_', ' ') }}{% endif %}</span></h3>
         {{ rv_rejilla(sj.s.resultados|default([])) }}
-        {% if sj.s.hallazgos %}<ul class="rv-hallazgos chico">{% for h in sj.s.hallazgos %}<li><span class="rpt-badge rpt-badge-{{ h.nivel }}">{{ h.nivel }}</span>{{ h.descripcion }}</li>{% endfor %}</ul>{% endif %}
+        {% if sj.s.hallazgos %}{% set _hn_map = {'bajo': 'Bajo', 'medio': 'Medio', 'alto': 'Alto', 'muy_alto': 'Muy alto', 'incompleto': 'Incompleto', 'no_consultada': 'Sin consultar', 'alerta': 'Alerta', 'informativa': 'Informativa'} %}<ul class="rv-hallazgos chico">{% for h in sj.s.hallazgos %}<li><span class="rpt-badge rpt-badge-{{ h.nivel }}">{{ h.nivel_label|default(_hn_map.get(h.nivel, h.nivel|replace('_', ' ')|capitalize), true) }}</span>{{ h.descripcion }}</li>{% endfor %}</ul>{% endif %}
       </article>
       {% endfor %}
     {% else %}

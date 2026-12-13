@@ -1,6 +1,6 @@
-/* Gráfico de control de precios (bloque B4). Lo usan /precios y el detalle del contrato.
+/* Gráfico de control de precios. Lo usan /precios y el detalle del contrato.
    Un eje (precio unitario en pesos de hoy, escala logarítmica) contra la fecha de cada compra.
-   Usa $, esc, NUM y fecha de cupos_comun.js. */
+   Usa $, esc, NUM, plural y fecha de cupos_comun.js. */
 "use strict";
 
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -64,7 +64,7 @@ function dibujarControl(caja, item) {
 
   const svg = svgNodo("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "pr-svg", role: "img" }, caja);
   svgNodo("title", {}, svg).textContent =
-    `Gráfico de control: ${puntos.length} compras parecidas; mediana ${pesosC(r.cl)}, alerta ${pesosC(r.uwl)}, bloqueo ${pesosC(r.ucl)}; precio consultado ${pesosC(item.precio_unitario)}`;
+    `Gráfico de control: ${plural(puntos.length, "compra parecida", "compras parecidas")}; mediana ${pesosC(r.cl)}, alerta ${pesosC(r.uwl)}, bloqueo ${pesosC(r.ucl)}; precio consultado ${pesosC(item.precio_unitario)}`;
 
   // Rejilla y eje Y (pocas marcas, recesivas): potencias de 10 y sus mitades dentro del rango
   const marcas = [];

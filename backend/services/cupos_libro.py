@@ -117,6 +117,18 @@ TIPO_LEDGER = {
     # capacidad residual…). El vocabulario canónico no tiene un evento de rechazo: se propone VENDOR_VET
     # porque es la verificación de lo que intentó un actor.
     "BLOQUEO_REGISTRADO": "VENDOR_VET",
+    # Rastro de quién abrió un documento del expediente de un proveedor (RUT, Cámara de Comercio,
+    # pantallazo o reporte de la debida diligencia) desde el explorador de la Nación. Ley 1581: el
+    # libro guarda qué documento y su huella, nunca el contenido.
+    "DOCUMENTO_CONSULTADO": "VENDOR_VET",
+}
+
+# Documentos del expediente de un proveedor que la Nación abre desde el explorador (con rastro).
+DOCUMENTOS_EXPEDIENTE = {
+    "RUT": "RUT",
+    "CAMARA_COMERCIO": "Certificado de Cámara de Comercio",
+    "REPORTE": "Reporte de la debida diligencia",
+    "CAPTURA": "Pantallazo de la debida diligencia",
 }
 # Eventos que cambian la propuesta y justifican pedir una nueva aprobación
 MOTIVO_RECALCULO = {
@@ -137,7 +149,7 @@ GRUPOS = {
     NACION: {
         "nombre": "Nación",
         "quienes": "UNGRD, Fondo Milagro y ministerios",
-        "hace": "Pone la plata, aprueba topes, verifica necesidades, reserva cupo y trae SECOP II",
+        "hace": "Consulta la cadena y decide sí o no: avala postulaciones, facturas y fraccionamientos, aprueba topes y verifica necesidades",
     },
     PROVEEDOR: {
         "nombre": "Proveedores",
@@ -146,35 +158,41 @@ GRUPOS = {
     },
 }
 # Qué operación del libro puede hacer cada grupo. Lo que no está aquí lo hace solo un administrador.
+# La Nación consulta (explorador de la cadena) y solo decide sí o no: avala postulaciones, facturas y
+# posibles fraccionamientos, aprueba el recálculo de topes y verifica necesidades (pedido de Daniel,
+# 2026-12-13). Lo demás que hacía (aportes, topes a mano, reservas, adjudicar y pagar procesos
+# nacionales) queda para un administrador; Gobierno territorial sigue con lo de sus procesos.
+# Un conjunto vacío = solo un administrador (`permisos_de` le da todo).
 PERMISOS: dict[str, set[str]] = {
-    "aportar": {NACION},
-    "retirar": {NACION},
+    "aportar": set(),
+    "retirar": set(),
     "aprobar_propuesta": {NACION},
-    "fijar_manual": {NACION},
-    "fijar_parametros": {NACION},
-    "registrar_necesidad": {GOBIERNO, NACION},
+    "fijar_manual": set(),
+    "fijar_parametros": set(),
+    "registrar_necesidad": {GOBIERNO},
     "verificar_necesidad": {NACION},
-    "reservar": {NACION},
-    "cerrar_reserva": {NACION},
-    "sincronizar_proyectos": {NACION},
-    "reclasificar_proyecto": {GOBIERNO, NACION},
-    "asignar_grupo": {NACION},
-    "evaluar_proveedor": {NACION},
+    "reservar": set(),
+    "cerrar_reserva": set(),
+    "sincronizar_proyectos": set(),
+    "reclasificar_proyecto": {GOBIERNO},
+    "asignar_grupo": set(),
+    "evaluar_proveedor": set(),
     "avalar_postulacion": {NACION},
     "avalar_fraccionamiento": {NACION},
+    "consultar_expediente": {NACION},
     "postular": {PROVEEDOR},
-    "adjudicar": {GOBIERNO, NACION},
-    "cargar_documento": {PROVEEDOR, GOBIERNO, NACION},
+    "adjudicar": {GOBIERNO},
+    "cargar_documento": {PROVEEDOR, GOBIERNO},
     "reportar_avance": {PROVEEDOR},
     "reportar_estado": {PROVEEDOR},
     "reportar_gasto": {PROVEEDOR},
     "solicitar_cierre": {PROVEEDOR},
-    "auditar_avance": {GOBIERNO, NACION},
-    "registrar_pago": {GOBIERNO, NACION},
-    "confirmar_recibido": {GOBIERNO, NACION},
-    "revisar_precios": {PROVEEDOR, GOBIERNO, NACION},
+    "auditar_avance": {GOBIERNO},
+    "registrar_pago": {GOBIERNO},
+    "confirmar_recibido": {GOBIERNO},
+    "revisar_precios": {PROVEEDOR, GOBIERNO},
     "avalar_precios": {NACION},
-    "finalizar_contrato": {GOBIERNO, NACION},
+    "finalizar_contrato": {GOBIERNO},
 }
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,120}\.[^@\s]{2,}$")
 
@@ -518,6 +536,7 @@ def _estado_vacio() -> dict:
         "ultima_sincronizacion": None,
         "gemelos": None,  # procesos duplicados: se calculan al pedirlos (gemelos_de)
         "bloqueos": [],
+        "consultas": [],  # DOCUMENTO_CONSULTADO: quién abrió qué documento de un expediente
     }
 
 
@@ -740,6 +759,11 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
         )
         estado["bloqueos"].append(
             {k: p.get(k) for k in campos}
+            | {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"], "hash": ev["hash"]}
+        )
+    elif tipo == "DOCUMENTO_CONSULTADO":
+        estado.setdefault("consultas", []).append(
+            {k: p.get(k) for k in ("nit", "documento", "detalle", "huella", "grupo_actor")}
             | {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"], "hash": ev["hash"]}
         )
     else:
@@ -1742,6 +1766,82 @@ class Libro:
     def proveedor(self, nit: str) -> dict | None:
         return self.estado()["proveedores"].get(str(nit))
 
+    def registrar_consulta(self, datos: dict, usuario: str) -> bool:
+        """Deja en el libro que alguien abrió un documento del expediente de un proveedor
+        ({nit, documento: RUT|CAMARA_COMERCIO|REPORTE|CAPTURA, huella, detalle?}). Una vez por
+        persona, documento y día. Devuelve True si escribió el evento."""
+        vista = self._transaccion("registrar_consulta", datos, usuario)
+        return bool(vista["ultima_operacion"]["eventos"])
+
+    # -- lectura para el explorador de la cadena
+    def evento(self, seq: int, libro: int | None = None) -> dict | None:
+        """Un evento con sus vecinos: el hash del anterior y del siguiente, la altura del libro y si su
+        hash y su enlace con el anterior se recalculan iguales."""
+        seq = int(seq)
+        with contextlib.closing(self._conectar()) as conn:
+            libro = libro if libro is not None else self._libro_actual(conn)
+            if libro is None:
+                return None
+            filas = conn.execute(
+                "SELECT * FROM cupos_eventos WHERE libro = ? AND seq BETWEEN ? AND ? ORDER BY seq",
+                (libro, seq - 1, seq + 1),
+            ).fetchall()
+            altura = conn.execute("SELECT MAX(seq) FROM cupos_eventos WHERE libro = ?", (libro,)).fetchone()[0]
+        por_seq = {f["seq"]: self._fila_a_evento(f) for f in filas}
+        ev = por_seq.get(seq)
+        if ev is None:
+            return None
+        anterior, siguiente = por_seq.get(seq - 1), por_seq.get(seq + 1)
+        enlazado = anterior is None or ev["prev_hash"] == anterior["hash"]
+        return {
+            "evento": ev,
+            "altura": altura,
+            "siguiente_hash": siguiente["hash"] if siguiente else None,
+            "integro": enlazado and _hash_evento(ev) == ev["hash"],
+        }
+
+    def eventos_pagina(
+        self, hasta: int | None = None, n: int = 25, tipo_ledger: str | None = None, excluir: set[str] | None = None
+    ) -> dict:
+        """Eventos del libro actual, del más reciente hacia atrás desde `hasta` (incluido)."""
+        n = max(1, min(int(n), 100))
+        excluir = sorted(set(excluir or ()))
+        with contextlib.closing(self._conectar()) as conn:
+            libro = self._libro_actual(conn)
+            if libro is None:
+                return {"libro": None, "altura": 0, "eventos": [], "siguiente": None}
+            altura = conn.execute("SELECT MAX(seq) FROM cupos_eventos WHERE libro = ?", (libro,)).fetchone()[0]
+            sql, args = "SELECT * FROM cupos_eventos WHERE libro = ? AND seq <= ?", [libro, int(hasta or altura)]
+            if tipo_ledger:
+                sql += " AND tipo_ledger = ?"
+                args.append(tipo_ledger)
+            if excluir:
+                sql += f" AND tipo NOT IN ({','.join('?' * len(excluir))})"
+                args += excluir
+            filas = conn.execute(sql + " ORDER BY seq DESC LIMIT ?", (*args, n + 1)).fetchall()
+        eventos = [self._fila_a_evento(f) for f in filas[:n]]
+        return {
+            "libro": libro,
+            "altura": altura,
+            "eventos": eventos,
+            "siguiente": filas[n]["seq"] if len(filas) > n else None,
+        }
+
+    def buscar_hash(self, prefijo: str, limite: int = 5) -> list[int]:
+        """Números de evento (libro actual) cuyo hash empieza por `prefijo` (8 a 64 caracteres hex)."""
+        prefijo = str(prefijo or "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{8,64}", prefijo):
+            return []
+        with contextlib.closing(self._conectar()) as conn:
+            libro = self._libro_actual(conn)
+            if libro is None:
+                return []
+            filas = conn.execute(
+                "SELECT seq FROM cupos_eventos WHERE libro = ? AND hash LIKE ? ORDER BY seq LIMIT ?",
+                (libro, prefijo + "%", int(limite)),
+            ).fetchall()
+        return [f["seq"] for f in filas]
+
     # -- ejecución de contratos (portal del proveedor y PMO)
     def adjudicar(self, datos: dict, usuario: str) -> dict:
         """Adjudica un proceso a un proveedor que se postuló: reserva el cupo y abre el contrato."""
@@ -2650,6 +2750,32 @@ class Libro:
                 "FORBIDDEN", "Quien avaló el posible fraccionamiento no adjudica el contrato: lo hace otra persona"
             )
         return {**frac, "aval": {"observacion": dado["observacion"], "seq": dado["seq"]}}
+
+    def _op_registrar_consulta(self, estado, datos, usuario):
+        nit = _nit(datos.get("nit"))
+        if not nit or nit not in estado["proveedores"]:
+            raise ErrorCupo("NOT_FOUND", "Ese NIT no es un proveedor evaluado en el libro")
+        documento = str(datos.get("documento") or "").upper()
+        if documento not in DOCUMENTOS_EXPEDIENTE:
+            raise ErrorCupo("VALIDATION", f"documento debe ser uno de {', '.join(DOCUMENTOS_EXPEDIENTE)}")
+        huella = str(datos.get("huella") or "").lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", huella):
+            raise ErrorCupo("VALIDATION", "huella debe ser el SHA-256 (64 caracteres hex) del documento")
+        detalle = str(datos.get("detalle") or "")[:40]
+        if detalle and not re.fullmatch(r"[a-z0-9_]+", detalle):
+            raise ErrorCupo("VALIDATION", "detalle solo admite la clave de la lista (letras, números y _)")
+        hoy = _ahora()[:10]
+        clave = (usuario, nit, documento, huella)
+        if any(
+            (c.get("usuario"), c.get("nit"), c.get("documento"), c.get("huella")) == clave
+            and str(c.get("creado") or "")[:10] == hoy
+            for c in estado.get("consultas", [])
+        ):
+            return []  # ya consta hoy: abrirlo otra vez no llena el libro
+        payload = {"nit": nit, "documento": documento, "huella": huella}
+        if detalle:
+            payload["detalle"] = detalle
+        return [("DOCUMENTO_CONSULTADO", payload)]
 
     def _op_avalar_fraccionamiento(self, estado, datos, usuario):
         proyecto = self._proyecto(estado, datos.get("proyecto_id"))
