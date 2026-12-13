@@ -168,3 +168,176 @@ a.te-tarjeta:hover, .te-prov > summary:hover { border-color: var(--o-line-2); }
 .te-conj li:nth-child(1) .te-comp span { background: var(--p1); }
 .te-conj li:nth-child(2) .te-comp span { background: var(--p2); }
 .te-conj li:nth-child(3) .te-comp span { background: var(--o-accent); }
+
+/* ── Pulido editorial y micro-transiciones v2 (/estado) ─────────────── */
+body[data-modo="estado"] .colombia-banner.compacto {
+  min-height: 112px;
+  padding: 15px 22px;
+  margin-bottom: 14px;
+}
+
+@keyframes te-rise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes te-bar-in {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.te-alertas:not([hidden]) .te-alerta,
+.te-kpis > .te-kpi,
+.te-tarjetas > .te-tarjeta,
+.te-rubros > .te-rubro {
+  animation: te-rise 360ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)) both;
+  animation-delay: min(calc(var(--stagger-i, 0) * 48ms), 320ms);
+}
+
+.te-como:not([hidden]) {
+  animation: te-rise 260ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)) both;
+}
+
+.te-alerta {
+  transition: transform 200ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    border-color 200ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    box-shadow 220ms var(--o-ease, cubic-bezier(.22, 1, .36, 1));
+}
+.te-alerta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -12px rgba(0, 0, 0, .75);
+}
+
+.te-kpi {
+  transition: transform 240ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    border-color 240ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    box-shadow 260ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    background-color 220ms ease;
+}
+.te-kpi:hover {
+  transform: translateY(-2px);
+  border-color: var(--o-line-2);
+  box-shadow: 0 10px 24px -16px rgba(0, 229, 153, .22);
+}
+.te-kpi.destacado {
+  box-shadow: inset 0 1px 0 rgba(0, 229, 153, .18);
+}
+.te-kpi.destacado:hover {
+  border-color: var(--o-accent);
+  box-shadow: 0 10px 26px -14px rgba(0, 229, 153, .32), inset 0 1px 0 rgba(0, 229, 153, .24);
+}
+
+.te-barra span {
+  transform-origin: left center;
+  animation: te-bar-in 520ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)) both;
+  transition: width 520ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)), filter 180ms ease;
+}
+.te-barra span:hover {
+  filter: brightness(1.14);
+}
+
+.te-comp span,
+.te-doc-barra span {
+  transform-origin: left center;
+  animation: te-bar-in 480ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)) both;
+  transition: width 520ms var(--o-ease, cubic-bezier(.22, 1, .36, 1));
+}
+
+.te-avance span {
+  transform-origin: left center;
+  animation: te-bar-in 520ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)) both;
+  transition: width 520ms var(--o-ease, cubic-bezier(.22, 1, .36, 1));
+}
+.te-avance .te-av-plan {
+  transition: left 480ms var(--o-ease, cubic-bezier(.22, 1, .36, 1));
+}
+
+.te-rubro {
+  overflow: hidden;
+  transition: border-color 220ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    box-shadow 240ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    background-color 220ms ease;
+}
+.te-rubro:hover {
+  border-color: var(--o-line-2);
+  box-shadow: 0 10px 26px -20px rgba(0, 0, 0, .85);
+}
+.te-rubro[open] {
+  border-color: rgba(0, 229, 153, .28);
+  box-shadow: 0 12px 30px -20px rgba(0, 0, 0, .9);
+}
+.te-rubro > summary {
+  transition: background-color 180ms ease;
+}
+.te-rubro > summary:focus-visible {
+  outline: 2px solid var(--o-accent);
+  outline-offset: -2px;
+}
+
+.te-tarjeta,
+.te-prov > summary {
+  transition: transform 240ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    border-color 240ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    box-shadow 260ms var(--o-ease, cubic-bezier(.22, 1, .36, 1)),
+    background-color 200ms ease;
+}
+a.te-tarjeta:hover {
+  transform: translateY(-2px);
+  border-color: rgba(0, 229, 153, .36);
+  box-shadow: 0 12px 28px -18px rgba(0, 0, 0, .9), 0 0 0 1px rgba(0, 229, 153, .14);
+}
+.te-prov:hover {
+  border-color: var(--o-line-2);
+}
+.te-prov > summary:hover {
+  background: rgba(255, 255, 255, .02);
+}
+
+.te-ir {
+  transition: color 180ms ease, transform 180ms var(--o-ease, cubic-bezier(.22, 1, .36, 1));
+}
+.te-ir:hover {
+  color: var(--o-accent);
+  transform: translateX(2px);
+}
+
+@media (max-width: 640px) {
+  body[data-modo="estado"] .colombia-banner.compacto {
+    min-height: 104px;
+    padding: 13px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .te-alertas:not([hidden]) .te-alerta,
+  .te-kpis > .te-kpi,
+  .te-tarjetas > .te-tarjeta,
+  .te-rubros > .te-rubro,
+  .te-como:not([hidden]),
+  .te-barra span,
+  .te-comp span,
+  .te-doc-barra span,
+  .te-avance span {
+    animation: none !important;
+  }
+  .te-alerta,
+  .te-kpi,
+  .te-barra span,
+  .te-comp span,
+  .te-doc-barra span,
+  .te-avance span,
+  .te-avance .te-av-plan,
+  .te-rubro,
+  .te-rubro > summary,
+  .te-tarjeta,
+  .te-prov > summary,
+  .te-ir {
+    transition: none !important;
+  }
+  .te-alerta:hover,
+  .te-kpi:hover,
+  a.te-tarjeta:hover,
+  .te-ir:hover {
+    transform: none !important;
+  }
+}

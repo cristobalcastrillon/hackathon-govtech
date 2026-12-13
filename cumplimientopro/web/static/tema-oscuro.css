@@ -311,7 +311,7 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 .chip.g-NACION, .g-NACION { background: rgba(252, 211, 77, .12); color: #fcd34d; }
 .chip.g-PROVEEDOR, .g-PROVEEDOR { background: rgba(196, 181, 253, .12); color: #c4b5fd; }
 .chip.g-ADMIN, .g-ADMIN, .chip.g-NA, .g-NA { background: var(--o-surface-2); color: var(--o-ink-2); }
-.topbar .nav { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; box-shadow: none; }
+.topbar .nav { position: relative; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; box-shadow: none; }
 
 /* Isotipo de Forseti en las barras (macro isotipo de _logo.html) */
 .iso-marca { width: 1.15em; height: 1.15em; fill: var(--o-accent); vertical-align: -.2em; margin-right: .45em; flex: none; }
@@ -334,7 +334,8 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 .menu-h-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 290px; padding: 6px; border-radius: 14px;
   background: rgba(10, 10, 11, .94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--o-line-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .68), 0 0 0 1px rgba(0, 229, 153, .08);
-  animation: menu-h-in .2s var(--o-ease); }
+  opacity: 1; transform: translate3d(0, 0, 0) scale(1);
+  transition: opacity .2s var(--o-ease), transform .22s var(--o-ease), overlay .2s allow-discrete, display .2s allow-discrete; }
 .menu-h-panel a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; color: var(--o-ink); text-decoration: none;
   transition: background-color .18s var(--o-ease), transform .18s var(--o-ease); }
 .menu-h-panel a:hover, .menu-h-panel a:focus-visible { background: var(--o-surface-2); outline: none; }
@@ -342,6 +343,6 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 .menu-h-panel svg { width: 20px; height: 20px; flex: none; margin-top: 1px; fill: none; stroke: var(--o-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .menu-h-panel b { display: block; font-size: 14px; font-weight: 600; }
 .menu-h-panel small { display: block; font-size: 12.5px; color: var(--o-ink-3); margin-top: 2px; }
-@keyframes menu-h-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@starting-style { .menu-h[open] .menu-h-panel { opacity: 0; transform: translate3d(0, -6px, 0) scale(.98); } }
 @media (max-width: 560px) { .menu-h-txt { display: none; } .menu-h-panel { position: fixed; left: 12px; right: 12px; top: 62px; width: auto; } }
-@media (prefers-reduced-motion: reduce) { .menu-h-panel { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .menu-h-panel { animation: none; transition: none; } }

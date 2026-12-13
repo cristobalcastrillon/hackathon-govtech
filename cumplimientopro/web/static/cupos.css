@@ -39,7 +39,7 @@ tr.rubro{cursor:pointer}
 tr.rubro:hover td{background:var(--o-surface-2)}
 tr.detalle td{background:var(--o-surface-2)}
 .sep{border-left:2px solid var(--o-line)}
-.chip{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.chip{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap;transition:filter .18s ease,box-shadow .2s ease}
 .e-ACTIVE{background:var(--o-ok-bg);color:var(--o-ok)}
 .e-BLOCKED_CAP{background:var(--o-warn-bg);color:var(--o-warn)}
 .e-FROZEN_DEFICIT{background:var(--o-bad-bg);color:var(--o-bad)}
@@ -47,7 +47,7 @@ tr.detalle td{background:var(--o-surface-2)}
 .P1{background:var(--o-bad-bg);color:var(--o-bad)}.P2{background:var(--o-warn-bg);color:var(--o-warn)}.P3{background:var(--o-info-bg);color:var(--o-info)}.P4{background:var(--o-surface-2);color:var(--o-ink)}
 .sube{color:var(--o-ok);font-weight:700}.baja{color:var(--o-bad);font-weight:700}
 .barra{height:6px;background:var(--o-surface-2);border-radius:4px;margin-top:4px;min-width:70px;overflow:hidden}
-.barra i{display:block;height:100%;background:var(--o-panel)}
+.barra i{display:block;height:100%;background:var(--o-panel);transform-origin:left center;transition:width .48s var(--o-ease,cubic-bezier(.22,1,.36,1))}
 .muted{color:var(--o-ink-2);font-size:12px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
 label{display:block;font-size:12px;font-weight:600;color:var(--o-ink);margin:8px 0 4px}
@@ -65,7 +65,8 @@ button:disabled{opacity:.5;cursor:default}
 .regla{display:grid;grid-template-columns:34px 1fr 52px 40px;gap:8px;align-items:center;font-size:12px;margin:4px 0}
 .regla .barra{margin:0;min-width:0}
 .lista-nec{display:grid;gap:8px}
-.nec{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:start;border:1px solid var(--o-line);border-radius:8px;padding:8px 10px;font-size:13px}
+.nec{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:start;border:1px solid var(--o-line);border-radius:8px;padding:8px 10px;font-size:13px;transition:border-color .2s ease,background-color .2s ease}
+.nec:hover{border-color:var(--o-line-2);background:var(--o-surface-2)}
 .kv{font-size:12px;line-height:1.7}
 .kv b{color:var(--o-ink)}
 .pcts{display:grid;grid-template-columns:1fr 90px;gap:6px 10px;align-items:center;font-size:13px}
@@ -112,7 +113,7 @@ details summary{cursor:pointer;color:var(--o-ink);font-weight:600;font-size:13px
 .s-HARD_BLOCK{background:var(--o-bad-bg);color:var(--o-bad)}.s-PENDIENTE{background:var(--o-surface-2);color:var(--o-ink-2)}
 .r-BAJO{background:var(--o-ok-bg);color:var(--o-ok)}.r-MEDIO{background:var(--o-warn-bg);color:var(--o-warn)}.r-ALTO{background:var(--o-bad-bg);color:var(--o-bad)}
 .puntaje{display:flex;align-items:center;gap:8px;justify-content:flex-end;min-width:120px}.puntaje b{font-size:16px;color:var(--o-ink);min-width:26px;text-align:right}
-.barra-p{display:flex;width:80px;height:8px;background:var(--o-line);border-radius:4px;overflow:hidden}.barra-p span{display:block;height:100%}
+.barra-p{display:flex;width:80px;height:8px;background:var(--o-line);border-radius:4px;overflow:hidden}.barra-p span{display:block;height:100%;transform-origin:left center;transition:width .48s var(--o-ease,cubic-bezier(.22,1,.36,1))}
 .porque{margin:4px 0 0 18px;font-size:12.5px;line-height:1.55}.det-fila td{background:var(--o-surface-2)}
 /* Barra común */
 .logo{width:18px;height:18px;vertical-align:-3px;margin-right:8px;color:var(--o-accent)}
@@ -139,6 +140,6 @@ details summary{cursor:pointer;color:var(--o-ink);font-weight:600;font-size:13px
 .colombia-banner.compacto .colombia-credit{margin-top:4px;font-size:10.5px}
 @media (max-width:640px){.colombia-banner.compacto{min-height:118px;padding:14px 16px}.colombia-banner.compacto h1{font-size:19px}}
 @media (prefers-reduced-motion: reduce){
-  .back,.card,.aviso,.panel,td,input,select,textarea,button,.paso,.grupo,.enlace-salir{transition:none!important}
+  .back,.card,.aviso,.panel,td,input,select,textarea,button,.paso,.grupo,.enlace-salir,.barra i,.barra-p span,.chip,.nec{transition:none!important}
   .card:hover,.paso:hover,.grupo:hover{transform:none!important}
 }

@@ -4,17 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cupos por rubro — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213k">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213l">
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 </head>
 <body>
 {% include "_nav.html" %}
 
 <main class="page">
-  <section class="colombia-banner compacto" data-reveal="fade-up" aria-label="Control presupuestal nacional y cupos">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Control presupuestal nacional y cupos">
     <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.15">
     <p class="colombia-banner-eyebrow">Control presupuestal nacional · Cupos y topes</p>
     <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
@@ -26,7 +26,7 @@
 
   <section id="recalculo" class="aviso" aria-live="polite"></section>
 
-  <section class="panel" data-reveal="fade-up">
+  <section class="panel" data-reveal="fade-up" data-spotlight>
     <h2>Rubros: tope vigente y propuesta del motor difuso</h2>
     <p class="muted" style="margin-bottom:10px">El <b>% del total</b> es la parte del presupuesto de cada rubro. El <b>% de la plata libre</b> es la parte de la plata aún sin comprometer que el motor le daría: baja a medida que el rubro se cubre. Haga clic en un rubro para ver por qué tiene esa prioridad.</p>
     <div class="tabla-wrap">
@@ -49,7 +49,7 @@
   </section>
 
   <div class="grid2" data-stagger>
-    <section class="panel" data-reveal="fade-up">
+    <section class="panel" data-reveal="fade-up" data-spotlight>
       <h2>Aporte o retiro de un actor</h2>
       <form id="f-aporte">
         <div class="dos">
@@ -75,7 +75,7 @@
       </form>
     </section>
 
-    <section class="panel" data-reveal="fade-up">
+    <section class="panel" data-reveal="fade-up" data-spotlight>
       <h2>Reservar cupo (asignación previa a contratar)</h2>
       <form id="f-reserva">
         <div class="dos">
@@ -92,7 +92,7 @@
       </form>
     </section>
 
-    <section class="panel" data-reveal="fade-up">
+    <section class="panel" data-reveal="fade-up" data-spotlight>
       <h2>Necesidad nueva o corregida (EDAN)</h2>
       <form id="f-necesidad">
         <div class="dos">
@@ -109,7 +109,7 @@
       <div id="l-necesidades" style="margin-top:12px"></div>
     </section>
 
-    <section class="panel" data-reveal="fade-up">
+    <section class="panel" data-reveal="fade-up" data-spotlight>
       <h2>Parámetros del motor</h2>
       <form id="f-parametros">
         <label for="pm-exp">Peso de la prioridad frente a la brecha</label>
@@ -127,7 +127,7 @@
       </form>
     </section>
 
-    <section class="panel" data-reveal="fade-up">
+    <section class="panel" data-reveal="fade-up" data-spotlight>
       <h2>Ajuste manual de porcentajes (coordinador)</h2>
       <p class="muted">Porcentaje de la bolsa general (sin lo dirigido) para cada rubro. Lo que falte para 100 % queda en reserva.</p>
       <form id="f-manual">
@@ -139,18 +139,18 @@
       </form>
     </section>
 
-    <section class="panel" data-reveal="fade-up">
+    <section class="panel" data-reveal="fade-up" data-spotlight>
       <h2>Actores y aportes</h2>
       <div class="tabla-wrap"><table><thead><tr><th>Actor</th><th class="n">General</th><th class="n">Dirigido</th></tr></thead><tbody id="t-actores"></tbody></table></div>
     </section>
   </div>
 
-  <section class="panel" data-reveal="fade-up">
+  <section class="panel" data-reveal="fade-up" data-spotlight>
     <h2>Asignaciones (reservas de cupo)</h2>
     <div class="tabla-wrap"><table><thead><tr><th>Id</th><th>Rubro</th><th class="n">Monto</th><th>Descripción</th><th>Municipio</th><th>Estado</th><th></th></tr></thead><tbody id="t-asignaciones"></tbody></table></div>
   </section>
 
-  <section class="panel" data-reveal="fade-up">
+  <section class="panel" data-reveal="fade-up" data-spotlight>
     <div class="fila" style="justify-content:space-between">
       <h2 style="margin:0">Actividad (auditoría)</h2>
       <span id="cadena"></span>
@@ -164,7 +164,7 @@
     </details>
   </section>
 
-  <section class="panel" data-reveal="fade-up">
+  <section class="panel" data-reveal="fade-up" data-spotlight>
     <details><summary>Advertencias sobre los datos</summary><ul id="advertencias" style="margin:10px 0 0 18px;font-size:13px;line-height:1.6"></ul></details>
   </section>
 </main>

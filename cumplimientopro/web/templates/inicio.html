@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti · Control previo del gasto de la emergencia</title>
-<link rel="stylesheet" href="/static/landing.css?v=20261213f">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
+<link rel="stylesheet" href="/static/landing.css?v=20261213g">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
 <style>
   /* Acceso por rol: cada tarjeta lleva al login de su portal (la intranet pide sesión). */
   .l-mod-acc { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
@@ -21,9 +21,9 @@
   "nacion": ("/static/img/colombia-nacion.png", "Bogotá y Monserrate, coordinación presupuestal nacional", "Bogotá · Control previo nacional"),
 } %}
 
-<header class="l-nav">
+<header class="l-nav vt-nav">
   <div class="l-in l-nav-in">
-    {{ logo() }}
+    {{ logo(clase="l-marca vt-brand") }}
     <nav class="l-links" aria-label="Secciones">
       <a href="#como">Cómo funciona</a>
       <a href="#modulos-s">Acceso por rol</a>
@@ -42,8 +42,31 @@
   </div>
 </header>
 
+<nav class="chapter-rail" aria-label="Capítulos de la página">
+  <a class="chapter-item is-active" href="#emergencia" data-chapter="emergencia" aria-current="true">
+    <span class="chapter-label"><span class="chapter-num">01</span> Emergencia</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#cifras-s" data-chapter="cifras-s">
+    <span class="chapter-label"><span class="chapter-num">02</span> Cifras</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#que-hace" data-chapter="que-hace">
+    <span class="chapter-label"><span class="chapter-num">03</span> Qué hace</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#como" data-chapter="como">
+    <span class="chapter-label"><span class="chapter-num">04</span> Flujo</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#modulos-s" data-chapter="modulos-s">
+    <span class="chapter-label"><span class="chapter-num">05</span> Módulos</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+</nav>
+
 <main>
-  <section class="l-hero">
+  <section class="l-hero" id="emergencia">
     <div class="l-hero-media" aria-hidden="true">
       <img class="l-hero-img" src="/static/img/colombia-hero.png" alt="" data-parallax="0.18" loading="eager" decoding="async">
     </div>
@@ -64,30 +87,38 @@
       <p class="l-nota-cta" data-reveal="fade-up">Las empresas se registran solas. Alcaldías, gobernaciones y entidades nacionales entran con la cuenta que les asigna la Nación.</p>
       </div>
       <figure class="l-mapa" data-reveal="fade-left">
-        <img src="/static/img/mapa-sismo.svg?v=20261213b" alt="Mapa de los municipios donde se publicaron procesos de SECOP II del sismo, con el epicentro en San José del Palmar (Chocó)" width="860" height="1040">
+        <div class="l-mapa-marco">
+          <img src="/static/img/mapa-sismo.svg?v=20261213b" alt="Mapa de los municipios donde se publicaron procesos de SECOP II del sismo, con el epicentro en San José del Palmar (Chocó)" width="860" height="1040">
+          <span class="sismo-beacon" aria-hidden="true">
+            <span class="sismo-ring sismo-ring-1"></span>
+            <span class="sismo-ring sismo-ring-2"></span>
+            <span class="sismo-ring sismo-ring-3"></span>
+            <span class="sismo-core"></span>
+          </span>
+        </div>
         <figcaption>Procesos de SECOP II del sismo por municipio · 786 con ubicación</figcaption>
       </figure>
     </div>
     <p class="colombia-credit l-hero-credit" aria-hidden="true">Andes y Chocó · Reconstrucción transparente</p>
   </section>
 
-  <section class="l-cifras" aria-label="Cifras de la emergencia">
+  <section class="l-cifras" id="cifras-s" aria-label="Cifras de la emergencia">
     <div class="l-in l-cifras-in" id="cifras" data-stagger>
-      <div data-reveal="fade-up"><b>—</b><span>recursos de la emergencia</span></div>
-      <div data-reveal="fade-up"><b>—</b><span>de necesidad reportada</span></div>
-      <div data-reveal="fade-up"><b>—</b><span>proyectos en SECOP II</span></div>
-      <div data-reveal="fade-up"><b>—</b><span>empresas verificadas</span></div>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>recursos de la emergencia</span></div>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>de necesidad reportada</span></div>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>proyectos en SECOP II</span></div>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>empresas verificadas</span></div>
     </div>
   </section>
 
-  <section class="l-sec" aria-labelledby="t-valor">
+  <section class="l-sec" id="que-hace" aria-labelledby="t-valor">
     <div class="l-in">
       <p class="l-tag" data-reveal="fade-up">Qué hace</p>
       <h2 id="t-valor" class="l-h2" data-reveal="fade-up">Control previo, no auditoría tardía.</h2>
       <div class="l-pilares" data-stagger>
-        <article class="l-pilar" data-reveal="fade-up"><span class="l-num">01</span><h3>Prioriza</h3><p>La plata va primero a lo más urgente, con topes por rubro que se recalculan cuando cambian los aportes.</p></article>
-        <article class="l-pilar" data-reveal="fade-up"><span class="l-num">02</span><h3>Verifica</h3><p>Solo contratan empresas que pasan listas restrictivas, RUES y capacidad probada en SECOP II.</p></article>
-        <article class="l-pilar" data-reveal="fade-up"><span class="l-num">03</span><h3>Rinde cuentas</h3><p>Cada movimiento queda en la actividad pública, encadenado con el anterior. Nada se puede borrar sin que se note.</p></article>
+        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">01</span><h3>Prioriza</h3><p>La plata va primero a lo más urgente, con topes por rubro que se recalculan cuando cambian los aportes.</p></article>
+        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">02</span><h3>Verifica</h3><p>Solo contratan empresas que pasan listas restrictivas, RUES y capacidad probada en SECOP II.</p></article>
+        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">03</span><h3>Rinde cuentas</h3><p>Cada movimiento queda en la actividad pública, encadenado con el anterior. Nada se puede borrar sin que se note.</p></article>
       </div>
     </div>
   </section>
@@ -111,7 +142,7 @@
         {% for clave, m in MODULOS.items() %}
         {% set media_src, media_alt, media_cap = MOD_MEDIA.get(clave, ("/static/img/colombia-hero.png", "Reconstrucción transparente en Colombia", "Colombia · Control previo")) %}
         {% set es_mio = s.autenticado and (s.grupo == m.grupo or s.admin) %}
-        <article class="l-mod elevable{{ ' tuyo' if s.grupo == m.grupo else '' }}" data-modulo="{{ clave }}" data-reveal="fade-up">
+        <article class="l-mod elevable{{ ' tuyo' if s.grupo == m.grupo else '' }}" data-modulo="{{ clave }}" data-reveal="fade-up" data-spotlight>
           <div class="colombia-card-media l-mod-media">
             <img src="{{ media_src }}" alt="{{ media_alt }}" loading="lazy" decoding="async">
             <span class="colombia-credit">{{ media_cap }}</span>
@@ -138,7 +169,7 @@
   </section>
 
   <section class="l-cierre">
-    <div class="l-cierre-media" aria-hidden="true">
+    <div class="l-cierre-media" data-curtain aria-hidden="true">
       <img src="/static/img/colombia-territorio.png" alt="" data-parallax="0.14" loading="lazy" decoding="async">
     </div>
     <div class="l-fondo suave" aria-hidden="true"></div>
@@ -170,7 +201,7 @@
   <div class="l-in"><p class="l-fuente" id="pie"></p></div>
 </footer>
 
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+<script defer src="/static/transiciones.js?v=20261213b"></script>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
 <script src="/static/inicio.js?v=20261213p"></script>
 </body>

@@ -1,11 +1,16 @@
-/* ── Forseti Motion & Editorial Colombia UI System ────────────────────
-   Sistema de transiciones suaves, scroll-reveal, parallax, banners
-   editoriales de Colombia y micro-interacciones sobre tema-oscuro.css.
-   Progresivo: sin JS (.js-motion ausente) todo es 100% visible.
-   Respeta prefers-reduced-motion y @media print. */
+/* ── Forseti Motion & Editorial Colombia UI System v2 ─────────────────
+   Motor de movimiento nativo de nivel editorial (Linear / Stripe):
+   - CSS Scroll-Driven Animations (animation-timeline: scroll() / view())
+   - Shared-Element Cross-Document View Transitions (@view-transition)
+   - Superficies táctiles con Spotlight reactivo ([data-spotlight])
+   - Indicador deslizante en navegación (.nav-glider)
+   - Entradas nativas con @starting-style (#toast, menús, <dialog>)
+   - Paleta de comandos rápida (dialog.forseti-cmd)
+   Progresivo: 0 dependencias externas, fallback completo sin JS o sin
+   APIs modernas. Respeta prefers-reduced-motion y @media print. */
 
 :root {
-  --fm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fm-ease: var(--o-ease, cubic-bezier(0.22, 1, 0.36, 1));
   --fm-dur-fast: 180ms;
   --fm-dur-med: 280ms;
   --fm-dur-reveal: 620ms;
@@ -13,15 +18,58 @@
   --fm-stagger-max: 420ms;
 }
 
-/* ── Transiciones nativas entre páginas (MPA View Transitions) ── */
+/* ── Transiciones nativas entre páginas (Named Shared-Element MPA View Transitions) ── */
 @view-transition {
   navigation: auto;
 }
 
-::view-transition-old(root),
+@keyframes forseti-vt-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.992);
+  }
+}
+
+@keyframes forseti-vt-in {
+  from {
+    opacity: 0;
+    transform: scale(1.008);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+::view-transition-old(root) {
+  animation: forseti-vt-out 240ms var(--o-ease, var(--fm-ease)) both;
+}
+
 ::view-transition-new(root) {
-  animation-duration: 240ms;
-  animation-timing-function: var(--fm-ease);
+  animation: forseti-vt-in 240ms var(--o-ease, var(--fm-ease)) both;
+}
+
+.vt-brand {
+  view-transition-name: forseti-brand;
+}
+
+.vt-nav {
+  view-transition-name: forseti-nav;
+}
+
+.vt-banner {
+  view-transition-name: forseti-hero-banner;
+}
+
+::view-transition-group(forseti-brand),
+::view-transition-group(forseti-nav),
+::view-transition-group(forseti-hero-banner) {
+  animation-duration: 280ms;
+  animation-timing-function: var(--o-ease, var(--fm-ease));
 }
 
 /* ── Barra superior ultrafina de progreso de scroll ── */
@@ -47,7 +95,92 @@
   will-change: transform;
 }
 
-/* ── Barras de navegación glassmorphic + estado .nav-scrolled ── */
+@keyframes forseti-scroll-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .forseti-scroll-bar {
+    transform: none;
+    animation: forseti-scroll-progress linear both;
+    animation-timeline: scroll(root);
+  }
+}
+
+/* ── CSS Scroll-Driven Animations nativas: [data-curtain] y [data-scroll-depth] ── */
+@keyframes forseti-curtain-reveal {
+  from {
+    clip-path: inset(6% 2% 0% 2% round 14px);
+    scale: 1.04;
+    opacity: 0.76;
+  }
+  to {
+    clip-path: inset(0% 0% 0% 0% round 10px);
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes forseti-scroll-depth {
+  0% {
+    translate: 0 16px;
+    opacity: 0.9;
+  }
+  25% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  75% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  100% {
+    translate: 0 -14px;
+    opacity: 0.94;
+  }
+}
+
+@supports (animation-timeline: view()) {
+  [data-curtain] {
+    animation: forseti-curtain-reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 45%;
+  }
+
+  [data-scroll-depth] {
+    animation: forseti-scroll-depth linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+}
+
+/* Fallback progresivo para navegadores sin animation-timeline: view() */
+@supports not (animation-timeline: view()) {
+  .js-motion [data-curtain] {
+    clip-path: inset(6% 2% 0% 2% round 14px);
+    scale: 1.04;
+    opacity: 0.76;
+    transition:
+      clip-path 700ms var(--fm-ease),
+      scale 740ms var(--fm-ease),
+      opacity 520ms var(--fm-ease);
+    will-change: clip-path, scale, opacity;
+  }
+
+  .js-motion [data-curtain].is-visible {
+    clip-path: inset(0% 0% 0% 0% round 10px);
+    scale: 1;
+    opacity: 1;
+    will-change: auto;
+  }
+}
+
+/* ── Barras de navegación glassmorphic + estado .nav-scrolled + .nav-glider ── */
 .topbar,
 header.nav,
 .barra {
@@ -61,10 +194,12 @@ header.nav,
 }
 
 .topbar .nav {
+  position: relative;
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
+  padding-bottom: 3px;
 }
 
 .topbar.nav-scrolled,
@@ -86,6 +221,413 @@ header.nav.nav-scrolled,
     color var(--fm-dur-fast) var(--fm-ease),
     border-color var(--fm-dur-fast) var(--fm-ease),
     transform var(--fm-dur-fast) var(--fm-ease);
+}
+
+.topbar .nav .back {
+  position: relative;
+  z-index: 1;
+}
+
+/* Deslizador suave de navegación (.nav-glider) */
+.nav-glider {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--glider-w, 0px);
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transform: translate3d(var(--glider-x, 0px), 0, 0);
+  background: linear-gradient(
+    90deg,
+    rgba(0, 229, 153, 0.65) 0%,
+    var(--o-accent, #00e599) 50%,
+    #7affd4 100%
+  );
+  box-shadow:
+    0 0 10px rgba(0, 229, 153, 0.6),
+    0 0 3px rgba(0, 229, 153, 0.85);
+  will-change: transform, width, opacity;
+}
+
+.nav-glider.is-visible {
+  opacity: 1;
+}
+
+.nav-glider.is-ready {
+  transition:
+    transform 280ms var(--fm-ease),
+    width 280ms var(--fm-ease),
+    opacity 180ms var(--fm-ease);
+}
+
+/* Pill discreto ⌘K para invocar paleta de comandos */
+.cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--o-line-2, #3a3d42);
+  background: rgba(24, 25, 28, 0.72);
+  color: var(--o-ink-2, #a1a1aa);
+  font-family: var(--o-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--fm-dur-fast) var(--fm-ease),
+    border-color var(--fm-dur-fast) var(--fm-ease),
+    color var(--fm-dur-fast) var(--fm-ease),
+    box-shadow var(--fm-dur-fast) var(--fm-ease),
+    transform 150ms var(--fm-ease);
+}
+
+.cmd-trigger kbd {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.cmd-trigger:hover {
+  background: rgba(0, 229, 153, 0.08);
+  border-color: rgba(0, 229, 153, 0.42);
+  color: var(--o-ink, #f4f4f5);
+  box-shadow: 0 0 18px -8px rgba(0, 229, 153, 0.45);
+}
+
+.cmd-trigger:focus-visible {
+  outline: 2px solid var(--o-accent, #00e599);
+  outline-offset: 2px;
+}
+
+/* ── Superficies táctiles con Spotlight reactivo al cursor ([data-spotlight]) ── */
+[data-spotlight] {
+  position: relative;
+  --mx: 50%;
+  --my: 50%;
+}
+
+[data-spotlight]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(0, 229, 153, 0.09),
+    transparent 65%
+  );
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  transition: opacity 280ms var(--fm-ease);
+}
+
+[data-spotlight]:hover::after {
+  opacity: 1;
+}
+
+[data-spotlight]:hover {
+  border-color: rgba(0, 229, 153, 0.28);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+    0 14px 34px -22px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(0, 229, 153, 0.1);
+}
+
+/* ── Entradas nativas con @starting-style (#toast, menús, <dialog>) ── */
+#toast {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 220ms var(--fm-ease),
+    transform 260ms var(--fm-ease),
+    overlay 240ms allow-discrete,
+    display 240ms allow-discrete;
+}
+
+.menu-h[open] .menu-h-panel {
+  animation: none;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 200ms var(--fm-ease),
+    transform 220ms var(--fm-ease),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+/* ── Paleta de comandos rápida (<dialog class="forseti-cmd">) ── */
+dialog.forseti-cmd {
+  position: fixed;
+  margin: min(14vh, 108px) auto auto;
+  padding: 0;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(72vh, 520px);
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--o-line-2, #3a3d42);
+  background: rgba(12, 13, 16, 0.96);
+  color: var(--o-ink, #f4f4f5);
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(0, 229, 153, 0.14),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  opacity: 0;
+  transform: translate3d(0, -10px, 0) scale(0.975);
+  transition:
+    opacity 200ms var(--fm-ease),
+    transform 220ms var(--fm-ease),
+    overlay 220ms allow-discrete,
+    display 220ms allow-discrete;
+}
+
+dialog.forseti-cmd[open] {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+dialog.forseti-cmd::backdrop {
+  background: rgba(0, 0, 0, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
+  transition:
+    background-color 220ms var(--fm-ease),
+    backdrop-filter 220ms var(--fm-ease),
+    overlay 220ms allow-discrete,
+    display 220ms allow-discrete;
+}
+
+dialog.forseti-cmd[open]::backdrop {
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+@starting-style {
+  #toast {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+
+  .menu-h[open] .menu-h-panel {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.98);
+  }
+
+  dialog.forseti-cmd[open] {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.975);
+  }
+
+  dialog.forseti-cmd[open]::backdrop {
+    background: rgba(0, 0, 0, 0);
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
+}
+
+.forseti-cmd-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(72vh, 520px);
+}
+
+.forseti-cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--o-line, #26282c);
+}
+
+.forseti-cmd-ico {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--o-accent, #00e599);
+}
+
+.forseti-cmd-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--o-ink, #f4f4f5) !important;
+  font: inherit;
+  font-size: 14.5px;
+  padding: 2px 0 !important;
+  box-shadow: none !important;
+}
+
+.forseti-cmd-input:focus {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.forseti-cmd-input::placeholder {
+  color: var(--o-ink-3, #71717a);
+}
+
+.forseti-cmd-esc {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--o-line-2, #3a3d42);
+  background: var(--o-surface-2, #18191c);
+  color: var(--o-ink-2, #a1a1aa);
+  font-family: var(--o-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.forseti-cmd-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.forseti-cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--o-ink, #f4f4f5);
+  text-align: left;
+  font: inherit;
+  font-weight: 400;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--fm-ease),
+    border-color 140ms var(--fm-ease);
+}
+
+.forseti-cmd-item:hover,
+.forseti-cmd-item.is-active {
+  background: rgba(0, 229, 153, 0.08);
+  border-color: rgba(0, 229, 153, 0.28);
+}
+
+.forseti-cmd-item:active {
+  transform: none;
+}
+
+.forseti-cmd-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.forseti-cmd-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--o-ink, #f4f4f5);
+}
+
+.forseti-cmd-desc {
+  font-size: 12px;
+  color: var(--o-ink-2, #a1a1aa);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.forseti-cmd-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.forseti-cmd-group {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: var(--o-surface-2, #18191c);
+  border: 1px solid var(--o-line, #26282c);
+  color: var(--o-ink-2, #a1a1aa);
+  font-family: var(--o-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.forseti-cmd-path {
+  font-family: var(--o-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  color: var(--o-ink-3, #71717a);
+}
+
+.forseti-cmd-item.is-active .forseti-cmd-path {
+  color: var(--o-accent, #00e599);
+}
+
+.forseti-cmd-current {
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: rgba(0, 229, 153, 0.14);
+  color: var(--o-accent, #00e599);
+  font-family: var(--o-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.forseti-cmd-empty {
+  padding: 26px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--o-ink-3, #71717a);
+}
+
+.forseti-cmd-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--o-line, #26282c);
+  background: rgba(10, 10, 11, 0.72);
+  font-family: var(--o-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  color: var(--o-ink-3, #71717a);
+}
+
+.forseti-cmd-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 /* ── Scroll-reveal progresivo (solo oculto cuando html.js-motion está activo) ── */
@@ -431,6 +973,10 @@ button:not(:disabled):active,
     min-height: 132px;
     padding: 18px 18px;
   }
+
+  .forseti-cmd-path {
+    display: none;
+  }
 }
 
 /* ── Accesibilidad: respetar prefers-reduced-motion ── */
@@ -442,6 +988,10 @@ button:not(:disabled):active,
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  .forseti-scroll-bar {
     animation: none !important;
   }
 
@@ -458,6 +1008,41 @@ button:not(:disabled):active,
     will-change: auto !important;
   }
 
+  [data-curtain],
+  .js-motion [data-curtain] {
+    animation: none !important;
+    clip-path: none !important;
+    scale: 1 !important;
+    transform: none !important;
+    opacity: 1 !important;
+    transition: none !important;
+    will-change: auto !important;
+  }
+
+  [data-scroll-depth] {
+    animation: none !important;
+    translate: none !important;
+    opacity: 1 !important;
+  }
+
+  [data-spotlight]::after {
+    opacity: 0 !important;
+    transition: none !important;
+  }
+
+  .nav-glider,
+  .nav-glider.is-ready {
+    transition: none !important;
+  }
+
+  #toast,
+  .menu-h[open] .menu-h-panel,
+  dialog.forseti-cmd,
+  dialog.forseti-cmd::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+
   [data-stagger] > * {
     transition-delay: 0ms !important;
   }
@@ -471,6 +1056,7 @@ button:not(:disabled):active,
   .colombia-banner-bg,
   .colombia-card-media img,
   .elevable,
+  .cmd-trigger,
   button,
   .btn,
   .back {
@@ -496,16 +1082,30 @@ button:not(:disabled):active,
   }
 }
 
-/* ── Impresión / PDF: sin barra y todo visible ── */
+/* ── Impresión / PDF: sin barra, sin paleta y todo 100% visible ── */
 @media print {
-  .forseti-scroll-bar {
+  .forseti-scroll-bar,
+  .nav-glider,
+  .cmd-trigger,
+  dialog.forseti-cmd {
+    display: none !important;
+  }
+
+  [data-spotlight]::after {
     display: none !important;
   }
 
   .js-motion [data-reveal],
-  [data-reveal] {
+  [data-reveal],
+  .js-motion [data-curtain],
+  [data-curtain],
+  [data-scroll-depth] {
     opacity: 1 !important;
+    clip-path: none !important;
     transform: none !important;
+    translate: none !important;
+    scale: 1 !important;
+    animation: none !important;
     transition: none !important;
   }
 

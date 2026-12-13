@@ -1,8 +1,9 @@
 {#- Menú hamburguesa del postulante: Proveedores, Mi postulación y Proyectos con Match. Sin JS obligatorio (details/summary). -#}
 {%- set _actual = menu_actual|default('') -%}
 {%- if not _transiciones_cargadas -%}
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+{%- set _transiciones_cargadas = true -%}
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
 {%- endif -%}
 <details class="menu-h">
   <summary aria-label="Abrir menú"><span class="menu-h-ico" aria-hidden="true"><i></i><i></i><i></i></span><span class="menu-h-txt">Menú</span></summary>

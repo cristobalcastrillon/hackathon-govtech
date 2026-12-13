@@ -4,31 +4,39 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ titulo }} — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213j">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213l">
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/estado.css?v=20261213c">
+<link rel="stylesheet" href="/static/estado.css?v=20261213d">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% set _transiciones_cargadas = true %}
 </head>
 <body data-modo="estado">
 {% include "_nav.html" %}
 
 <main class="page te">
-  <h1>{{ titulo }}</h1>
-  <p class="sub">La plata, las prioridades, los proyectos, los proveedores y los pagos en una sola pantalla. Cada cifra sale del libro mayor; toque una tarjeta para ver el detalle.</p>
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Tablero del Estado y priorización nacional">
+    <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.14">
+    <p class="colombia-banner-eyebrow">Tablero ejecutivo · Priorización y trazabilidad nacional</p>
+    <h1>{{ titulo }}</h1>
+    <p class="sub">La plata, las prioridades, los proyectos, los proveedores y los pagos en una sola pantalla. Cada cifra sale del libro mayor; toque una tarjeta para ver el detalle.</p>
+    <span class="colombia-credit" aria-hidden="true">Bogotá · Estado</span>
+  </section>
 
   <div id="sin-acceso" class="aviso pend" hidden></div>
   <div id="cargando" class="muted">Cargando el tablero…</div>
 
-  <nav class="te-alertas" id="alertas" aria-label="Lo que requiere atención hoy" hidden></nav>
+  <nav class="te-alertas" id="alertas" aria-label="Lo que requiere atención hoy" data-stagger hidden></nav>
 
-  <section class="panel" id="recursos" hidden>
+  <section class="panel" id="recursos" data-reveal="fade-up" data-spotlight hidden>
     <h2>1 · Recursos</h2>
-    <div class="te-kpis" id="kpis"></div>
+    <div class="te-kpis" id="kpis" data-stagger></div>
     <div class="te-barra" id="barra" role="img"></div>
     <div class="te-leyenda" id="leyenda"></div>
     <p class="muted" id="nota-recursos"></p>
   </section>
 
-  <section class="panel" id="prioridades" hidden>
+  <section class="panel" id="prioridades" data-reveal="fade-up" data-spotlight hidden>
     <div class="te-cab">
       <div>
         <h2>2 · Prioridades del presupuesto</h2>
@@ -37,26 +45,26 @@
       <button type="button" class="btn-sec btn-pq" id="btn-como" aria-expanded="false" aria-controls="como">¿Cómo decide el motor?</button>
     </div>
     <div id="como" class="te-como" hidden></div>
-    <div class="te-rubros" id="rubros"></div>
+    <div class="te-rubros" id="rubros" data-stagger></div>
   </section>
 
-  <section class="panel" id="proyectos" hidden>
+  <section class="panel" id="proyectos" data-reveal="fade-up" data-spotlight hidden>
     <div class="te-cab"><h2>3 · Proyectos</h2><a class="te-ir" href="/ejecucion">Contratos y PMO →</a></div>
-    <div class="te-kpis" id="kpis-proyectos"></div>
+    <div class="te-kpis" id="kpis-proyectos" data-stagger></div>
     <h3 class="te-h3">Los que requieren atención</h3>
-    <div class="te-tarjetas" id="atencion"></div>
+    <div class="te-tarjetas" id="atencion" data-stagger></div>
   </section>
 
-  <section class="panel" id="proveedores" hidden>
+  <section class="panel" id="proveedores" data-reveal="fade-up" data-spotlight hidden>
     <div class="te-cab"><h2>4 · Proveedores</h2><span class="muted" id="resumen-proveedores"></span></div>
     <p class="muted">Cada empresa con sus documentos y su consulta en listas (SARLAFT). Primero las que tienen alertas o documentos incompletos.</p>
-    <div class="te-tarjetas" id="lista-proveedores"></div>
+    <div class="te-tarjetas" id="lista-proveedores" data-stagger></div>
   </section>
 
-  <section class="panel" id="facturas" hidden>
+  <section class="panel" id="facturas" data-reveal="fade-up" data-spotlight hidden>
     <div class="te-cab"><h2>5 · Facturas por pagar</h2><span class="te-total" id="total-facturas"></span></div>
     <p class="muted">Se paga solo lo auditado: el monto es el avance aprobado que aún no se ha pagado.</p>
-    <div class="te-tarjetas" id="lista-facturas"></div>
+    <div class="te-tarjetas" id="lista-facturas" data-stagger></div>
   </section>
 
   <p class="muted te-pie" id="pie"></p>

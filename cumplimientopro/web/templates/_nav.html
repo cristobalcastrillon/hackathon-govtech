@@ -3,17 +3,19 @@
 {% set s = nav_sesion() %}
 {% if not _transiciones_cargadas %}
 {% set _transiciones_cargadas = true %}
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
-<script defer src="/static/transiciones.js?v=20261213a"></script>
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
 {% endif %}
-<header class="topbar">
-  <a class="brand" href="{{ modulo.inicio }}">{{ isotipo("iso-marca") }}Forseti<span>{{ modulo.nombre }}</span></a>
+<header class="topbar vt-nav">
+  <a class="brand vt-brand" href="{{ modulo.inicio }}">{{ isotipo("iso-marca") }}Forseti<span>{{ modulo.nombre }}</span></a>
   <nav class="nav" aria-label="Pantallas del módulo {{ modulo.nombre }}">
     {% for clave, ruta, nombre in modulo.pestanas %}
     <a class="back{{ ' activo' if activo == clave else '' }}" href="{{ ruta }}{{ '?m=' ~ modulo.clave if clave in PAGINAS_COMPARTIDAS else '' }}"{{ ' aria-current="page"'|safe if activo == clave else '' }}>{{ nombre }}</a>
     {% endfor %}
+    <span class="nav-glider" aria-hidden="true"></span>
   </nav>
   <div class="sesion-nav">
+    <button type="button" class="cmd-trigger" data-cmd-open aria-label="Abrir paleta de comandos (Ctrl+K)" title="Navegación rápida (Ctrl+K)"><kbd>⌘K</kbd></button>
     {% if s.admin %}<a class="cambiar" href="/#acceso" title="Volver a elegir el módulo">Cambiar de módulo</a>{% endif %}
     {% if modulo.clave == 'proveedores' %}{% set menu_actual = 'match' if activo == 'macheo' else activo %}{% include "_menu_postulante.html" %}{% endif %}
     {% if s.autenticado %}
