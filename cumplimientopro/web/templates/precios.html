@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ titulo }} — Forseti</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213j">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
+<link rel="stylesheet" href="/static/precios.css?v=20261213a">
+</head>
+<body data-pagina="precios">
+{% include "_nav.html" %}
+
+<main class="page">
+  <h1>{{ titulo }}</h1>
+  <p class="sub">Antes de comprar o de pagar una factura, compare el precio unitario con lo que el Estado ya pagó por lo mismo en la Tienda Virtual del Estado Colombiano, llevado a pesos de hoy con el IPC. Si el precio pasa el límite de alerta, el pago necesita el aval de un auditor; si pasa el límite de bloqueo, no se paga.</p>
+
+  <section class="panel">
+    <h2>¿Qué va a comprar?</h2>
+    <form id="f-consulta" class="pr-form">
+      <div id="items"></div>
+      <div class="pr-botones">
+        <button type="button" class="btn-sec btn-pq" id="mas">+ Otro ítem</button>
+        <button type="button" class="btn-sec btn-pq" id="ejemplo">Usar un ejemplo</button>
+        <button class="btn">Comparar precios</button>
+      </div>
+      <p class="muted">Describa el bien con sus medidas y material («carpa 3x3 con paredes», «tanque 1000 litros», «planta eléctrica 5 kva»): así se compara con compras de lo mismo. Esta consulta no queda en la actividad; la revisión de las facturas de un contrato sí.</p>
+    </form>
+  </section>
+
+  <section class="panel" id="resultado" hidden></section>
+
+  <section class="panel">
+    <details>
+      <summary>Cómo se calcula</summary>
+      <div id="metodo" class="pr-metodo"></div>
+    </details>
+  </section>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213g"></script>
+<script src="/static/precios_grafico.js?v=20261213a"></script>
+<script src="/static/precios.js?v=20261213a"></script>
+</body>
+</html>

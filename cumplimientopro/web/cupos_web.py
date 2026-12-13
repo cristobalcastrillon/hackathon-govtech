@@ -35,12 +35,13 @@ if str(RAIZ_REPO) not in sys.path:
     sys.path.insert(0, str(RAIZ_REPO))
 
 try:
-    from . import ejecucion_web, estado_web, inicio_web, macheo_web
+    from . import ejecucion_web, estado_web, inicio_web, macheo_web, precios_web
 except ImportError:
     import ejecucion_web
     import estado_web
     import inicio_web
     import macheo_web
+    import precios_web
 
 from backend.services import secop_procesos
 from backend.services.cupos_libro import GRUPOS, NACION, PERMISOS, PROVEEDOR, ErrorCupo, Libro, permisos_de
@@ -349,4 +350,5 @@ def crear_blueprint(
     inicio_web.agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio)
     ejecucion_web.agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actual, proveedor_actual)
     estado_web.agregar_rutas(bp, login_required, obtener, yo, expedientes)
+    precios_web.agregar_rutas(bp, login_required, yo, cuerpo)
     return bp
