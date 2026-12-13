@@ -1,23 +1,19 @@
-/* Proyectos del sismo dentro de la postulación (B2 · macheo, Daniel).
-   Cuando la verificación termina, la empresa ve su validación (listas, Cámara de Comercio,
-   SECOP II, libro mayor) y TODOS los procesos abiertos del libro, del que más le encaja al que
-   menos, en una rejilla a lo ancho con paginador numerado, con el porqué y el botón para postularse.
-   No toca postulacion.js: crea su propia sección debajo de #paso-estado y se entera de que la
-   verificación terminó porque postulacion.js muestra #btn-reporte («Ver reporte») solo en ese
-   momento (también escucha el evento «postulacion:verificada», por si algún día se emite).
-   Sin dependencias: la página de postulación no carga cupos_comun.js. */
+/* Validación de la empresa y todos los procesos abiertos del sismo, en «Proyectos con Match» (B2 · macheo).
+   Antes vivía debajo de la postulación; ahora se monta en /macheo:
+   - #pp-validacion: Cámara de Comercio (RUES), capacidad financiera, SECOP II y listas/actividad.
+   - #pp-todos: TODOS los procesos abiertos del libro, del que más le encaja al que menos, con
+     segmento financiero, paginador numerado, el porqué y el botón para postularse.
+   Si la cuenta no es de una empresa (Nación revisando proveedores), /api/macheo/yo/proyectos
+   responde 404/403 y no se muestra nada. Sin dependencias de cupos_comun.js. */
 (() => {
   'use strict';
   const POR_PAGINA = 12;
   const NOMBRE = { actividad: 'Actividad (CIIU)', experiencia: 'Experiencia SECOP', texto: 'Objeto social', cercania: 'Cercanía' };
-  const pasoEstado = document.getElementById('paso-estado');
-  const reporte = document.getElementById('btn-reporte');
-  if (!pasoEstado || !reporte) return;
-  const sec = document.createElement('section');
-  sec.id = 'proyectos-post';
-  sec.className = 'tarjeta pp-seccion';
-  sec.hidden = true;
-  pasoEstado.after(sec);
+  const valEl = document.getElementById('pp-validacion');
+  const todosEl = document.getElementById('pp-todos');
+  const todosCaja = document.getElementById('pp-todos-caja');
+  if (!valEl || !todosEl) return;
+  const sec = { querySelector: (sel) => todosEl.querySelector(sel) || valEl.querySelector(sel) };
 
   let datos = null;
   let pedido = 0;
@@ -60,19 +56,15 @@
     return d;
   }
 
-  // La sección solo se ve junto al estado de la postulación; si se reabre para corregir, se olvida.
-  function sincronizar() {
-    if (pasoEstado.hidden) datos = null;
-    sec.hidden = pasoEstado.hidden || !sec.dataset.lista;
-    if (pasoEstado.hidden) delete sec.dataset.lista;
-  }
-  new MutationObserver(sincronizar).observe(pasoEstado, { attributes: true, attributeFilter: ['hidden'] });
+  const ocultar = () => {
+    valEl.hidden = true;
+    if (todosCaja) todosCaja.hidden = true;
+  };
 
   async function cargar() {
     const yo = ++pedido;
-    sec.dataset.lista = '1';
-    sincronizar();
-    if (!datos) sec.innerHTML = '<p class="sub pp-cargando" role="status">Cruzando su empresa con los procesos del sismo…</p>';
+    valEl.hidden = false;
+    if (!datos) valEl.innerHTML = '<p class="sub pp-cargando" role="status">Cruzando su empresa con los procesos del sismo…</p>';
     try {
       const d = await pedir('GET', '/api/macheo/yo/proyectos');
       if (yo !== pedido) return;
@@ -81,14 +73,13 @@
       pintar();
     } catch (e) {
       if (yo !== pedido) return;
-      if (e.status === 404) {
-        delete sec.dataset.lista;
-        sincronizar();
+      if (e.status === 404 || e.status === 403) {
+        ocultar();
         return;
       }
-      sec.innerHTML = `<div class="pp-aviso pp-mal" role="alert">No se pudieron cargar los proyectos: ${esc(e.message)}
+      valEl.innerHTML = `<div class="pp-aviso pp-mal" role="alert">No se pudieron cargar los proyectos: ${esc(e.message)}
         <button type="button" class="btn secundario pp-reintentar">Reintentar</button></div>`;
-      sec.querySelector('.pp-reintentar').onclick = cargar;
+      valEl.querySelector('.pp-reintentar').onclick = cargar;
     }
   }
 
@@ -149,16 +140,22 @@
       const texto = d.estado === 'BLOQUEADO'
         ? 'Por lo que se encontró abajo, el sistema no le muestra procesos. Si cree que es un error, comuníquese con el equipo de cumplimiento.'
         : 'Cuando la validación quede completa verá aquí todos los procesos del sismo, ordenados por qué tan bien le encajan.';
-      sec.innerHTML = `<h1>${esc(titulo)}</h1><p class="sub">${esc(texto)}</p>${bloqueValidacion(v)}`;
+      valEl.innerHTML = `<h2>${esc(titulo)}</h2><p class="sub">${esc(texto)}</p>${bloqueValidacion(v)}`;
+      if (todosCaja) todosCaja.hidden = true;
       return;
     }
     const total = d.proyectos.length;
-    sec.innerHTML = `
-      <h1>Proyectos del sismo para su empresa</h1>
-      <p class="sub">Su empresa pasó la validación. Estos son <b>todos los procesos abiertos</b> del sismo en la actividad (${entero(total)}${d.cerrados ? `; otros ${entero(d.cerrados)} ya cerraron` : ''}), ordenados por qué tan bien le encajan. Toque un proceso para ver por qué y postularse.</p>
+    valEl.innerHTML = `
+      <h2>Validación de su empresa</h2>
+      <p class="sub">Su empresa pasó la validación. Abajo, en «Todos los procesos abiertos», están los ${entero(total)} procesos abiertos del sismo en la actividad${d.cerrados ? ` (otros ${entero(d.cerrados)} ya cerraron)` : ''}, ordenados por qué tan bien le encajan.</p>
       ${v.requiere_aval ? '<div class="pp-aviso">Su validación tiene alertas: puede postularse, pero cada postulación necesita el aval de un auditor.</div>' : ''}
       ${v.financiero && !v.financiero.apto ? `<div class="pp-aviso pp-mal">Con los datos financieros de la Cámara de Comercio no puede postularse a ningún proceso por ahora. ${esc(v.financiero.motivo || '')} Cuando renueve la matrícula con sus estados financieros al día, vuelva a enviar la postulación.</div>` : ''}
-      ${bloqueValidacion(v)}
+      ${bloqueValidacion(v)}`;
+    const nTodos = document.getElementById('pp-n-todos');
+    if (nTodos) nTodos.textContent = `${entero(total)} procesos`;
+    if (todosCaja) todosCaja.hidden = false;
+    todosEl.innerHTML = `
+      <p class="sub">Estos son <b>todos los procesos abiertos</b> del sismo, ordenados por qué tan bien le encajan. Toque un proceso para ver por qué y postularse.</p>
       <div class="pp-cuerpo-lista">
         <aside class="pp-lado" aria-label="Filtros">
           <input type="search" class="pp-buscar" placeholder="Buscar entidad, municipio o palabra" aria-label="Buscar proceso">
@@ -357,14 +354,5 @@
     }
   }
 
-  // «Ver reporte» aparece cuando la verificación termina (y se oculta si se reabre o se repite).
-  let terminada = false;
-  function vigilarReporte() {
-    const ahora = !reporte.hidden;
-    if (ahora && !terminada) cargar();
-    terminada = ahora;
-  }
-  new MutationObserver(vigilarReporte).observe(reporte, { attributes: true, attributeFilter: ['hidden'] });
-  document.addEventListener('postulacion:verificada', cargar);
-  vigilarReporte();
+  cargar();
 })();

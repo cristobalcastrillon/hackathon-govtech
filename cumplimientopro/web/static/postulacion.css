@@ -145,7 +145,11 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
 
 /* Solo lectura (postulación enviada) */
 .solo-lectura .zona-carga, .solo-lectura #btn-agregar-rep, .solo-lectura .quitar, .solo-lectura .declaracion,
-.solo-lectura .acciones .btn:not([data-ir]), .solo-lectura #btn-enviar { display: none !important; }
+.solo-lectura .acciones .btn:not([data-ir]):not(.solo-lect), .solo-lectura #btn-enviar { display: none !important; }
+/* Navegación del asistente: el secundario retrocede y el primario avanza. Enviada (solo lectura),
+   «Guardar y continuar» se oculta y aparece «Siguiente →». */
+.acciones .btn.solo-lect { display: none; }
+.solo-lectura .acciones .btn.solo-lect { display: inline-flex; }
 .solo-lectura input:disabled { opacity: 1; color: var(--o-ink); background: var(--o-panel); cursor: default; }
 
 /* Aviso de postulación enviada (reemplaza la pantalla de estado) */
@@ -280,3 +284,22 @@ input, textarea, select { transition: border-color .2s cubic-bezier(.22, 1, .36,
     transform: none !important;
   }
 }
+
+/* Postulación ya enviada (modo lectura): la página se abre a lo ancho. A la izquierda el estado,
+   a la derecha lo que se envió en dos columnas. */
+@media (min-width: 1100px) {
+  .contenedor:has(#enviada:not([hidden])) { max-width: 1320px; display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+    column-gap: 20px; align-items: start; grid-auto-flow: row dense; }
+  .contenedor:has(#enviada:not([hidden])) > * { grid-column: 1 / -1; }
+  .contenedor:has(#enviada:not([hidden])) > #enviada { grid-column: 1; align-self: start; }
+  .contenedor:has(#enviada:not([hidden])) > section.tarjeta { grid-column: 2; }
+  .contenedor:has(#enviada:not([hidden])) #resumen { column-count: 2; column-gap: 28px; }
+  .contenedor:has(#enviada:not([hidden])) #resumen .resumen { break-inside: avoid; }
+  .contenedor:has(#enviada:not([hidden])) #resumen .resumen-sub { break-after: avoid; }
+  .contenedor:has(#enviada:not([hidden])) #resumen > .resumen-sub:first-of-type { margin-top: 0; }
+}
+
+/* Dentro de un formulario, tema-oscuro.css pinta todo button.btn como acción principal: el
+   secundario («← Volver») conserva su estilo para que solo avanzar se vea como primario. */
+form button.btn.secundario:not(.btn-green):not(.btn-red):not(.btn-sm) { background: var(--o-surface); color: var(--s-blurple, var(--o-accent)); border: 1px solid var(--s-borde, var(--o-line)); }
+form button.btn.secundario:not(.btn-green):not(.btn-red):not(.btn-sm):hover:not(:disabled) { border-color: var(--o-accent); background: var(--o-surface-2); }

@@ -1,10 +1,9 @@
-/* Proyectos del sismo dentro de la postulación (proyectos_postulacion.js). Tokens --o-* de tema-oscuro.css. */
-.pp-seccion { margin-top: 20px; }
-/* A lo ancho: la sección sale del contenedor de 760 px de la postulación y usa hasta 1320 px. */
-.pp-seccion { --pp-ancho: min(1320px, calc(100vw - 48px)); width: var(--pp-ancho); max-width: none;
-  margin-left: calc(50% - var(--pp-ancho) / 2); box-sizing: border-box; }
-.pp-seccion h2 { margin-top: 26px; }
-.pp-seccion h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 8px;
+/* Validación de la empresa y todos los procesos abiertos, en «Proyectos con Match» (proyectos_postulacion.js).
+   Tokens --o-* de tema-oscuro.css. */
+.pp-montaje { margin: 0 0 18px; }
+.pp-montaje > h2 { margin: 0 0 4px; font-size: 18px; }
+.pp-montaje .sub { margin: 0 0 14px; color: var(--o-ink-2, #a1a1aa); font-size: 14px; line-height: 1.5; }
+.pp-montaje h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 8px;
   color: var(--o-ink-2, #a1a1aa); font-weight: 600; }
 .pp-tenue { color: var(--o-ink-3, #71717a); font-weight: 400; }
 .pp-ayuda { font-size: 13px; color: var(--o-ink-2, #a1a1aa); margin: -4px 0 12px; line-height: 1.5; }
@@ -107,7 +106,6 @@
 }
 
 @media (max-width: 640px) {
-  .pp-seccion { --pp-ancho: calc(100vw - 24px); }
   .pp-validacion { grid-template-columns: 1fr; }
   .pp-lista { grid-template-columns: 1fr; }
   .pp-det { padding-left: 16px; }
@@ -118,18 +116,4 @@
   .pp-pag-flecha[aria-label="Página siguiente"]::before { content: "›"; }
 }
 
-/* Postulación ya enviada (modo lectura): la página se abre a lo ancho. A la izquierda el estado,
-   a la derecha lo que se envió en dos columnas; debajo, los procesos ocupan todo el ancho. */
-@media (min-width: 1100px) {
-  .contenedor:has(#enviada:not([hidden])) { max-width: 1320px; display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
-    column-gap: 20px; align-items: start; grid-auto-flow: row dense; }
-  .contenedor:has(#enviada:not([hidden])) > * { grid-column: 1 / -1; }
-  .contenedor:has(#enviada:not([hidden])) > #enviada { grid-column: 1; align-self: start; }
-  .contenedor:has(#enviada:not([hidden])) > section.tarjeta { grid-column: 2; }
-  .contenedor:has(#enviada:not([hidden])) > #proyectos-post { grid-column: 1 / -1; --pp-ancho: 100%; margin-left: 0; }
-  .contenedor:has(#enviada:not([hidden])) #resumen { column-count: 2; column-gap: 28px; }
-  .contenedor:has(#enviada:not([hidden])) #resumen .resumen { break-inside: avoid; }
-  .contenedor:has(#enviada:not([hidden])) #resumen .resumen-sub { break-after: avoid; }
-  .contenedor:has(#enviada:not([hidden])) #resumen > .resumen-sub:first-of-type { margin-top: 0; }
-}
 .pp-meta b { white-space: nowrap; }

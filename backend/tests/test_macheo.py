@@ -583,10 +583,12 @@ def test_api_lista_completa_en_la_postulacion(tmp_path, monkeypatch):
     c.sesion["usuario"] = None
     assert c.get("/api/macheo/yo/proyectos").status_code == 401
 
-    # la página de postulación carga la lista cuando termina la verificación
+    # la validación y todos los procesos abiertos viven en «Proyectos con Match», no en la postulación
     web = RAIZ / "cumplimientopro" / "web"
     html = (web / "templates" / "postulacion.html").read_text(encoding="utf-8")
-    assert "proyectos_postulacion.js" in html and 'id="btn-reporte"' in html and 'id="paso-estado"' in html
+    assert "proyectos_postulacion.js" not in html and 'id="btn-reporte"' in html
+    macheo = (web / "templates" / "macheo.html").read_text(encoding="utf-8")
+    assert "proyectos_postulacion.js" in macheo and 'id="pp-validacion"' in macheo and 'id="pp-todos"' in macheo
 
 
 def test_inicio_publico_solo_cifras_agregadas(tmp_path, monkeypatch):
