@@ -28,7 +28,7 @@ import sys
 import threading
 from pathlib import Path
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, redirect, request
 
 RAIZ_REPO = Path(__file__).resolve().parents[2]
 if str(RAIZ_REPO) not in sys.path:
@@ -151,10 +151,17 @@ def crear_blueprint(
     def ver_estado():
         return jsonify(obtener().vista())
 
-    @bp.route("/libro")
     @login_required
-    def pagina_libro():
+    def _libro_con_sesion():
         return inicio_web.pagina("libro.html", "libro", yo)
+
+    @bp.route("/libro")
+    def pagina_libro():
+        """Con sesión, la pantalla de trabajo (procesos, eventos, permisos). Sin sesión, la actividad
+        pública es una sección de la página de inicio."""
+        if usuario_actual() in inicio_web.ANONIMO:
+            return redirect("/#actividad")
+        return _libro_con_sesion()
 
     @bp.route("/api/caps/eventos")
     @login_required

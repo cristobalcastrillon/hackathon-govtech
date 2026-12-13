@@ -622,7 +622,10 @@ def test_modulos_por_grupo_y_entrada(tmp_path, monkeypatch):
         assert r.status_code == 302 and r.headers["Location"].endswith(f"/login?modulo={clave}")
     assert c.get("/entrar").headers["Location"].endswith("/")
     landing = (RAIZ / "cumplimientopro" / "web" / "templates" / "inicio.html").read_text(encoding="utf-8")
-    assert 'href="/login?modulo={{ clave }}"' in landing  # la página pública lleva al login de cada portal
+    # La página pública presenta a los actores sin botones de login: iniciar sesión solo en la barra,
+    # el hero y el cierre; la actividad es una sección de la misma página.
+    assert "/login?modulo=" not in landing and landing.count('href="/login"') == 3
+    assert 'id="actividad"' in landing and 'id="actores"' in landing
 
     c.sesion["usuario"] = "constructora@ejemplo.com"  # empresa con la postulación enviada
     assert c.get("/entrar").headers["Location"].endswith("/proveedores")

@@ -129,7 +129,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
 .pasos li.hecho .paso-ico { background: var(--o-accent); border-color: var(--o-accent); color: #000; }
 .pasos li.hecho .paso-ico svg:first-child { opacity: 0; }
 .pasos li.hecho .paso-ico .paso-ok { opacity: 1; stroke-width: 2.4; }
-.pasos li.actual .paso-ico { border-color: var(--o-accent); color: var(--o-accent); background: rgba(0, 229, 153, .1); box-shadow: 0 0 0 5px rgba(0, 229, 153, .12); }
+.pasos li.actual .paso-ico { border-color: var(--o-accent); color: var(--o-accent); background: var(--o-surface-2); box-shadow: none; }
 .pasos li.actual.hecho .paso-ico { color: #000; background: var(--o-accent); }
 .pasos li.actual .paso-txt { color: var(--o-ink); font-weight: 600; }
 .pasos li button:not(:disabled) .paso-txt { color: var(--o-ink-2); }
@@ -149,8 +149,8 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
 .solo-lectura input:disabled { opacity: 1; color: var(--o-ink); background: var(--o-panel); cursor: default; }
 
 /* Aviso de postulación enviada (reemplaza la pantalla de estado) */
-.enviada { display: grid; gap: 14px; margin-bottom: 22px; padding: 20px 22px; border-radius: 14px; border: 1px solid rgba(0, 229, 153, .35);
-  background: radial-gradient(80% 140% at 100% 0%, rgba(0, 229, 153, .14), transparent 70%), var(--o-panel); }
+.enviada { display: grid; gap: 14px; margin-bottom: 22px; padding: 20px 22px; border-radius: 12px; border: 1px solid var(--o-line-2);
+  background: var(--o-surface); }
 .enviada-txt { display: flex; gap: 14px; align-items: flex-start; }
 .enviada-txt b { display: block; font-size: 17px; }
 .enviada-txt #estado-fecha { font-size: 13px; color: var(--o-ink-3); }
@@ -165,8 +165,8 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
 .modal-envio { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px;
   background: rgba(0, 0, 0, .72); backdrop-filter: blur(6px); opacity: 0; transition: opacity .25s; }
 .modal-envio.visible { opacity: 1; }
-.me-caja { max-width: 440px; width: 100%; text-align: center; padding: 36px 30px 30px; border-radius: 20px; border: 1px solid var(--o-line-2);
-  background: radial-gradient(90% 70% at 50% 0%, rgba(0, 229, 153, .18), transparent 70%), var(--o-panel);
+.me-caja { max-width: 440px; width: 100%; text-align: center; padding: 36px 30px 30px; border-radius: 16px; border: 1px solid var(--o-line-2);
+  background: var(--o-panel);
   transform: translateY(16px) scale(.96); transition: transform .35s cubic-bezier(.2, .9, .3, 1.2); }
 .modal-envio.visible .me-caja { transform: none; }
 .me-check { width: 84px; height: 84px; fill: none; stroke: var(--o-accent); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -174,7 +174,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
 .me-check path { stroke-dasharray: 40; stroke-dashoffset: 40; }
 .modal-envio.visible .me-check circle { animation: me-trazo .6s .15s ease-out forwards; }
 .modal-envio.visible .me-check path { animation: me-trazo .35s .7s ease-out forwards; }
-.modal-envio.visible .me-check { animation: me-pulso .5s 1.05s ease-out; filter: drop-shadow(0 0 14px rgba(0, 229, 153, .5)); }
+.modal-envio.visible .me-check { animation: me-pulso .5s 1.05s ease-out; }
 .me-caja h2 { margin: 18px 0 8px; font-size: 24px; letter-spacing: -.02em; }
 .me-caja p { margin: 0 0 20px; color: var(--o-ink-2); font-size: 14.5px; line-height: 1.55; }
 .me-barra { height: 3px; border-radius: 3px; background: var(--o-line); overflow: hidden; margin-bottom: 20px; }
@@ -192,7 +192,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
   .paso-txt { font-size: 11px; } .cuenta-datos { grid-template-columns: 1fr; }
 }
 
-.enviada #progreso-relleno { background: var(--o-accent); box-shadow: 0 0 10px rgba(0, 229, 153, .38); }
+.enviada #progreso-relleno { background: var(--o-accent); }
 /* Fuentes que no se pudieron consultar y acciones para corregir */
 .fallas { margin: 0 0 14px; padding-left: 20px; font-size: 14px; color: var(--o-ink-2, var(--s-slate, #425466)); }
 .fallas li { margin: 4px 0; }
@@ -219,33 +219,35 @@ input, textarea, select { transition: border-color .2s cubic-bezier(.22, 1, .36,
 .zona-carga { transition: border-color .22s cubic-bezier(.22, 1, .36, 1), background-color .22s cubic-bezier(.22, 1, .36, 1), transform .22s cubic-bezier(.22, 1, .36, 1); }
 .zona-carga:hover, .zona-carga.sobre { transform: translateY(-1px); }
 .rep { transition: border-color .22s cubic-bezier(.22, 1, .36, 1), background-color .22s ease; }
-.rep:focus-within { border-color: rgba(0, 229, 153, .45); }
+.rep:focus-within { border-color: var(--o-line-2); }
 .cuenta-datos div { transition: border-color .22s cubic-bezier(.22, 1, .36, 1), transform .22s cubic-bezier(.22, 1, .36, 1); }
 .cuenta-datos div:hover { border-color: var(--o-line-2); transform: translateY(-1px); }
 
 /* Banner editorial compacto sobre el wizard y panel admin (complementa .colombia-banner.compacto de transiciones.css) */
 .colombia-banner.compacto {
-  min-height: 124px;
+  min-height: 120px;
   padding: 16px 22px;
   margin-bottom: 20px;
 }
-.colombia-banner .colombia-banner-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 2px;
-  font-family: var(--o-mono, ui-monospace, monospace);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: var(--o-accent, #00e599);
+.colombia-banner.compacto::before {
+  background: linear-gradient(90deg, rgba(11, 13, 16, .92) 0%, rgba(11, 13, 16, .76) 56%, rgba(11, 13, 16, .48) 100%);
 }
-.colombia-banner .colombia-banner-eyebrow::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--o-accent, #00e599);
+.colombia-banner.compacto::after {
+  background: linear-gradient(180deg, rgba(11, 13, 16, .14) 0%, rgba(11, 13, 16, .46) 100%);
+}
+.colombia-banner.compacto:hover {
+  border-color: var(--o-line-2);
+  box-shadow: 0 16px 36px -24px rgba(0, 0, 0, .85);
+}
+.colombia-banner .colombia-banner-eyebrow {
+  display: block;
+  margin: 0 0 2px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: rgba(244, 244, 245, .72);
 }
 .colombia-banner.compacto h1,
 .colombia-banner.compacto .colombia-banner-title {
@@ -261,10 +263,6 @@ input, textarea, select { transition: border-color .2s cubic-bezier(.22, 1, .36,
   font-size: 13px;
   line-height: 1.45;
   color: rgba(244, 244, 245, .82);
-}
-.colombia-banner.compacto .colombia-credit {
-  margin-top: 4px;
-  font-size: 10.5px;
 }
 
 @media (max-width: 600px) {

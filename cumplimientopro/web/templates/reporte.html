@@ -288,7 +288,7 @@
   {%- for r in resultados %}
     {%- set e = estado_de(r)|trim %}
     <details class="rv-fuente rv-e-{{ e }}"{% if e in ['coincidencia', 'coincidencia_nombre', 'no_consultada'] %} open{% endif %}>
-      <summary title="{{ r.lista_nombre }}"><span class="rv-punto" aria-hidden="true"></span><span class="rv-lista">{{ r.lista_nombre }}</span>{% if e == 'limpio' %}<span class="rv-limpio">Limpio</span>{% else %}{{ badge(r) }}{% endif %}</summary>
+      <summary title="{{ r.lista_nombre }}"><span class="rv-lista">{{ r.lista_nombre }}</span>{% if e == 'limpio' %}<span class="rv-limpio">Limpio</span>{% else %}{{ badge(r) }}{% endif %}</summary>
       <div class="rv-cuerpo">{{ rv_cuerpo(r) }}</div>
     </details>
   {%- endfor %}

@@ -107,6 +107,47 @@ function etapas4() {
   ];
 }
 
+/* ── Actividad pública: sección de la landing (antes, la página /libro sin sesión) ── */
+const ETAPAS_LIBRO = [
+  ["NEED_UPDATE", "Prioridades y proyectos", "necesidades, proyectos de SECOP II y su rubro"],
+  ["CAP_CHANGE", "Topes por rubro", "aportes, propuesta difusa y ajustes"],
+  ["VENDOR_VET", "Proveedores", "debida diligencia y postulaciones a proyectos"],
+  ["ALLOCATION", "Reservas de cupo", "asignaciones a rubros y proyectos"],
+  ["RECEIPT_GEE", "Recibido y satélite", "entregas verificadas en terreno"],
+  ["DISBURSEMENT", "Giros", "pagos a los contratistas"],
+];
+const GRUPOS_LIBRO = [
+  ["GOBIERNO", "Alcaldías y gobernaciones", "Publican proyectos, reportan necesidades, adjudican sus procesos y auditan el avance de los contratos"],
+  ["NACION", "UNGRD, Fondo Milagro y ministerios", "Ponen la plata, aprueban topes, verifican necesidades, reservan cupo y traen SECOP II"],
+  ["PROVEEDOR", "Empresas que contratan con el Estado", "Pasan la debida diligencia, se postulan y, si ganan, reportan el avance de sus contratos"],
+];
+
+function pintarActividad() {
+  if (!$("ap-cifras")) return;
+  const L = D.libro, pl = L.por_ledger || {}, pg = D.proyectos.por_grupo || {}, eg = L.por_grupo || {};
+  $("ap-cadena").innerHTML = L.cadena_ok
+    ? `Cadena íntegra: ${n0(L.eventos)} eventos, último hash <code>${esc(L.hash_cabeza)}…</code>.`
+    : "La verificación de la cadena encontró una diferencia: revise la actividad.";
+  $("ap-cifras").innerHTML = ETAPAS_LIBRO.map(([c, t, nota]) => `<div class="${pl[c] ? "" : "vacio"}"><b>${n0(pl[c] || 0)}</b>
+      <span class="ap-t">${esc(t)}</span><span class="ap-n">${esc(nota)}</span><code>${c}</code></div>`).join("");
+  $("ap-grupos").innerHTML = GRUPOS_LIBRO.map(([g, quienes, hace]) => {
+    const p = pg[g] || { n: 0, precio_base: 0 };
+    return `<article class="ap-grupo" data-reveal="fade-up">${chipG(g)}<h4>${esc(quienes)}</h4><p>${esc(hace)}</p>
+      <div class="ap-g-cifras"><span><b>${n0(p.n)}</b>proyectos</span><span><b>${esc(corta(p.precio_base))}</b>precio base</span><span><b>${n0(eg[g] || 0)}</b>eventos</span></div></article>`;
+  }).join("");
+  const filas = [...D.rubros].sort((a, b) => b.necesidad - a.necesidad).map((r) => {
+    const p = r.proyectos || {};
+    const cob = r.necesidad ? (100 * (p.precio_base || 0)) / r.necesidad : 0;
+    return `<tr><td><b>${esc(r.nombre)}</b><span>prioridad ${esc(r.banda)}</span></td>
+      <td class="n">${esc(corta(r.necesidad))}</td><td class="n">${esc(corta(r.tope))}</td>
+      <td class="n">${n0(p.n)} (${n0(p.abiertos)})</td><td class="n">${esc(corta(p.precio_base))}</td>
+      <td class="n">${NUM(1).format(cob)} %<i class="ap-barra"><i style="width:${Math.min(100, cob)}%"></i></i></td>
+      <td class="n">${p.reservado ? esc(corta(p.reservado)) : "—"}</td></tr>`;
+  });
+  if (D.proyectos.sin_clasificar) filas.push(`<tr><td><b>Sin rubro</b><span>procesos que las reglas no ubicaron</span></td><td></td><td></td><td class="n">${n0(D.proyectos.sin_clasificar)}</td><td></td><td></td><td></td></tr>`);
+  $("ap-rubros").innerHTML = filas.join("");
+}
+
 function pintarSelector() {
   const P = D.presupuesto, L = D.libro;
   const C = {
@@ -125,14 +166,13 @@ function pintarSelector() {
   ].map(([b, t]) => `<div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b data-count>${esc(b)}</b><span>${esc(t)}</span></div>`).join("");
   const lista = etapas4();
   $("flujo").innerHTML = lista
-    .map((e) => `<li class="${e.est}" data-reveal="fade-up" data-spotlight data-paso="${e.n}"><a href="${e.href}">
+    .map((e) => `<li data-reveal="fade-up" data-spotlight data-paso="${e.n}"><a href="#actividad">
       <span class="l-num">0${e.n}</span><h3>${esc(e.t)}</h3><p>${esc(e.d)}</p>
       <span class="l-dato">${esc(e.dato)}</span>
-      <span class="l-quien">${e.q.map(chipG).join("")}</span>
-      <span class="l-est"><i></i>${esc(e.estTxt || EST[e.est])}</span></a></li>`)
+      <span class="l-quien">${e.q.map(chipG).join("")}</span></a></li>`)
     .join("");
-  const listos = lista.filter((e) => e.est === "listo").length;
-  $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>${listos} de ${lista.length} pasos andando · cada uno queda en la actividad pública`;
+  $("libro-linea").textContent = "Cada paso queda en la actividad pública, encadenado con el anterior.";
+  pintarActividad();
   $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en la actividad). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
   animarAlVer();
   if (window.ForsetiMotion) window.ForsetiMotion.observe(document);
@@ -543,20 +583,17 @@ function intranetEntidad(g) {
   const s = D.sesion;
   const pasosR = relato(g);
   const mio = s.admin || s.grupo === g;
-  const pendientes = pasosR.filter((p) => p.est !== "listo").length;
   cabecera({
     eyebrow: `Intranet · ${D.grupos[g].nombre}`,
     titulo: g === "NACION" ? "Bandeja de la Nación" : "Bandeja de su territorio",
     sub: `Sesión de <b>${esc(s.usuario || "")}</b> · ${notaSesion(g)}`,
-    estado: pendientes ? [`${pendientes} por atender`, "alerta"] : ["Al día", "ok"],
     cifras: pasosR.map((p) => [p.cifra, p.t]),
   });
   const tareasH = pasosR
     .map((p, i) => {
       const puede = !p.quien || mio || p.quien.includes(s.grupo);
-      return `<li class="i-tarea ${p.est}"><span class="i-n">${p.est === "listo" ? "✓" : i + 1}</span>
+      return `<li class="i-tarea"><span class="i-n">${i + 1}</span>
         <div><b>${esc(p.t)}</b><span>${p.nota}</span></div>
-        <span class="i-chip i-${p.est === "listo" ? "ok" : "alerta"}">${esc(p.estTxt || EST_R[p.est])}</span>
         <a class="l-btn ${puede ? "" : "sec"} chico" href="${p.href}">${esc(puede ? p.cta : "Ver")}</a></li>`;
     })
     .join("");

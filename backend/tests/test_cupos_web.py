@@ -143,7 +143,8 @@ def test_libro_mayor_y_proyectos_por_la_api(tmp_path):
     ]  # fmt: skip
     ruta.write_text(json.dumps({"simulado": True, "fuente": {"dataset": "prueba"}, "proyectos": proyectos}))
     c = _cliente(tmp_path, ruta)
-    assert c.get("/libro").status_code == 401
+    r = c.get("/libro")  # sin sesión, la actividad pública es una sección de la página de inicio
+    assert r.status_code == 302 and r.headers["Location"].endswith("/#actividad")
     assert c.get("/api/proyectos").status_code == 401
     c.sesion["usuario"] = "coordinador@ejemplo.gov.co"
     assert b'id="cadena"' in c.get("/libro").data  # la página del libro (hoy titulada «Actividad»)

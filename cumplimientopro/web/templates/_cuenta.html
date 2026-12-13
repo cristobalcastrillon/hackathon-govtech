@@ -1,0 +1,65 @@
+{#- Chip de la cuenta: avatar con las iniciales de la empresa (o del usuario) y su nombre. Al abrirlo,
+    los accesos de la cuenta y «Cerrar sesión». Reemplaza el menú hamburguesa y el botón suelto de
+    cerrar sesión. Solo se pinta con sesión; sin JS obligatorio (details/summary).
+    Recibe opcionalmente `menu_actual` (proveedores, postulacion, match, portal) para marcar dónde está. -#}
+{%- set _s = nav_sesion() -%}
+{%- if _s.autenticado -%}
+{%- set _actual = menu_actual|default('') -%}
+{%- set _nombre = _s.empresa or _s.usuario -%}
+{%- set _prov = _s.empresa or _s.grupo == 'PROVEEDOR' -%}
+{%- if not _cuenta_estilos|default(false) -%}
+{%- set _cuenta_estilos = true -%}
+<style>
+  .cuenta { position: relative; font-family: inherit; }
+  .cuenta > summary { list-style: none; display: flex; align-items: center; gap: 9px; max-width: 260px; padding: 4px 12px 4px 4px; cursor: pointer;
+    border: 1px solid var(--o-line-2, #3a3d42); border-radius: 999px; background: var(--o-surface, #111214); color: var(--o-ink, #f4f4f5);
+    transition: border-color .15s ease, background-color .15s ease; }
+  .cuenta > summary::-webkit-details-marker { display: none; }
+  .cuenta > summary:hover, .cuenta[open] > summary { border-color: var(--o-accent, #00e599); }
+  .cuenta > summary:focus-visible { outline: 2px solid var(--o-accent, #00e599); outline-offset: 2px; }
+  .cuenta-av { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 inherit;
+    letter-spacing: .02em; color: #04130d; background: linear-gradient(135deg, var(--o-accent, #00e599), #00b3ff); }
+  .cuenta-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+  .cuenta-flecha { flex: none; width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2; opacity: .7; transition: transform .15s ease; }
+  .cuenta[open] .cuenta-flecha { transform: rotate(180deg); }
+  .cuenta-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 270px; padding: 8px; border-radius: 14px;
+    border: 1px solid var(--o-line-2, #3a3d42); background: var(--o-panel, #0a0a0b); box-shadow: 0 24px 48px -16px rgba(0, 0, 0, .8); }
+  .cuenta-yo { display: flex; align-items: center; gap: 10px; padding: 8px 8px 12px; margin-bottom: 6px; border-bottom: 1px solid var(--o-line, #26282c); }
+  .cuenta-yo .cuenta-av { width: 38px; height: 38px; font-size: 14px; }
+  .cuenta-yo b { display: block; font-size: 13.5px; color: var(--o-ink, #f4f4f5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+  .cuenta-yo small { display: block; font-size: 12px; color: var(--o-ink-3, #71717a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+  .cuenta-panel a, .cuenta-panel button { display: block; width: 100%; box-sizing: border-box; padding: 9px 10px; border: 0; border-radius: 8px; background: none;
+    color: var(--o-ink-2, #a1a1aa); font: 500 13.5px/1.3 inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  .cuenta-panel a:hover, .cuenta-panel button:hover, .cuenta-panel a[aria-current="page"] { background: var(--o-surface-2, #18191c); color: var(--o-ink, #f4f4f5); }
+  .cuenta-panel form { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--o-line, #26282c); }
+  @media (max-width: 560px) { .cuenta-nom { display: none; } .cuenta > summary { padding-right: 8px; } .cuenta-panel { position: fixed; left: 12px; right: 12px; top: 62px; width: auto; } }
+</style>
+{%- endif %}
+<details class="cuenta">
+  <summary aria-label="Mi cuenta: {{ _nombre }}"><span class="cuenta-av" aria-hidden="true">{{ _s.iniciales }}</span><span class="cuenta-nom">{{ _nombre }}</span><svg class="cuenta-flecha" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg></summary>
+  <div class="cuenta-panel">
+    <div class="cuenta-yo"><span class="cuenta-av" aria-hidden="true">{{ _s.iniciales }}</span><span><b>{{ _nombre }}</b><small>{{ _s.usuario }}</small></span></div>
+    <nav aria-label="Mi cuenta">
+      {% if _prov %}
+      <a href="/proveedores"{% if _actual == 'proveedores' %} aria-current="page"{% endif %}>Mi empresa</a>
+      <a href="/postulacion"{% if _actual == 'postulacion' %} aria-current="page"{% endif %}>Mi postulación</a>
+      <a href="/macheo?m=proveedores"{% if _actual == 'match' %} aria-current="page"{% endif %}>Proyectos con Match</a>
+      <a href="/portal"{% if _actual == 'portal' %} aria-current="page"{% endif %}>Mis contratos</a>
+      {% else %}
+      <a href="/entrar">Mi bandeja</a>
+      {% endif %}
+      {% if _s.admin %}<a href="/admin">Administración</a>{% endif %}
+      <a href="/">Página pública</a>
+    </nav>
+    <form method="POST" action="/logout"><button type="submit">Cerrar sesión</button></form>
+  </div>
+</details>
+<script>
+  /* Cierra el menú de la cuenta al hacer clic fuera o con Escape */
+  (function () {
+    var m = document.currentScript.previousElementSibling;
+    document.addEventListener('click', function (e) { if (m.open && !m.contains(e.target)) m.open = false; });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && m.open) { m.open = false; m.querySelector('summary').focus(); } });
+  })();
+</script>
+{%- endif -%}
