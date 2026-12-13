@@ -177,6 +177,8 @@ def init_db():
             "ALTER TABLE usuarios ADD COLUMN erp_ref TEXT",
             # Documentos de la postulación: {"rut": {...}, "camara_comercio": {...}}
             "ALTER TABLE postulaciones ADD COLUMN documentos TEXT DEFAULT '{}'",
+            # Verificaciones previas que fallaron y se reabrieron para corregir (lista de job_id)
+            "ALTER TABLE postulaciones ADD COLUMN jobs_anteriores TEXT DEFAULT '[]'",
         ):
             try:
                 conn.execute(ddl)
@@ -643,6 +645,7 @@ def _postulacion(r):
     d["datos"] = json.loads(d.get("datos") or "{}")
     d["documentos"] = json.loads(d.get("documentos") or "{}")
     d["representantes"] = json.loads(d.get("representantes") or "[]")
+    d["jobs_anteriores"] = json.loads(d.get("jobs_anteriores") or "[]")
     return d
 
 
@@ -705,6 +708,22 @@ def revertir_envio_postulacion(empresa_id):
     with closing(get_db()) as conn, conn:
         conn.execute("UPDATE postulaciones SET estado = 'borrador' WHERE empresa_id = ? AND estado = 'enviando'",
                      (empresa_id,))
+
+
+def reabrir_postulacion(empresa_id):
+    """Enviada → borrador, para corregir y reenviar tras una verificación fallida. El job
+    anterior queda en `jobs_anteriores` para que el equipo de cumplimiento lo siga viendo."""
+    with get_db() as conn:
+        fila = conn.execute("SELECT job_id, jobs_anteriores FROM postulaciones "
+                            "WHERE empresa_id = ? AND estado = 'enviada'", (empresa_id,)).fetchone()
+        if not fila:
+            return False
+        anteriores = json.loads(fila["jobs_anteriores"] or "[]") + ([fila["job_id"]] if fila["job_id"] else [])
+        c = conn.execute(
+            "UPDATE postulaciones SET estado = 'borrador', job_id = NULL, enviada_at = NULL, "
+            "jobs_anteriores = ?, updated_at = CURRENT_TIMESTAMP WHERE empresa_id = ? AND estado = 'enviada'",
+            (json.dumps(anteriores), empresa_id))
+        return c.rowcount == 1
 
 
 def listar_postulaciones():

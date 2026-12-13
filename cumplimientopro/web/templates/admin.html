@@ -90,6 +90,18 @@ async function cargar() {
     else if (c.status === 'done') chip(ver, 'Terminada', 'done');
     else if (c.status === 'error') chip(ver, 'Con errores', 'error');
     else chip(ver, 'En curso ' + c.porcentaje + ' %', 'enviada');
+    if (c && c.fallidas && c.fallidas.length) {
+      const d = document.createElement('div');
+      d.className = 'sec';
+      d.textContent = c.fallidas.length + ' fuente(s) sin consultar: ' + [...new Set(c.fallidas.map(f => f.fuente))].join(', ');
+      ver.appendChild(d);
+    }
+    if (p.intentos_anteriores && p.intentos_anteriores.length) {
+      const d = document.createElement('div');
+      d.className = 'sec';
+      d.textContent = p.intentos_anteriores.length + ' verificación(es) anterior(es) fallida(s), reabierta(s) por el proveedor';
+      ver.appendChild(d);
+    }
     const acc = tr.insertCell();
     const docs = p.documentos || {};
     [['rut', 'RUT'], ['camara_comercio', 'Cámara de Comercio']].forEach(([t, nombre]) => {
@@ -97,6 +109,15 @@ async function cargar() {
       const a = document.createElement('a');
       a.href = docs[t].url; a.target = '_blank'; a.rel = 'noopener';
       a.className = 'enlace'; a.textContent = nombre;
+      const linea = document.createElement('div');
+      linea.appendChild(a);
+      acc.appendChild(linea);
+    });
+    (p.intentos_anteriores || []).forEach((v, i) => {
+      if (!v.reporte_url) return;
+      const a = document.createElement('a');
+      a.href = v.reporte_url; a.target = '_blank'; a.rel = 'noopener';
+      a.className = 'enlace'; a.textContent = 'Reporte anterior ' + (i + 1);
       const linea = document.createElement('div');
       linea.appendChild(a);
       acc.appendChild(linea);
