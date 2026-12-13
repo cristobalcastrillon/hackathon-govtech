@@ -140,21 +140,21 @@ MODULOS: dict[str, dict] = {
         "nombre": "Nación",
         "quienes": "UNGRD, Fondo Milagro y entidades nacionales",
         "inicio": "/nacion",
+        # La Nación consulta (explorador de la cadena) y solo decide sí o no (pedido de Daniel, 2026-12-13).
         "pestanas": [
-            ("inicio", "/nacion", "Mi bandeja"),
+            ("inicio", "/nacion", "Explorador de la cadena"),
             ("estado", "/estado", "Tablero del Estado"),
             ("cupos", "/cupos", "Topes por rubro"),
-            ("libro", "/libro", "Actividad"),
+            ("libro", "/libro", "Procesos SECOP II"),
             ("macheo", "/macheo", "Proveedores postulados"),
             ("ejecucion", "/ejecucion", "Contratos y PMO"),
             ("precios", "/precios", "Precios de referencia"),
         ],
         "hace": [
-            "Registrar aportes y aprobar los topes por rubro",
-            "Verificar las necesidades que reportan los territorios",
-            "Revisar la debida diligencia de los proveedores",
-            "Seguir la ejecución de los contratos: avance, pagos y alertas",
-            "Avalar o rechazar las facturas con alerta de sobrecosto",
+            "Consultar la cadena: cada evento con su hash, quién lo hizo y qué encadena",
+            "Abrir el expediente de cada proveedor: RUT, Cámara de Comercio, debida diligencia y proyectos ejecutados",
+            "Decir sí o no: avalar postulaciones, facturas y posibles fraccionamientos",
+            "Aprobar el recálculo de topes y verificar las necesidades de los territorios",
         ],
     },
 }
@@ -668,9 +668,11 @@ def agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio) -
             if usuario_actual() in ANONIMO:  # intranet: primero se inicia sesión en el portal del módulo
                 return redirect(f"/login?modulo={clave}")
             m = MODULOS[clave]
-            return _recordar(
-                make_response(render_template("modulo.html", modulo=m, activo="inicio", titulo=m["nombre"])), clave
-            )
+            if clave == "nacion":  # la Nación entra al explorador de la cadena (explorador_web)
+                html = render_template("explorador.html", modulo=m, activo="inicio", titulo="Explorador de la cadena")
+            else:
+                html = render_template("modulo.html", modulo=m, activo="inicio", titulo=m["nombre"])
+            return _recordar(make_response(html), clave)
 
         vista.__name__ = f"modulo_{clave}"
         return vista

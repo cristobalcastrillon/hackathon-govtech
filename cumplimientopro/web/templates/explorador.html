@@ -1,0 +1,53 @@
+{% from "_esqueleto.html" import esq, filas %}<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ titulo }} — Forseti</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
+<link rel="stylesheet" href="/static/explorador.css?v=20261213a">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% set _transiciones_cargadas = true %}
+<link rel="stylesheet" href="/static/carga.css?v=20261213b">
+<script defer src="/static/carga.js?v=20261213a"></script>
+</head>
+<body data-modo="explorador">
+{% include "_nav.html" %}
+
+<main class="page te ex">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Explorador de la cadena">
+    <img class="colombia-banner-bg" src="/static/img/colombia-territorio.png" alt="" aria-hidden="true" data-parallax="0.15">
+    <p class="colombia-banner-eyebrow">Nación · consulta y decisión</p>
+    <h1>Explorador de la cadena <span id="b-grupo" class="badge" hidden></span></h1>
+    <p>Cada movimiento del gasto queda encadenado con su hash: aportes, topes, debida diligencia, contratos, facturas y pagos.
+      Abra un proveedor para ver su expediente, o un evento para ver qué encadena. La Nación consulta y decide sí o no.</p>
+  </section>
+
+  <form id="ex-buscar" class="ex-buscar" role="search" autocomplete="off">
+    <label for="ex-q" class="sr-only">Buscar en la cadena</label>
+    <input id="ex-q" name="q" type="search" placeholder="Evento (#120), hash, NIT, contrato (C-0001), proceso de SECOP II o CUFE" maxlength="120">
+    <button class="btn" type="submit">Buscar</button>
+  </form>
+  <p id="ex-buscar-msg" class="muted" hidden></p>
+
+  <section id="ex-cifras" class="ex-cifras" aria-label="La cadena en cifras">{{ esq('tarjetas', 4) }}</section>
+
+  <section id="ex-pendientes" class="panel ex-pendientes" aria-label="Decisiones pendientes" hidden></section>
+
+  <section id="ex-vista" class="panel" aria-live="polite">
+    {{ esq('lista', 6) }}
+  </section>
+
+  <section id="ex-sin-acceso" class="panel" hidden>
+    <h2>El explorador de la cadena es de la Nación</h2>
+    <p class="muted">Su grupo no lo consulta. La actividad pública de la plataforma está en la <a href="/#actividad">página de inicio</a>.</p>
+  </section>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213g"></script>
+<script src="/static/explorador.js?v=20261213a"></script>
+</body>
+</html>

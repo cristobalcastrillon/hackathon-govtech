@@ -2102,12 +2102,50 @@ def _expedientes_cupos():
     return out
 
 
+def _archivos_cupos(nit):
+    # Explorador de la Nación (pedido de Daniel, 2026-12-13): la Nación abre el RUT, la Cámara de
+    # Comercio, el reporte y los pantallazos de la debida diligencia de una empresa, y cada apertura
+    # queda en el libro (DOCUMENTO_CONSULTADO). Devuelve rutas del servidor: el blueprint solo las usa
+    # para enviar el archivo, nunca las pone en JSON. `resultados` trae nombres de representantes:
+    # explorador.diligencia los quita antes de mostrarlos.
+    post = next((p for p in db.listar_postulaciones() if p.get("empresa_nit") == nit), None)
+    if not post:
+        return None
+    documentos = {}
+    for tipo, info in (post.get("documentos") or {}).items():
+        if tipo in DOCUMENTOS_POSTULACION and info.get("documento_id"):
+            doc = db.get_documento(info["documento_id"], post["empresa_id"])
+            if doc and Path(doc["ruta"]).is_file():
+                documentos[tipo] = doc["ruta"]
+    job = bus.get_job(post["job_id"]) if post.get("job_id") else None
+    capturas = {}
+    if job:
+        datos = job.get("datos") or {}
+        grupos = [job.get("resultados") or [], datos.get("empresa_resultados") or []]
+        grupos += [r.get("resultados") or [] for r in datos.get("representantes_resultados") or [] if isinstance(r, dict)]
+        carpeta = Path(app.static_folder) / "screenshots"
+        for r in (x for grupo in grupos for x in grupo if isinstance(x, dict)):
+            url = str(r.get("screenshot_url") or "")
+            nombre = url.rsplit("/", 1)[-1]
+            valido = url.startswith("/static/screenshots/") and re.fullmatch(r"[A-Za-z0-9._-]+\.(png|jpe?g|webp|pdf)", nombre)
+            if valido and (carpeta / nombre).is_file():
+                capturas[nombre] = {"ruta": str(carpeta / nombre), "lista_id": r.get("lista_id")}
+    return {
+        "documentos": documentos,
+        "capturas": capturas,
+        "resultados": (job or {}).get("resultados") or [],
+        "job_id": post.get("job_id"),
+        "consulta": (job or {}).get("status"),
+        "consulta_fin": (job or {}).get("finished_at"),
+    }
+
+
 if cupos_web is not None:
     app.register_blueprint(
         cupos_web.crear_blueprint(
             login_required, _usuario_cupos, _es_admin_cupos, es_admin=_es_admin_cupos,
             proveedor_actual=_proveedor_cupos, consulta_de=_consulta_cupos, postulaciones=_postulaciones_cupos,
-            expedientes=_expedientes_cupos,
+            expedientes=_expedientes_cupos, archivos=_archivos_cupos, reporte=_generar_reporte,
         )
     )
 

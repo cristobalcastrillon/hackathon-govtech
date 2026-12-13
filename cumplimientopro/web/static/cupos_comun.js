@@ -216,7 +216,7 @@ async function cargarYo() {
   if (b) {
     b.textContent = YO.grupo ? NOMBRE_GRUPO[YO.grupo] : YO.admin ? "Administrador" : "Sin grupo: solo consulta";
     b.className = "badge g-" + (YO.grupo || (YO.admin ? "ADMIN" : "NA"));
-    b.title = YO.grupo ? (YO.grupos[YO.grupo] || {}).hace || "" : "Pida a un administrador o a la Nación que lo ponga en un grupo";
+    b.title = YO.grupo ? (YO.grupos[YO.grupo] || {}).hace || "" : "Pida a un administrador que lo ponga en un grupo";
     b.hidden = false;
   }
   aplicarPermisos();

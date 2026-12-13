@@ -414,7 +414,7 @@ def test_libro_registra_evaluacion_solo_si_cambia_y_postulacion(tmp_path):
 # ── API ───────────────────────────────────────────────────────────────
 
 
-def _cliente_macheo(tmp_path, monkeypatch):
+def _cliente_macheo(tmp_path, monkeypatch, **extra):
     flask = pytest.importorskip("flask")
     sys.path.insert(0, str(RAIZ / "cumplimientopro" / "web"))
     import cupos_web
@@ -469,6 +469,7 @@ def _cliente_macheo(tmp_path, monkeypatch):
             consulta_de=lambda job_id: jobs.get(job_id),
             postulaciones=lambda: list(posts.values()),
             datos_abiertos=datos_abiertos,
+            **extra,  # p. ej. archivos= y reporte= del explorador de la Nación
         )
     )
     c = app.test_client()
@@ -549,6 +550,8 @@ def test_api_macheo(tmp_path, monkeypatch):
     d = c.get("/api/macheo/proyecto/PRY2").get_json()
     assert [x["nit"] for x in d["candidatos"]] == ["900111222"]
     assert c.get("/api/macheo/proyecto/PRY1").get_json()["postulantes"][0]["nit"] == "900111222"
+    assert c.post("/api/macheo/proveedor/900111222/evaluar").status_code == 403  # la Nación consulta
+    c.sesion.update(usuario="admin@ejemplo.gov.co", admin=True)
     r = c.post("/api/macheo/proveedor/900111222/evaluar")
     assert r.status_code == 200 and c.llamadas.count("900111222") == 2  # forzó la consulta
     assert c.get("/api/macheo/proveedor/123456789").status_code == 404
