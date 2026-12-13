@@ -56,62 +56,6 @@ function pintarPerfil(d) {
     <p class="muted" style="margin-top:6px;font-size:12px">Datos abiertos consultados ${esc(fecha(d.datos_abiertos.consultado))}${errores.length ? ` · <span class="baja">no respondió: ${esc(errores.join(", "))}</span>` : ""}</p>`;
 }
 
-function pintarGrupos(d) {
-  $("panel-grupos").hidden = !d.grupos.length;
-  $("grupos-m").innerHTML = d.grupos
-    .map(
-      (g) => `<button type="button" class="grupo${GRUPO === g.grupo_id ? " activo" : ""}" data-g="${esc(g.grupo_id)}">
-        <span class="chip b-azul">${esc(g.grupo_id)}</span> <span class="muted">${esc(g.familia_nombre || "")}</span>
-        <h3>${esc(g.nombre)}</h3>
-        <div class="cifras"><span><b>${g.afinidad}</b>afinidad</span><span><b>${g.recomendados}</b>recomendados</span><span><b>${g.abiertos}</b>abiertos</span></div>
-      </button>`,
-    )
-    .join("");
-  document.querySelectorAll("#grupos-m [data-g]").forEach((b) => {
-    b.onclick = () => {
-      GRUPO = GRUPO === b.dataset.g ? "" : b.dataset.g;
-      pintarGrupos(INFORME);
-      pintarRecomendados(INFORME);
-    };
-  });
-}
-
-function pintarRecomendados(d) {
-  const filas = GRUPO ? d.recomendados.filter((r) => r.grupo_id === GRUPO) : d.recomendados.slice(0, d.limite);
-  const enGrupo = GRUPO ? (d.grupos.find((g) => g.grupo_id === GRUPO) || {}).recomendados || 0 : d.total_recomendados || 0;
-  $("n-rec").textContent = `· ${NUM(0).format(enGrupo)} con puntaje de ${d.parametros.umbral_recomendacion} o más${GRUPO ? " en el grupo " + GRUPO : ""}${enGrupo > filas.length ? `; se muestran los ${filas.length} mejores` : ""}`;
-  $("t-recomendados").innerHTML =
-    filas
-      .map(
-        (r) => `<tr class="rubro" data-p="${esc(r.proyecto_id)}">
-        <td class="n">${barraPuntaje(r)}</td>
-        <td><b>${esc(r.referencia || r.proyecto_id)}</b> ${r.rubro_id ? `<span class="chip R-${esc(r.rubro_id)}">${esc(r.rubro_id)}</span>` : ""}<div class="muted">${esc(r.entidad)}</div><div>${esc(corto(r.descripcion, 160))}</div></td>
-        <td>${esc(r.municipio_nombre || "—")}<div class="muted">${esc(r.departamento || "")}</div></td>
-        <td>${esc(r.familia_nombre || r.familia || "—")}<div class="muted">${esc(r.unspsc || "")} · ${esc(r.grupo_id || "")}</div></td>
-        <td class="n">${plata(r.precio_base)}</td>
-        <td>${r.postulado ? '<span class="chip e-ACTIVE">Postulado</span>' : PROPIO ? `<button class="btn btn-pq" type="button" data-postular="${esc(r.proyecto_id)}" data-permiso="postular">Postularme</button>` : ""}
-          ${r.url ? `<div><a class="muted" href="${esc(r.url)}" target="_blank" rel="noopener">Ver en SECOP II</a></div>` : ""}</td>
-      </tr>
-      <tr class="det-fila" hidden><td colspan="6">${porQue(r)}</td></tr>`,
-      )
-      .join("") || `<tr><td colspan="6" class="muted">${d.habilitado ? "Ningún proceso abierto supera el umbral." : "Se recomiendan proyectos cuando pase la debida diligencia."}</td></tr>`;
-  document.querySelectorAll("#t-recomendados tr.rubro").forEach((tr) => {
-    tr.onclick = (ev) => {
-      if (ev.target.closest("button, a")) return;
-      tr.nextElementSibling.hidden = !tr.nextElementSibling.hidden;
-    };
-  });
-  document.querySelectorAll("[data-postular]").forEach((b) => {
-    b.onclick = conAviso(async () => {
-      if (!confirm("¿Postularse a este proceso? Queda registrado en la actividad con su puntaje.")) return;
-      const r = await api("POST", "/api/macheo/postular", { proyecto_id: b.dataset.postular });
-      aviso(`Postulación registrada en la actividad (puntaje ${r.puntaje})`);
-      await cargarPropio();
-    });
-  });
-  aplicarPermisos();
-}
-
 function pintarFuera(d) {
   $("panel-fuera").hidden = !d.fuera_de_alcance.length;
   $("t-fuera").innerHTML = d.fuera_de_alcance
@@ -121,33 +65,6 @@ function pintarFuera(d) {
     )
     .join("");
 }
-
-function mostrar(d, propio) {
-  INFORME = d;
-  PROPIO = propio;
-  $("informe").hidden = false;
-  $("titulo-empresa").textContent = `${d.proveedor.razon_social} · NIT ${d.proveedor.nit}`;
-  pintarDiligencia(d);
-  pintarPerfil(d);
-  pintarGrupos(d);
-  pintarRecomendados(d);
-  pintarFuera(d);
-  const p = d.parametros;
-  $("explica-puntaje").innerHTML =
-    "Puntaje 0–100 = " +
-    Object.entries(p.pesos)
-      .map(([k, w]) => `<b style="color:${COLOR_COMP[k]}">${esc(NOMBRE_COMP[k])}</b> ${Math.round(w * 100)} %`)
-      .join(" + ") +
-    ". Clic en una fila para ver el porqué.";
-  const af = d.afinidad_fuente || {};
-  $("pie").textContent = `Reglas ${p.version_reglas}. Capacidad: hasta ${p.capacidad_factor} veces su mayor contrato (mínimo ${plata(p.capacidad_piso)}); obras desde ${plata(p.rup_desde)} exigen RUP. Actividad aprendida de contratos SECOP II firmados desde ${af.desde || "—"} en ${(af.departamentos || []).join(", ")}, cruzados con el CIIU de RUES.`;
-}
-
-async function cargarPropio() {
-  const d = await api("GET", "/api/macheo/yo");
-  mostrar(d, true);
-}
-
 async function cargarProveedores() {
   $("panel-proveedores").hidden = false;
   const d = await api("GET", "/api/macheo/proveedores");
@@ -189,6 +106,219 @@ function conAviso(fn) {
   };
 }
 
+/* ── Dashboard de proyectos con Match: filtros por puntaje, ubicación, grupo y texto ── */
+const FILTRO = { q: "", pt: 50, dep: "", mun: "", grupos: new Set(), orden: "pt" };
+const SIN_UBICACION = "Sin ubicación";
+
+function normal(t) {
+  return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function anillo(pt) {
+  const c = pt >= 75 ? "var(--o-accent)" : pt >= 60 ? "#7ee0b8" : "var(--o-warn)";
+  return `<div class="mx-pt" style="--p:${pt};--c:${c}" title="Puntaje de Match: ${pt} de 100"><b>${pt}</b><small>Match</small></div>`;
+}
+
+function pintarCabecera(d) {
+  const p = d.puerta;
+  $("titulo-empresa").textContent = d.proveedor.razon_social;
+  $("mx-dd").innerHTML = `<span class="muted">NIT ${esc(d.proveedor.nit)}</span> · ${chipSemaforo(p.semaforo)}${p.riesgo ? ` <span class="chip r-${esc(p.riesgo)}">Riesgo ${esc(p.riesgo.toLowerCase())}</span>` : ""}${p.requiere_aval ? '<span class="muted"> · cada postulación necesita el aval de un auditor</span>' : ""}`;
+  const recs = d.recomendados;
+  const mejor = recs.reduce((m, r) => Math.max(m, r.puntaje), 0);
+  const conMatch = d.grupos.filter((g) => g.recomendados > 0).length;
+  const postulados = recs.filter((r) => r.postulado).length;
+  $("mx-kpis").innerHTML = [
+    [NUM(0).format(d.total_recomendados || 0), "proyectos con Match"],
+    [mejor || "—", "mejor puntaje"],
+    [NUM(0).format(conMatch), "grupos donde encaja"],
+    [NUM(0).format(postulados), "postulaciones"],
+  ]
+    .map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`)
+    .join("");
+}
+
+function opciones(sel, valores, todos, actual) {
+  sel.innerHTML = `<option value="">${todos}</option>` + valores.map(([v, n]) => `<option value="${esc(v)}"${v === actual ? " selected" : ""}>${esc(v)} (${n})</option>`).join("");
+}
+
+function contar(lista, clave) {
+  const m = new Map();
+  lista.forEach((r) => m.set(clave(r), (m.get(clave(r)) || 0) + 1));
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+}
+
+function pintarFiltros(d) {
+  const recs = d.recomendados;
+  const minimo = d.parametros.umbral_recomendacion;
+  const pt = $("f-pt");
+  pt.min = minimo;
+  if (FILTRO.pt < minimo) FILTRO.pt = minimo;
+  pt.value = FILTRO.pt;
+  $("f-pt-v").textContent = FILTRO.pt;
+  opciones($("f-dep"), contar(recs, (r) => r.departamento || SIN_UBICACION), "Todos los departamentos", FILTRO.dep);
+  const enDep = FILTRO.dep ? recs.filter((r) => (r.departamento || SIN_UBICACION) === FILTRO.dep) : recs;
+  opciones($("f-mun"), contar(enDep, (r) => r.municipio_nombre || SIN_UBICACION), "Todos los municipios", FILTRO.mun);
+  const grupos = d.grupos.filter((g) => g.recomendados > 0);
+  $("f-grupos").innerHTML =
+    grupos
+      .map((g) => `<button type="button" class="mx-chip${FILTRO.grupos.has(g.grupo_id) ? " activo" : ""}" data-g="${esc(g.grupo_id)}" aria-pressed="${FILTRO.grupos.has(g.grupo_id)}" title="${esc(g.familia_nombre || "")} · afinidad ${g.afinidad}">${esc(g.nombre)} <span>${g.recomendados}</span></button>`)
+      .join("") || '<p class="muted">Ningún grupo con Match todavía.</p>';
+  document.querySelectorAll("#f-grupos [data-g]").forEach((b) => {
+    b.onclick = () => {
+      const g = b.dataset.g;
+      FILTRO.grupos.has(g) ? FILTRO.grupos.delete(g) : FILTRO.grupos.add(g);
+      b.classList.toggle("activo");
+      b.setAttribute("aria-pressed", FILTRO.grupos.has(g));
+      pintarResultados(INFORME);
+    };
+  });
+}
+
+function filtrados(d) {
+  const q = normal(FILTRO.q);
+  let lista = d.recomendados.filter(
+    (r) =>
+      r.puntaje >= FILTRO.pt &&
+      (!FILTRO.dep || (r.departamento || SIN_UBICACION) === FILTRO.dep) &&
+      (!FILTRO.mun || (r.municipio_nombre || SIN_UBICACION) === FILTRO.mun) &&
+      (!FILTRO.grupos.size || FILTRO.grupos.has(r.grupo_id)) &&
+      (!q || normal([r.referencia, r.entidad, r.descripcion, r.municipio_nombre, r.familia_nombre].join(" ")).includes(q)),
+  );
+  const precio = (r) => Number(r.precio_base || 0);
+  if (FILTRO.orden === "precio") lista = lista.sort((a, b) => precio(b) - precio(a));
+  else if (FILTRO.orden === "precio_asc") lista = lista.sort((a, b) => precio(a) - precio(b));
+  else lista = lista.sort((a, b) => b.puntaje - a.puntaje || precio(b) - precio(a));
+  return lista;
+}
+
+function pintarResultados(d) {
+  const lista = filtrados(d);
+  const nombreGrupo = Object.fromEntries(d.grupos.map((g) => [g.grupo_id, g.nombre]));
+  const total = lista.reduce((s, r) => s + Number(r.precio_base || 0), 0);
+  $("n-rec").textContent = `${NUM(0).format(lista.length)} ${lista.length === 1 ? "proyecto" : "proyectos"} · ${plata(total)} en precio base`;
+  const activos = [FILTRO.q && `«${FILTRO.q}»`, FILTRO.pt > d.parametros.umbral_recomendacion && `puntaje ≥ ${FILTRO.pt}`, FILTRO.dep, FILTRO.mun, ...[...FILTRO.grupos].map((g) => nombreGrupo[g])].filter(Boolean);
+  $("mx-nota").textContent =
+    (activos.length ? `Filtrado por ${activos.join(" · ")}. ` : "") +
+    (d.total_recomendados > d.recomendados.length ? `Se cargan los ${d.recomendados.length} mejores de ${d.total_recomendados} con Match.` : "");
+  $("mx-lista").innerHTML =
+    lista
+      .map(
+        (r) => `<article class="mx-card${r.postulado ? " postulado" : ""}">
+        ${anillo(r.puntaje)}
+        <div class="mx-body">
+          <div class="mx-ref"><span>${esc(r.referencia || r.proyecto_id)}</span>${r.grupo_id ? `<span class="mx-tag">${esc(nombreGrupo[r.grupo_id] || r.grupo_id)}</span>` : ""}${r.postulado ? '<span class="mx-tag ok">Postulado</span>' : ""}</div>
+          <h4>${esc(r.entidad)}</h4>
+          <p>${esc(corto(r.descripcion, 190))}</p>
+          <div class="mx-meta">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>${esc(r.municipio_nombre || "—")}${r.departamento ? `, ${esc(r.departamento)}` : ""}</span>
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>${esc(r.familia_nombre || r.familia || "—")}</span>
+            <span class="mx-precio">${plata(r.precio_base)}</span>
+          </div>
+          <div class="mx-acc">
+            ${r.postulado ? "" : PROPIO ? `<button class="btn btn-pq" type="button" data-postular="${esc(r.proyecto_id)}" data-permiso="postular">Postularme</button>` : ""}
+            <button class="btn btn-sec btn-pq" type="button" data-porque aria-expanded="false">Por qué hace Match</button>
+            ${r.url ? `<a class="mx-link" href="${esc(r.url)}" target="_blank" rel="noopener">Ver en SECOP II ↗</a>` : ""}
+          </div>
+          <div class="mx-porque" hidden>${barraPuntaje(r)}${porQue(r)}</div>
+        </div>
+      </article>`,
+      )
+      .join("") ||
+    `<div class="mx-vacio">${d.habilitado ? "Ningún proyecto cumple estos filtros. Pruebe bajar el puntaje mínimo o quitar algún filtro." : "Se muestran proyectos cuando la empresa pase la debida diligencia."}</div>`;
+  document.querySelectorAll("#mx-lista [data-porque]").forEach((b) => {
+    b.onclick = () => {
+      const caja = b.closest(".mx-body").querySelector(".mx-porque");
+      caja.hidden = !caja.hidden;
+      b.setAttribute("aria-expanded", String(!caja.hidden));
+    };
+  });
+  document.querySelectorAll("#mx-lista [data-postular]").forEach((b) => {
+    b.onclick = conAviso(async () => {
+      if (!confirm("¿Postularse a este proceso? Queda registrado en la actividad con su puntaje.")) return;
+      const r = await api("POST", "/api/macheo/postular", { proyecto_id: b.dataset.postular });
+      aviso(`Postulación registrada en la actividad (puntaje ${r.puntaje})`);
+      await cargarPropio();
+    });
+  });
+  aplicarPermisos();
+}
+
+function enlazarFiltros() {
+  const re = () => pintarResultados(INFORME);
+  $("f-q").oninput = (e) => { FILTRO.q = e.target.value.trim(); re(); };
+  $("f-pt").oninput = (e) => { FILTRO.pt = Number(e.target.value); $("f-pt-v").textContent = FILTRO.pt; re(); };
+  $("f-dep").onchange = (e) => { FILTRO.dep = e.target.value; FILTRO.mun = ""; pintarFiltros(INFORME); re(); };
+  $("f-mun").onchange = (e) => { FILTRO.mun = e.target.value; re(); };
+  $("f-orden").onchange = (e) => { FILTRO.orden = e.target.value; re(); };
+  $("f-limpiar").onclick = () => {
+    Object.assign(FILTRO, { q: "", pt: INFORME.parametros.umbral_recomendacion, dep: "", mun: "", orden: "pt" });
+    FILTRO.grupos.clear();
+    $("f-q").value = "";
+    $("f-orden").value = "pt";
+    pintarFiltros(INFORME);
+    re();
+  };
+}
+
+function mostrar(d, propio) {
+  INFORME = d;
+  PROPIO = propio;
+  $("informe").hidden = false;
+  pintarCabecera(d);
+  pintarDiligencia(d);
+  pintarPerfil(d);
+  pintarFiltros(d);
+  pintarResultados(d);
+  pintarFuera(d);
+  $("n-fuera").textContent = d.fuera_de_alcance.length ? `(${d.fuera_de_alcance.length})` : "";
+  const p = d.parametros;
+  $("explica-puntaje").innerHTML =
+    "El puntaje de Match (0–100) suma " +
+    Object.entries(p.pesos)
+      .map(([k, w]) => `<b style="color:${COLOR_COMP[k]}">${esc(NOMBRE_COMP[k])}</b> ${Math.round(w * 100)} %`)
+      .join(" + ") +
+    `. Se muestra desde ${p.umbral_recomendacion}.`;
+  const af = d.afinidad_fuente || {};
+  $("pie").textContent = `Reglas ${p.version_reglas}. Capacidad: hasta ${p.capacidad_factor} veces su mayor contrato (mínimo ${plata(p.capacidad_piso)}); obras desde ${plata(p.rup_desde)} exigen RUP. Actividad aprendida de contratos SECOP II firmados desde ${af.desde || "—"} en ${(af.departamentos || []).join(", ")}, cruzados con el CIIU de RUES.`;
+}
+
+async function cargarPropio() {
+  const d = await api("GET", "/api/macheo/yo");
+  mostrar(d, true);
+}
+
+/* ── Estado de la propia postulación, arriba del dashboard ── */
+async function pintarPostulacion(conMatch) {
+  let p;
+  try {
+    p = await api("GET", "/api/postulacion");
+  } catch (e) {
+    return false;
+  }
+  const caja = $("mx-postulacion");
+  caja.hidden = false;
+  if (p.estado === "borrador") {
+    caja.innerHTML = `<div><b>Su postulación está en borrador</b><span>Envíela para pasar la debida diligencia y ver sus proyectos con Match.</span></div>
+      <a class="btn" href="/postulacion">Continuar mi postulación</a>`;
+    return true;
+  }
+  const c = p.consulta || {};
+  const lista = c.status === "done";
+  const pct = lista ? 100 : c.porcentaje || 0;
+  const verif = lista ? "Verificación terminada" : c.status === "error" ? "La verificación tuvo un problema: el equipo de cumplimiento la revisará" : `Verificando en listas: ${c.completadas || 0} de ${c.total || "…"}`;
+  caja.innerHTML = `<span class="mx-sello" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+    <div><b>Postulación enviada${p.enviada_at ? ` el ${esc(new Date(p.enviada_at).toLocaleDateString("es-CO", { day: "numeric", month: "long" }))}` : ""}</b>
+      <span>${esc(verif)}</span>
+      <div class="barra-progreso" role="progressbar" aria-label="Avance de la verificación" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div style="width:${pct}%"></div></div></div>
+    <div class="mx-estado-acc">${lista && c.reporte_url ? `<a class="btn btn-sec" href="${esc(c.reporte_url)}" target="_blank" rel="noopener">Ver reporte</a>` : ""}<a class="btn btn-sec" href="/postulacion#enviar">Ver mi postulación</a></div>`;
+  if (!conMatch) {
+    $("sin-acceso").hidden = false;
+    $("sin-acceso").innerHTML = "<h3>Sus proyectos con Match aparecen aquí cuando termine la verificación</h3><p class=\"muted\">Puede cerrar esta página y volver después: la verificación sigue sola.</p>";
+    if (!lista && c.status !== "error") setTimeout(() => pintarPostulacion(false), 6000);
+  }
+  return true;
+}
+
 async function iniciar() {
   await cargarYo().catch((e) => aviso(textoError(e), "err"));
   const nacion = YO && (YO.admin || YO.grupo === "NACION");
@@ -197,16 +327,20 @@ async function iniciar() {
     await cargarPropio();
     propio = true;
   } catch (e) {
-    if (e.code !== "NOT_FOUND") aviso(textoError(e), "err");
+    if (!["NOT_FOUND", "CONFLICT", "FORBIDDEN"].includes(e.code)) aviso(textoError(e), "err");
   }
+  const tienePostulacion = await pintarPostulacion(propio);
+  enlazarFiltros();
   if (nacion && !propio) {
     $("titulo-macheo").textContent = "Proveedores postulados";
-    $("sub-macheo").textContent = "Cada empresa pasa primero la debida diligencia (listas restrictivas, Cámara de Comercio y SECOP II). Si la pasa, se compara su actividad económica, su experiencia, su objeto social y su ubicación con cada proceso abierto del sismo. «Ver» muestra exactamente lo que ve la empresa.";
+    $("sub-macheo").textContent = "Cada empresa pasa primero la debida diligencia (listas restrictivas, Cámara de Comercio y SECOP II). Si la pasa, se compara su actividad, su experiencia, su objeto social y su ubicación con cada proceso abierto del sismo. «Ver» muestra exactamente el dashboard que ve la empresa.";
+  } else {
+    $("sub-macheo").textContent = "Los procesos abiertos del sismo con los que su empresa hace Match, según su actividad, su experiencia, su objeto social y su ubicación. Filtre por puntaje, lugar o grupo de proyectos.";
   }
   if (nacion) await cargarProveedores().catch((e) => aviso(textoError(e), "err"));
-  if (!propio && !nacion) {
+  if (!propio && !nacion && !tienePostulacion) {
     $("sin-acceso").hidden = false;
-    $("sin-acceso").innerHTML = "<h3>Esta página es para las empresas que se postularon y para la Nación</h3><p class=\"muted\">Postúlese como proveedor para ver los proyectos que le encajan.</p>";
+    $("sin-acceso").innerHTML = "<h3>Esta página es para las empresas que se postularon y para la Nación</h3><p class=\"muted\">Registre su empresa para ver sus proyectos con Match.</p><p><a class=\"btn\" href=\"/postulacion\">Registrar mi empresa</a></p>";
   }
 }
 

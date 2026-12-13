@@ -130,7 +130,7 @@
       <p>Control previo del gasto en emergencias.</p>
     </div>
     <div><h4>Módulos</h4>{% for clave, m in MODULOS.items() %}<a href="{{ m.inicio }}">{{ m.nombre }}</a>{% endfor %}</div>
-    <div><h4>Plataforma</h4><a href="/libro">Actividad</a><a href="/cupos">Cupos por rubro</a><a href="/macheo">Proyectos para proveedores</a></div>
+    <div><h4>Plataforma</h4><a href="/libro">Actividad</a><a href="/cupos">Cupos por rubro</a><a href="/macheo">Proyectos con Match</a></div>
     <div><h4>Empresas</h4><a href="/postulacion">Registrar mi empresa</a>{% if not s.autenticado %}<a href="/login">Ingresar</a>{% endif %}</div>
   </div>
   <div class="l-in"><p class="l-fuente" id="pie"></p></div>

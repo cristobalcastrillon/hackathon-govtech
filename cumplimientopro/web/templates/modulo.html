@@ -6,7 +6,7 @@
 <title>{{ modulo.nombre }} — Forseti</title>
 <link rel="stylesheet" href="/static/cupos.css?v=20261213j">
 <link rel="stylesheet" href="/static/inicio.css?v=20261213j">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213d">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
 <link rel="stylesheet" href="/static/landing.css?v=20261213e">
 </head>
 <body class="inicio landing modulo" data-modulo="{{ modulo.clave }}">
@@ -33,6 +33,7 @@
     </nav>
     <div class="l-sesion">
       <a class="l-cambiar" href="/#modulos-s">Cambiar de módulo</a>
+      {% if modulo.clave == 'proveedores' %}{% set menu_actual = 'proveedores' %}{% include "_menu_postulante.html" %}{% endif %}
       {% if s.autenticado %}
       <form method="POST" action="/logout"><button type="submit" class="l-btn sec chico">Cerrar sesión</button></form>
       {% else %}

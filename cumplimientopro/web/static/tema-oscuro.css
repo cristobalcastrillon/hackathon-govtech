@@ -268,3 +268,27 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 /* Isotipo de Forseti en las barras (macro isotipo de _logo.html) */
 .iso-marca { width: 1.15em; height: 1.15em; fill: var(--o-accent); vertical-align: -.2em; margin-right: .45em; flex: none; }
 .brand, .marca, .logo-text { letter-spacing: -.03em; }
+
+/* Menú hamburguesa del postulante (_menu_postulante.html) */
+.menu-h { position: relative; }
+.menu-h > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 9999px; cursor: pointer;
+  border: 1px solid var(--o-line-2); color: var(--o-ink); font-size: 13.5px; font-weight: 500; user-select: none; }
+.menu-h > summary::-webkit-details-marker { display: none; }
+.menu-h > summary:hover { background: var(--o-surface-2); }
+.menu-h > summary:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; }
+.menu-h-ico { display: inline-flex; flex-direction: column; gap: 3px; width: 16px; }
+.menu-h-ico i { display: block; height: 2px; border-radius: 2px; background: currentColor; transition: transform .2s, opacity .2s; }
+.menu-h[open] .menu-h-ico i:nth-child(1) { transform: translateY(5px) rotate(45deg); }
+.menu-h[open] .menu-h-ico i:nth-child(2) { opacity: 0; }
+.menu-h[open] .menu-h-ico i:nth-child(3) { transform: translateY(-5px) rotate(-45deg); }
+.menu-h-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 290px; padding: 6px; border-radius: 14px;
+  background: var(--o-panel); border: 1px solid var(--o-line-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); animation: menu-h-in .16s ease-out; }
+.menu-h-panel a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; color: var(--o-ink); text-decoration: none; }
+.menu-h-panel a:hover, .menu-h-panel a:focus-visible { background: var(--o-surface-2); outline: none; }
+.menu-h-panel a[aria-current="page"] { background: rgba(0, 229, 153, .08); box-shadow: inset 0 0 0 1px rgba(0, 229, 153, .35); }
+.menu-h-panel svg { width: 20px; height: 20px; flex: none; margin-top: 1px; fill: none; stroke: var(--o-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.menu-h-panel b { display: block; font-size: 14px; font-weight: 600; }
+.menu-h-panel small { display: block; font-size: 12.5px; color: var(--o-ink-3); margin-top: 2px; }
+@keyframes menu-h-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (max-width: 560px) { .menu-h-txt { display: none; } .menu-h-panel { position: fixed; left: 12px; right: 12px; top: 62px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { .menu-h-panel { animation: none; } }

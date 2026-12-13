@@ -10,6 +10,7 @@
   </nav>
   <div class="sesion-nav">
     <a class="cambiar" href="/" title="Volver a elegir el módulo">Cambiar de módulo</a>
+    {% if modulo.clave == 'proveedores' %}{% set menu_actual = 'match' if activo == 'macheo' else activo %}{% include "_menu_postulante.html" %}{% endif %}
     {% if s.autenticado %}
     <form method="POST" action="/logout" class="f-salir"><button type="submit" class="enlace-salir">Cerrar sesión</button></form>
     {% else %}

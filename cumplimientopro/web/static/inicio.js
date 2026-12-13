@@ -292,7 +292,7 @@ function moduloProveedores() {
         <p class="ayuda">Actividad: qué compran en la práctica a las empresas de su CIIU (aprendido de contratos reales de SECOP II y RUES). Experiencia: sus propios contratos. Objeto social: palabras en común. Cercanía: mismo municipio o departamento.</p></section>
       <section class="tarjeta-s"><h3>Grupos de proyectos con procesos abiertos</h3><p class="ayuda">${n0(D.proyectos.abiertos)} procesos abiertos del sismo, agrupados por tema y tipo de bien o servicio.</p>
         <div class="tiles">${tiles.slice(0, 9).map((g) => `<div class="tile"><b>${n0(g.abiertos)}</b>${esc(g.nombre)}<small>${esc(g.familia_nombre || "")}</small></div>`).join("") || '<p class="ayuda">Sin procesos cargados.</p>'}</div>
-        ${tiles.length > 9 ? `<p class="ayuda" style="margin:10px 0 0">Y ${tiles.length - 9} grupos más en «Proyectos que le encajan».</p>` : ""}</section>
+        ${tiles.length > 9 ? `<p class="ayuda" style="margin:10px 0 0">Y ${tiles.length - 9} grupos más en «Proyectos con Match».</p>` : ""}</section>
     </div>`;
 }
 
@@ -356,7 +356,7 @@ function relato(g) {
     { t: "Pase la debida diligencia", txt: "Forseti consulta listas restrictivas (ONU, Procuraduría, Contraloría), la matrícula en RUES y su historia en SECOP II. Se hace una vez y queda registrada.",
       cifra: n0(V.habilitados), nota: `empresas habilitadas de ${n0(V.evaluados)} evaluadas`, est: V.evaluados ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas",
       cta: "Ver mi postulación", href: "/postulacion" },
-    { t: "Vea los proyectos que le encajan", txt: `Cada proceso abierto recibe un puntaje de 0 a 100 según su actividad, su experiencia, su objeto social y su cercanía. Se recomienda desde ${D.macheo.umbral}.`,
+    { t: "Vea sus proyectos con Match", txt: `Cada proceso abierto recibe un puntaje de 0 a 100 según su actividad, su experiencia, su objeto social y su cercanía. Se recomienda desde ${D.macheo.umbral}.`,
       cifra: n0(R.abiertos), nota: `procesos abiertos en ${n0(D.grupos_proyectos.length)} grupos de proyectos`, est: R.abiertos ? "listo" : "marcha",
       cta: "Ver mis proyectos", href: "/macheo?m=proveedores", quien: ["PROVEEDOR"] },
     { t: "Postúlese y siga su estado", txt: "Su postulación a un proceso queda en la actividad pública con su puntaje. Así la entidad y la ciudadanía ven por qué usted encaja.",
