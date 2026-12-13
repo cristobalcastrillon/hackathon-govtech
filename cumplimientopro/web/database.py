@@ -173,6 +173,8 @@ def init_db():
         "ALTER TABLE usuarios ADD COLUMN session_version INTEGER DEFAULT 0",
         # Usuarios que entran desde el ERP (inicio de sesión único): "erp:<usuario>:<empresa>"
         "ALTER TABLE usuarios ADD COLUMN erp_ref TEXT",
+        # Documentos de la postulación: {"rut": {...}, "camara_comercio": {...}}
+        "ALTER TABLE postulaciones ADD COLUMN documentos TEXT DEFAULT '{}'",
     ):
         try:
             conn.execute(ddl)
@@ -555,6 +557,7 @@ def _postulacion(r):
         elif isinstance(v, str) and v:
             d[k] = v.replace(" ", "T")[:19] + "Z"
     d["datos"] = json.loads(d.get("datos") or "{}")
+    d["documentos"] = json.loads(d.get("documentos") or "{}")
     d["representantes"] = json.loads(d.get("representantes") or "[]")
     return d
 
@@ -575,6 +578,33 @@ def guardar_postulacion(empresa_id, datos, representantes):
             (json.dumps(datos, ensure_ascii=False), json.dumps(representantes, ensure_ascii=False),
              empresa_id))
         return c.rowcount == 1
+
+
+def guardar_documento_postulacion(empresa_id, tipo, info):
+    """Registra (o reemplaza) el RUT o la Cámara de Comercio de una postulación en borrador."""
+    conn = get_db()
+    try:
+        with conn:
+            r = conn.execute("SELECT documentos FROM postulaciones WHERE empresa_id = ? AND estado = 'borrador'",
+                             (empresa_id,)).fetchone()
+            if not r:
+                return False
+            docs = json.loads(r["documentos"] or "{}")
+            docs[tipo] = info
+            conn.execute("UPDATE postulaciones SET documentos = ?, updated_at = CURRENT_TIMESTAMP "
+                         "WHERE empresa_id = ? AND estado = 'borrador'",
+                         (json.dumps(docs, ensure_ascii=False), empresa_id))
+            return True
+    finally:
+        conn.close()
+
+
+def get_documento(documento_id, empresa_id):
+    conn = get_db()
+    r = conn.execute("SELECT * FROM documentos WHERE id = ? AND empresa_id = ?",
+                     (documento_id, empresa_id)).fetchone()
+    conn.close()
+    return _r(r)
 
 
 def reservar_envio_postulacion(empresa_id):

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CumplimientoPRO — Postulaciones</title>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213a">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213a">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213b">
 <style>
   .contenedor { max-width: 1100px; }
   table.lista { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -34,7 +34,7 @@
     <p class="sub">Empresas que se postularon como proveedores y el resultado de su verificación en listas restrictivas.</p>
     <div class="aviso error" id="error" role="alert" hidden></div>
     <table class="lista">
-      <thead><tr><th>Empresa</th><th>Contacto</th><th>Estado</th><th>Verificación</th><th></th></tr></thead>
+      <thead><tr><th>Empresa</th><th>Contacto</th><th>Estado</th><th>Verificación</th><th>Documentos y reporte</th></tr></thead>
       <tbody id="filas"><tr><td colspan="5" class="vacio">Cargando…</td></tr></tbody>
     </table>
   </section>
@@ -91,11 +91,23 @@ async function cargar() {
     else if (c.status === 'error') chip(ver, 'Con errores', 'error');
     else chip(ver, 'En curso ' + c.porcentaje + ' %', 'enviada');
     const acc = tr.insertCell();
+    const docs = p.documentos || {};
+    [['rut', 'RUT'], ['camara_comercio', 'Cámara de Comercio']].forEach(([t, nombre]) => {
+      if (!docs[t]) return;
+      const a = document.createElement('a');
+      a.href = docs[t].url; a.target = '_blank'; a.rel = 'noopener';
+      a.className = 'enlace'; a.textContent = nombre;
+      const linea = document.createElement('div');
+      linea.appendChild(a);
+      acc.appendChild(linea);
+    });
     if (c && c.reporte_url) {
       const a = document.createElement('a');
       a.href = c.reporte_url; a.target = '_blank'; a.rel = 'noopener';
       a.className = 'enlace'; a.textContent = 'Ver reporte';
-      acc.appendChild(a);
+      const linea = document.createElement('div');
+      linea.appendChild(a);
+      acc.appendChild(linea);
     }
   }
 }

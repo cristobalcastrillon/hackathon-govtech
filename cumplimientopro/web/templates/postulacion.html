@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CumplimientoPRO — Postulación de proveedores</title>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213a">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213a">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213b">
 </head>
 <body>
 <header class="barra">
@@ -80,14 +80,30 @@
 
   <!-- Paso 2: datos de la empresa -->
   <section class="tarjeta" id="paso-empresa" hidden>
-    <h1>Datos de la empresa</h1>
-    <p class="sub">Sube el RUT o el certificado de Cámara de Comercio para llenar los campos solos, o escríbelos. Revisa lo que se llene antes de seguir.</p>
-    <label class="zona-carga" id="zona-carga">
-      <input type="file" id="archivo" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden>
-      <strong>Subir RUT o Cámara de Comercio</strong>
-      <span>PDF, JPG o PNG (máx. 20 MB)</span>
-    </label>
-    <div class="aviso" id="estado-carga" role="status" hidden></div>
+    <h1>Documentos y datos de la empresa</h1>
+    <p class="sub">Sube en PDF el <strong>RUT</strong> y el <strong>certificado de Cámara de Comercio</strong> (de no más de 30 días). Los dos son obligatorios: con ellos se llenan los datos de la empresa y de sus representantes. Revisa lo que se llene antes de seguir.</p>
+    <div class="documentos">
+      <div class="doc" data-doc="rut">
+        <div class="doc-titulo">RUT <span class="doc-estado"></span></div>
+        <label class="zona-carga">
+          <input type="file" accept=".pdf,application/pdf" hidden>
+          <strong>Subir RUT (PDF)</strong>
+          <span>Formulario 001 de la DIAN · máx. 20 MB</span>
+        </label>
+        <div class="aviso" role="status" hidden></div>
+        <div class="err" data-err="documentos.rut"></div>
+      </div>
+      <div class="doc" data-doc="camara_comercio">
+        <div class="doc-titulo">Cámara de Comercio <span class="doc-estado"></span></div>
+        <label class="zona-carga">
+          <input type="file" accept=".pdf,application/pdf" hidden>
+          <strong>Subir certificado (PDF)</strong>
+          <span>Existencia y representación legal · máx. 20 MB</span>
+        </label>
+        <div class="aviso" role="status" hidden></div>
+        <div class="err" data-err="documentos.camara_comercio"></div>
+      </div>
+    </div>
     <form id="form-empresa" novalidate>
       <div class="fila">
         <div class="campo ancho">
@@ -210,6 +226,6 @@
   </fieldset>
 </template>
 
-<script src="/static/postulacion.js?v=20261213a"></script>
+<script src="/static/postulacion.js?v=20261213b"></script>
 </body>
 </html>
