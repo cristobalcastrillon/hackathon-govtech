@@ -72,7 +72,7 @@ async function api(metodo, url, cuerpo) {
     body: cuerpo ? JSON.stringify(cuerpo) : undefined,
   });
   if (r.status === 401) {
-    location.href = "/landing";
+    location.href = "/login";
     throw { message: "Sesión vencida" };
   }
   const datos = await r.json().catch(() => ({}));

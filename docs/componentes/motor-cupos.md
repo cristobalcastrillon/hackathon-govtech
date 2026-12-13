@@ -67,7 +67,7 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 |---|---|---|
 | Datos base (Daniel) | `data/diagnostico_actual_sismo_2026.json`: presupuesto, actores, rubros y variables difusas (en millones COP) | commit `e40e748` |
 | datos.gov.co | SECOP II Procesos `p6dx-8zbt` y DIVIPOLA `pqwj-3fi4`, solo al correr el script (la app trabaja sin internet sobre el archivo) | descarga 2026-12-12 |
-| App web CumplimientoPRO (`proveedores`) | `CUMPI_SUPERADMINS` (administradores de los grupos; el modo libre no da ese permiso), `login_required`, `get_current_user()` (devuelve `(usuario: dict, empresa)`), `MODO_LIBRE`, `SUPERADMIN_EMAILS`, verificación de origen en `/api/*` | `origin/proveedores` `13fd69c` |
+| App web CumplimientoPRO (`proveedores`) | `login_required`, `get_current_user()` (devuelve `(usuario: dict, empresa)`), `_es_superadmin(usuario)` con `CUMPI_SUPERADMINS` (administradores de los grupos y de los libros), verificación de origen en `/api/*` | `origin/proveedores` `d679612` |
 
 ## Configuración
 Variables (en `cumplimientopro/.env.example`), todas opcionales:
@@ -92,6 +92,10 @@ El motor solo usa la librería estándar de Python (sin dependencias nuevas).
 En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupos** de la barra inferior del menú lateral. El libro mayor está en `/libro`, con enlace desde `/cupos`. En cada rubro de `/cupos`, el enlace «N procesos SECOP II» abre el libro filtrado por ese rubro. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — Integrado `origin/proveedores` `d679612`: la app pasa a ser la postulación de proveedores (personas jurídicas), sin planes, wallet ni modo libre.
+  - Abrir un libro nuevo y asignar grupos queda solo para administradores (`CUMPI_SUPERADMINS`).
+  - El enlace «Cupos» de `index.html` desapareció con esa página. `/cupos` y `/libro` se abren por su dirección y se enlazan entre sí.
+  - Sin sesión, la API responde 401 y las páginas mandan a `/login`.
 - 2026-12-13 — **Tres grupos: Gobierno, Nación y Proveedores.**
   - Cada usuario es de un grupo. Las rutas de escritura exigen el grupo que dice `PERMISOS`. Los eventos llevan `grupo_actor` y los proyectos su grupo según el orden de la entidad.
   - Hay filtros por grupo en proyectos y eventos, administración de miembros en `/libro` y el guion demo marca el grupo de cada paso.
@@ -118,6 +122,8 @@ En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupo
   - `POST /api/allocations` debe llamar a `Libro.reservar` antes de sus demás controles: el `HARD_BLOCK` de cupo va primero.
   - La factura final llama a `Libro.cerrar_reserva` para devolver el remanente.
 - **Ledger (B5):** el outbox puede leer `cupos_eventos` (ya trae `tipo_ledger` y hash SHA-256). Los montos van en pesos; pasarlos a centavos le toca a `blockchain_anchor.py`. Los eventos de proyecto pesan (~900 al abrir un libro): conviene anclar por lotes, por ejemplo una raíz de Merkle por bloque de eventos.
+- **App de postulación (`proveedores`, cristobal):** falta un enlace a `/libro` y `/cupos` desde `/admin`. Ese archivo es suyo: pedírselo.
+  - Las empresas que se postulan son los candidatos naturales al grupo `PROVEEDOR`. En el macheo conviene asignarlo al enviar la postulación y usar su NIT y su consulta de listas.
 - **Proveedores (B3, juan):** el siguiente paso del libro mayor es registrar la validación de cada proveedor como `VENDOR_VET`. Llevaría el hash de `restrictive_lists_result` (`evidence_hash`), el estado RUES y el riesgo `BAJO/MEDIO/ALTO`, sin nombres de personas. Sobre eso iría la elegibilidad proveedor → proyecto (CIIU y UNSPSC, capital para obra civil). Falta acordar la forma con juan; `feat/vendors` aún no tiene bitácora.
 - **Vocabulario (propuesta para AGENTS §7):** agregar «Grupo de usuario: `GOBIERNO`, `NACION`, `PROVEEDOR`». Hoy viven solo en `cupos_libro.GRUPOS`.
 - **Vocabulario (propuesta para AGENTS §7):** agregar un evento canónico `PROJECT_UPDATE` (o aceptar que los proyectos vayan como `NEED_UPDATE`, que es lo que se hace hoy). Si se agrega, solo cambia el mapa `TIPO_LEDGER`.
