@@ -300,7 +300,8 @@ def real_fin(millones):
 
 
 def test_listado_por_segmento_financiero():
-    modelo = mc.Modelo([dict(p) for p in PROYECTOS], mc.Afinidad(AFINIDAD), k=2)
+    sin_precio = _proyecto("PRY8", "Demolición de vivienda afectada por el sismo", "72141100", precio=0)
+    modelo = mc.Modelo([dict(p) for p in [*PROYECTOS, sin_precio]], mc.Afinidad(AFINIDAD), k=2)
     dd = mc.debida_diligencia(DD_LIMPIA)
     hoy = date(2026, 12, 13)
     abiertos = _abiertos(financieros=real_fin(60))  # hasta 120 millones: S1 y S2
@@ -309,9 +310,15 @@ def test_listado_por_segmento_financiero():
     d = mc.listado(perfil, puerta, modelo)
     segs = {x["id"]: x for x in d["segmentos"]}
     # 50 millones cae en «hasta $50 millones»; 5.000 millones, en «de $1.000 a $5.000 millones»
-    assert set(segs) == {"S1", "S4"} and segs["S1"]["alcanza"] and not segs["S4"]["alcanza"]
+    assert set(segs) == {"S1", "S4", "SP"} and segs["S1"]["alcanza"] and not segs["S4"]["alcanza"]
     assert segs["S1"]["aptos"] == 5 and segs["S4"]["aptos"] == 0
     assert {f["proyecto_id"]: f["segmento"] for f in d["proyectos"]}["PRY7"] == "S4"
+    # sin precio publicado: sin tope que medir, basta con ser apta; los segmentos suman todo
+    assert segs["SP"] == {**segs["SP"], "abiertos": 1, "aptos": 1, "alcanza": True}
+    assert sum(x["abiertos"] for x in d["segmentos"]) == len(d["proyectos"])
+    no_apta = mc.perfil(POST, _abiertos(financieros=None), dd, hoy)
+    segs = {x["id"]: x for x in mc.listado(no_apta, puerta, modelo)["segmentos"]}
+    assert not any(x["alcanza"] or x["aptos"] for x in segs.values())
 
 
 # ── Libro ─────────────────────────────────────────────────────────────

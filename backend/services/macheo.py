@@ -72,6 +72,9 @@ SEGMENTOS = (
     ("S4", "De $1.000 a $5.000 millones", 5_000_000_000),
     ("S5", "Más de $5.000 millones", None),
 )
+# Los procesos sin precio base publicado en SECOP II van aparte: a ellos no se les puede
+# medir el tope, así que solo se exige que la empresa sea financieramente apta.
+SIN_PRECIO = ("SP", "Sin precio base publicado")
 CIFRAS_FINANCIERAS = ("ano", "activos", "pasivos", "patrimonio", "ingresos", "utilidad")
 
 # Mismo criterio que el adaptador de listas de B3 (backend/services/restrictive_lists.py,
@@ -844,7 +847,7 @@ def listado(perfil_: dict, puerta: dict, modelo: Modelo, postulados: set[str] | 
                 "motivos": motivos,
                 "recomendado": r["puntaje"] >= umbral and not motivos,
                 "postulado": p["proyecto_id"] in postulados,
-                "segmento": (segmento(p.get("precio_base")) or {}).get("id"),
+                "segmento": (segmento(p.get("precio_base")) or {}).get("id") or SIN_PRECIO[0],
             }
         )
     filas.sort(key=lambda x: (-x["puntaje"], -int(x["precio_base"] or 0), x["proyecto_id"]))
@@ -870,7 +873,7 @@ def listado(perfil_: dict, puerta: dict, modelo: Modelo, postulados: set[str] | 
     alcance = (fin.get("segmento") or {}).get("id") if fin.get("apto") else None
     orden = [sid for sid, _, _ in SEGMENTOS]
     segmentos = []
-    for sid, nombre, hasta in SEGMENTOS:
+    for sid, nombre, hasta in (*SEGMENTOS, (*SIN_PRECIO, None)):
         fs = [f for f in filas if f["segmento"] == sid]
         if fs:
             segmentos.append(
@@ -880,7 +883,9 @@ def listado(perfil_: dict, puerta: dict, modelo: Modelo, postulados: set[str] | 
                     "hasta": hasta,
                     "abiertos": len(fs),
                     "aptos": sum(1 for f in fs if not f["motivos"]),
-                    "alcanza": alcance is not None and orden.index(sid) <= orden.index(alcance),
+                    "alcanza": bool(fin.get("apto"))
+                    if sid == SIN_PRECIO[0]
+                    else alcance is not None and orden.index(sid) <= orden.index(alcance),
                 }
             )
     return {"proyectos": filas, "grupos": grupos, "segmentos": segmentos, "cerrados": cerrados}
