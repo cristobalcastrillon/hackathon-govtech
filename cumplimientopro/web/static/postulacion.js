@@ -31,9 +31,35 @@ async function api(url, { method = 'GET', json, form } = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
-function errorGeneral(msg) {
+// Nombre legible de cada campo que el servidor puede marcar con error
+const ETIQUETAS_CUENTA = { razon_social: 'Razón social', nit: 'NIT', nombre: 'Tu nombre', email: 'Correo electrónico',
+  password: 'Contraseña', password2: 'Repetir contraseña' };
+function etiquetaCampo(clave) {
+  let m;
+  if ((m = clave.match(/^rep\.(\d+)\.(\w+)$/))) return `Representante ${Number(m[1]) + 1} · ${ETIQUETAS[m[2]] || m[2]}`;
+  if ((m = clave.match(/^documentos\.(\w+)$/))) return m[1] === 'rut' ? 'RUT (PDF)' : 'Cámara de Comercio (PDF)';
+  if ((m = clave.match(/^datos\.(\w+)$/))) return ETIQUETAS[m[1]] || m[1];
+  if (clave === 'representantes') return 'Representantes legales';
+  return ETIQUETAS_CUENTA[clave] || clave;
+}
+
+// Mensaje general y, debajo, la lista de lo que falta o está mal. Así se ve qué corregir
+// aunque el campo esté en otro paso o la página no tenga dónde marcarlo.
+function errorGeneral(msg, campos) {
   const el = $('#error-general');
   el.textContent = msg || '';
+  const lista = Object.entries(campos || {});
+  if (msg && lista.length) {
+    const ul = document.createElement('ul');
+    lista.forEach(([clave, texto]) => {
+      const li = document.createElement('li');
+      const b = document.createElement('strong');
+      b.textContent = `${etiquetaCampo(clave)}: `;
+      li.append(b, texto);
+      ul.appendChild(li);
+    });
+    el.appendChild(ul);
+  }
   el.hidden = !msg;
   if (msg) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
@@ -187,7 +213,7 @@ async function guardarBorrador() {
   if (status === 401) { location.href = '/login'; return false; }
   if (!ok) {
     const paso = mostrarErroresCampos(data.campos);
-    errorGeneral(data.error);
+    errorGeneral(data.error, data.campos);
     if (status === 409) return cargar();
     if (paso) irA(paso);
     return false;
@@ -223,11 +249,11 @@ function pintarDocumentos() {
     caja.classList.toggle('listo', !!d);
     $('.zona-carga strong', caja).textContent = d ? 'Reemplazar PDF'
       : `Subir ${caja.dataset.doc === 'rut' ? 'RUT' : 'certificado'} (PDF)`;
-    estado.className = 'doc-estado' + (d ? ' ok' : '');
-    estado.textContent = '';
+    estado.className = 'doc-estado' + (d ? ' ok' : ' falta');
+    estado.textContent = d ? '✓ Subido: ' : 'Falta';
     if (d) {
-      estado.append('· ');
       estado.appendChild(enlaceDocumento(d));
+      if (d.subido) estado.append(` · ${new Date(d.subido).toLocaleString('es-CO')}`);
     }
   });
 }
@@ -391,7 +417,7 @@ $('#form-cuenta').addEventListener('submit', async e => {
     razon_social: val('razon_social').trim(), nit: val('nit').trim(), nombre: val('nombre').trim(),
     email: val('email').trim(), password: val('password') } });
   btn.disabled = false;
-  if (!ok) { mostrarErroresCampos(data.campos); errorGeneral(data.error); return; }
+  if (!ok) { mostrarErroresCampos(data.campos); errorGeneral(data.error, data.campos); return; }
   await cargar();
 });
 
@@ -432,7 +458,7 @@ $('#btn-enviar').addEventListener('click', async () => {
     pintarReps();
     const paso = mostrarErroresCampos(data.campos);
     if (paso) irA(paso);
-    errorGeneral(data.error);
+    errorGeneral(data.error, data.campos);
     return;
   }
   state.estado = 'enviada';

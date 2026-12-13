@@ -70,6 +70,10 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #dc262
 .doc-titulo { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
 .doc-estado { font-weight: 400; font-size: 12px; color: var(--s-slate, #425466); }
 .doc-estado.ok { color: #047857; }
+.doc-estado { display: block; margin-top: 2px; }
+.doc-estado.falta { color: #b45309; }
+.aviso.error ul { margin: 8px 0 0; padding-left: 20px; }
+.aviso.error li { margin: 2px 0; }
 .doc .zona-carga { margin-bottom: 8px; padding: 16px; }
 .doc .aviso { font-size: 13px; margin-bottom: 8px; }
 .doc.listo .zona-carga { border-style: solid; border-color: #a7f3d0; background: #f0fdf4; }
