@@ -21,25 +21,7 @@
   "nacion": "/static/img/colombia-nacion.png",
 } %}
 {% set banner_src = MOD_BANNER.get(modulo.clave, "/static/img/colombia-hero.png") %}
-<header class="l-nav vt-nav">
-  <div class="l-in l-nav-in">
-    {{ logo(clase="l-marca vt-brand") }}
-    <span class="l-mod-nombre"><span>{{ modulo.nombre }}</span></span>
-    <nav class="l-tabs" aria-label="Pantallas del módulo {{ modulo.nombre }}">
-      {% for clave, ruta, nombre in modulo.pestanas %}
-      <a class="{{ 'activo' if activo == clave else '' }}" href="{{ ruta }}{{ '?m=' ~ modulo.clave if clave in PAGINAS_COMPARTIDAS else '' }}"{{ ' aria-current="page"'|safe if activo == clave else '' }}>{{ nombre }}</a>
-      {% endfor %}
-    </nav>
-    <div class="l-sesion">
-      {% if s.admin %}<a class="l-cambiar" href="/#acceso">Cambiar de módulo</a>{% endif %}
-      {% if s.autenticado %}
-      {% set menu_actual = 'proveedores' if modulo.clave == 'proveedores' else '' %}{% include "_cuenta.html" %}
-      {% else %}
-      <a class="l-btn sec chico" href="/login?modulo={{ modulo.clave }}">Ingresar</a>
-      {% endif %}
-    </div>
-  </div>
-</header>
+{% include "_barra_modulo.html" %}
 
 <main class="i-main">
   <div class="l-in">

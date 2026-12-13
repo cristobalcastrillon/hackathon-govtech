@@ -1,4 +1,4 @@
-{% from "_logo.html" import isotipo %}{# Barra de un módulo (Proveedores, Gobierno territorial o Nación), con el diseño de la postulación.
+{# Barra de un módulo (Proveedores, Gobierno territorial o Nación), la misma de su intranet (_barra_modulo.html).
    Recibe `modulo` (un elemento de inicio_web.MODULOS) y `activo` (la pestaña abierta). #}
 {% set s = nav_sesion() %}
 {% if not _transiciones_cargadas %}
@@ -6,21 +6,4 @@
 <link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% endif %}
-<header class="topbar vt-nav">
-  <a class="brand vt-brand" href="{{ modulo.inicio }}">{{ isotipo("iso-marca") }}Forseti<span>{{ modulo.nombre }}</span></a>
-  <nav class="nav" aria-label="Pantallas del módulo {{ modulo.nombre }}">
-    {% for clave, ruta, nombre in modulo.pestanas %}
-    <a class="back{{ ' activo' if activo == clave else '' }}" href="{{ ruta }}{{ '?m=' ~ modulo.clave if clave in PAGINAS_COMPARTIDAS else '' }}"{{ ' aria-current="page"'|safe if activo == clave else '' }}>{{ nombre }}</a>
-    {% endfor %}
-    <span class="nav-glider" aria-hidden="true"></span>
-  </nav>
-  <div class="sesion-nav">
-    <button type="button" class="cmd-trigger" data-cmd-open aria-label="Abrir paleta de comandos (Ctrl+K)" title="Navegación rápida (Ctrl+K)"><kbd>⌘K</kbd></button>
-    {% if s.admin %}<a class="cambiar" href="/#acceso" title="Volver a elegir el módulo">Cambiar de módulo</a>{% endif %}
-    {% if s.autenticado %}
-    {% set menu_actual = 'match' if activo == 'macheo' else activo %}{% include "_cuenta.html" %}
-    {% else %}
-    <a class="enlace-salir" href="/login?modulo={{ modulo.clave }}">Ingresar</a>
-    {% endif %}
-  </div>
-</header>
+{% include "_barra_modulo.html" %}

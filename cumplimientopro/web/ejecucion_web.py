@@ -21,7 +21,7 @@ try:
 except ImportError:
     import facturas_web
     import inicio_web
-from flask import Response, jsonify, request
+from flask import Response, jsonify, redirect, request
 
 from backend.services import integridad as ig
 from backend.services import pmo
@@ -442,6 +442,9 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
     @bp.route("/portal")
     @login_required
     def pagina_portal():
+        post = proveedor_actual()
+        if not es_entidad() and post and not inicio_web.contratos_del_libro(obtener().estado(), post.get("nit")):
+            return redirect("/proveedores")  # sin contrato asignado no hay «Mis contratos»
         return inicio_web.pagina("ejecucion.html", "portal", yo)
 
     @bp.route("/ejecucion")

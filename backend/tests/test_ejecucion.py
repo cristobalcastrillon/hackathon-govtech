@@ -311,7 +311,8 @@ def test_api_portal_y_pmo(tmp_path, monkeypatch):
     assert yo["contratos"] == [] and yo["postulaciones"][0]["situacion"] == "EN_EVALUACION"
     assert c.get("/api/ejecucion/contratos").status_code == 403
     assert c.post("/api/ejecucion/adjudicar", json={"proyecto_id": "PRY1", "nit": NIT}).status_code == 403
-    assert c.get("/portal").status_code == 200
+    r = c.get("/portal")  # sin contrato asignado, «Mis contratos» no existe: vuelve a «Mi empresa»
+    assert r.status_code == 302 and r.headers["Location"].endswith("/proveedores")
 
     # Un administrador pone a la alcaldía en Gobierno territorial; ella adjudica
     s.update(usuario="admin@ejemplo.com", admin=True)
