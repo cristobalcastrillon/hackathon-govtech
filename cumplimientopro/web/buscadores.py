@@ -1360,12 +1360,27 @@ def _buscar_bdme_croma(tipo_doc: str, numero_doc: str) -> dict:
         if not isinstance(data, dict):
             return _error_croma("el BDME", RuntimeError("Respuesta inválida"))
         records = _extraer_lista(data, "debtor_records", "records", "obligations", "entries")
-        is_debtor = data.get("is_debtor")
+        deudor_moroso = data.get("deudor_moroso") if isinstance(data.get("deudor_moroso"), dict) else {}
+        incumplimiento = (
+            data.get("incumplimiento_acuerdos")
+            if isinstance(data.get("incumplimiento_acuerdos"), dict)
+            else {}
+        )
+        is_debtor = data.get("reported")
+        if is_debtor is None:
+            is_debtor = data.get("is_debtor")
         if is_debtor is None:
             is_debtor = data.get("is_delinquent")
         if is_debtor is None:
             is_debtor = data.get("has_records")
+        if is_debtor is None and (
+            deudor_moroso.get("reported") is not None
+            or incumplimiento.get("reported") is not None
+        ):
+            is_debtor = bool(deudor_moroso.get("reported")) or bool(incumplimiento.get("reported"))
         periodo = str(data.get("bulletin_period") or data.get("period") or "").strip()
+        msg_moroso = str(deudor_moroso.get("message") or "").strip()
+        msg_acuerdos = str(incumplimiento.get("message") or "").strip()
 
         if records or is_debtor is True:
             encontrados = max(len(records), 1)
@@ -1383,7 +1398,8 @@ def _buscar_bdme_croma(tipo_doc: str, numero_doc: str) -> dict:
                 else:
                     registros.append({"analisis": str(rec)})
             if not registros:
-                registros = [{"analisis": f"Reportado en el BDME ({tipo} {numero_doc})."}]
+                detalles_dm = [m for m in (msg_moroso, msg_acuerdos) if m]
+                registros = [{"analisis": " · ".join(detalles_dm) or f"Reportado en el BDME ({tipo} {numero_doc})."}]
             resumen = (
                 f"BDME (Contaduría): reportado como deudor moroso del Estado "
                 f"({encontrados} obligación(es))"
@@ -1393,6 +1409,7 @@ def _buscar_bdme_croma(tipo_doc: str, numero_doc: str) -> dict:
             return _resultado_croma("coincidencia", encontrados, registros, resumen, "HALLAZGO")
 
         if is_debtor is False or (data.get("found") is True and not records):
+            detalle_limpio = " · ".join(m for m in (msg_moroso, msg_acuerdos) if m)
             resumen = (
                 f"BDME (Contaduría): no aparece reportado en el Boletín de Deudores Morosos del Estado "
                 f"({tipo} {numero_doc})"
@@ -1400,8 +1417,11 @@ def _buscar_bdme_croma(tipo_doc: str, numero_doc: str) -> dict:
                 + "."
             )
             return _resultado_croma(
-                "limpio", 0, [{"analisis": resumen, "documento": numero_doc, "tipo_documento": tipo}],
-                resumen, "LIMPIO",
+                "limpio",
+                0,
+                [{"analisis": detalle_limpio or resumen, "documento": numero_doc, "tipo_documento": tipo}],
+                resumen,
+                "LIMPIO",
             )
 
         return _error_croma("el BDME", RuntimeError("Respuesta no concluyente de Croma"))
@@ -2118,7 +2138,7 @@ def _ejecutar_una_lista(lista_id: str, datos: dict, job: dict, orig_stdout,
         else:
             # Bots rápidos / APIs Croma: timeout duro para que un portal
             # colgado no bloquee el job entero indefinidamente.
-            timeout_s = 135 if usa_croma else _TIMEOUTS_RAPIDOS.get(lista_id, _FAST_TIMEOUT)
+            timeout_s = 240 if usa_croma else _TIMEOUTS_RAPIDOS.get(lista_id, _FAST_TIMEOUT)
             resultado = _run_con_timeout(fn, datos, timeout_s)
         print(f"[{lista_id}] fin en {int(time.time()-_t0)}s ({_telemetria()})", file=sys.__stdout__, flush=True)
     except TimeoutError as e:
@@ -2340,7 +2360,8 @@ def lanzar_busquedas(listas: list, datos: dict, consulta_id: int = None) -> str:
 
 def lanzar_reintento(job_id_original: str) -> str:
     """BUG-04. Nuevo job con las mismas listas y datos: conserva los resultados que sí
-    terminaron y vuelve a consultar solo las fuentes no consultadas. Devuelve el job_id
+    terminaron y vuelve a consultar solo las fuentes no consultadas. Soporta tanto
+    persona natural como persona jurídica (empresa + representantes). Devuelve el job_id
     nuevo, o lanza ValueError si no aplica."""
     job = get_job(job_id_original)
     if not job:
@@ -2348,9 +2369,160 @@ def lanzar_reintento(job_id_original: str) -> str:
     if job.get("status") not in ("done", "error"):
         raise ValueError("La consulta todavía está en curso")
     datos = dict(job.get("datos") or {})
-    if datos.get("tipo_persona") == "juridica":
-        raise ValueError("El reintento parcial aún no está disponible para personas jurídicas")
     resultados = [r for r in (job.get("resultados") or []) if isinstance(r, dict)]
+
+    if datos.get("tipo_persona") == "juridica":
+        empresa_resultados = [r for r in (datos.get("empresa_resultados") or []) if isinstance(r, dict)]
+        if not empresa_resultados:
+            empresa_resultados = [r for r in resultados if r.get("es_empresa")]
+        reps_resultados = [r for r in (datos.get("representantes_resultados") or []) if isinstance(r, dict)]
+
+        previos_empresa = {
+            r["lista_id"]: r
+            for r in empresa_resultados
+            if r.get("lista_id") and r.get("estado") != "no_consultada"
+        }
+
+        reps_meta = [
+            r for r in (datos.get("representantes") or datos.get("representantes_legales") or [])
+            if isinstance(r, dict)
+        ]
+
+        def _buscar_meta_rep(rr: dict, idx: int, usados: set) -> dict:
+            ced = str(rr.get("cedula") or "").strip()
+            nom = str(rr.get("nombre") or "").strip().lower()
+            if ced:
+                for i, m in enumerate(reps_meta):
+                    if i not in usados and str(m.get("cedula") or "").strip() == ced:
+                        usados.add(i)
+                        return m
+            if nom:
+                for i, m in enumerate(reps_meta):
+                    if i not in usados and str(m.get("nombre") or "").strip().lower() == nom:
+                        usados.add(i)
+                        return m
+            if idx < len(reps_meta) and idx not in usados:
+                usados.add(idx)
+                return reps_meta[idx]
+            return {}
+
+        reps = []
+        previos_reps = []
+        usados_meta = set()
+        if reps_resultados:
+            for idx, rr in enumerate(reps_resultados):
+                meta = _buscar_meta_rep(rr, idx, usados_meta)
+                nombre_r = (rr.get("nombre") or meta.get("nombre") or "").strip()
+                if not nombre_r:
+                    continue
+                reps.append({
+                    "nombre": nombre_r,
+                    "cedula": (rr.get("cedula") or meta.get("cedula") or "").strip(),
+                    "tipo_documento": (rr.get("tipo_documento") or meta.get("tipo_documento") or "CC").upper(),
+                    "fecha_expedicion": (rr.get("fecha_expedicion") or meta.get("fecha_expedicion") or "").strip(),
+                    "cargo": rr.get("cargo") or meta.get("cargo") or "Representante Legal",
+                })
+                previos_reps.append({
+                    r["lista_id"]: r
+                    for r in (rr.get("resultados") or [])
+                    if isinstance(r, dict) and r.get("lista_id") and r.get("estado") != "no_consultada"
+                })
+            for i, meta in enumerate(reps_meta):
+                if i in usados_meta:
+                    continue
+                nombre_r = (meta.get("nombre") or "").strip()
+                if not nombre_r:
+                    continue
+                reps.append({
+                    "nombre": nombre_r,
+                    "cedula": (meta.get("cedula") or "").strip(),
+                    "tipo_documento": (meta.get("tipo_documento") or "CC").upper(),
+                    "fecha_expedicion": (meta.get("fecha_expedicion") or "").strip(),
+                    "cargo": meta.get("cargo") or "Representante Legal",
+                })
+                previos_reps.append({})
+        else:
+            for meta in reps_meta:
+                nombre_r = (meta.get("nombre") or "").strip()
+                if not nombre_r:
+                    continue
+                reps.append({
+                    "nombre": nombre_r,
+                    "cedula": (meta.get("cedula") or "").strip(),
+                    "tipo_documento": (meta.get("tipo_documento") or "CC").upper(),
+                    "fecha_expedicion": (meta.get("fecha_expedicion") or "").strip(),
+                    "cargo": meta.get("cargo") or "Representante Legal",
+                })
+                prev_r = {
+                    r["lista_id"]: r
+                    for r in resultados
+                    if not r.get("es_empresa")
+                    and (r.get("representante") or r.get("sujeto") or "").strip().lower() == nombre_r.lower()
+                    and r.get("lista_id")
+                    and r.get("estado") != "no_consultada"
+                }
+                previos_reps.append(prev_r)
+
+        hay_fallidas = (
+            any(r.get("estado") == "no_consultada" for r in empresa_resultados)
+            or any(
+                isinstance(r, dict) and r.get("estado") == "no_consultada"
+                for rr in reps_resultados
+                for r in (rr.get("resultados") or [])
+            )
+            or any(r.get("estado") == "no_consultada" for r in resultados)
+            or any(
+                not p.get("es_separador") and (not p.get("estado") or p.get("estado") == "no_consultada")
+                for p in (job.get("progreso") or [])
+            )
+            or (job.get("status") == "error" and not previos_empresa and not any(previos_reps))
+        )
+        if not hay_fallidas:
+            raise ValueError("No hay fuentes fallidas para reintentar")
+
+        listas = list(job.get("listas") or datos.get("listas") or [])
+        if not listas:
+            vistas = []
+            for p in (job.get("progreso") or []):
+                if p.get("es_separador"):
+                    continue
+                m = re.match(r"^(?:emp|rep\d+)_(.+)$", str(p.get("lista") or ""))
+                if m and m.group(1) in LISTAS:
+                    vistas.append(m.group(1))
+            for r in empresa_resultados:
+                if r.get("lista_id") in LISTAS:
+                    vistas.append(r["lista_id"])
+            for rr in reps_resultados:
+                for r in (rr.get("resultados") or []):
+                    if isinstance(r, dict) and r.get("lista_id") in LISTAS:
+                        vistas.append(r["lista_id"])
+            for r in resultados:
+                if r.get("lista_id") in LISTAS:
+                    vistas.append(r["lista_id"])
+            listas = list(dict.fromkeys(vistas))
+        if not listas:
+            listas = listas_activas(datos.get("origen", "nacional"), "juridica")
+
+        datos_nuevo = dict(datos)
+        datos_nuevo.pop("empresa_resultados", None)
+        datos_nuevo.pop("representantes_resultados", None)
+        datos_nuevo.pop("analisis_financiero", None)
+        datos_nuevo["tipo_persona"] = "juridica"
+        datos_nuevo["reintento_de"] = job_id_original
+        datos_nuevo["listas"] = list(listas)
+        datos_nuevo["representantes"] = list(reps)
+        datos_nuevo["representantes_legales"] = list(reps)
+
+        job_id = nuevo_job(datos=datos_nuevo)
+        t = threading.Thread(
+            target=_job_runner,
+            args=(_ejecutar_juridica, job_id, listas, datos_nuevo, reps, None,
+                  previos_empresa, previos_reps),
+            daemon=True,
+        )
+        t.start()
+        return job_id
+
     listas = job.get("listas") or [p["lista"] for p in job.get("progreso") or []
                                    if p.get("lista") in LISTAS]
     previos = {r["lista_id"]: r for r in resultados
@@ -2367,18 +2539,23 @@ def lanzar_reintento(job_id_original: str) -> str:
 
 
 def lanzar_busquedas_juridica(listas: list, datos: dict, representantes: list,
-                               consulta_id: int = None) -> str:
+                               consulta_id: int = None,
+                               previos_empresa: dict | None = None,
+                               previos_reps: list[dict] | None = None) -> str:
     """
     Crea un job padre para persona jurídica que analiza cada representante legal.
     Cada representante se analiza con las mismas listas.
     El job padre agrega resultados de todos los representantes + datos empresa.
     """
     datos["tipo_persona"] = "juridica"
-    datos["representantes_legales"] = representantes
+    datos["listas"] = list(listas)
+    datos["representantes"] = list(representantes)
+    datos["representantes_legales"] = list(representantes)
     job_id = nuevo_job(datos=datos)
     t = threading.Thread(
         target=_job_runner,
-        args=(_ejecutar_juridica, job_id, listas, datos, representantes, consulta_id),
+        args=(_ejecutar_juridica, job_id, listas, datos, representantes, consulta_id,
+              previos_empresa, previos_reps),
         daemon=True
     )
     t.start()
@@ -2390,38 +2567,87 @@ _LISTAS_EMPRESA = {"ofac", "onu", "bm", "bid", "fsf", "dian", "icij", "procuradu
 _LISTAS_EMPRESA_CROMA = _LISTAS_EMPRESA | {"rama_judicial", "bdme", "rues_croma", "supersociedades_croma"}
 
 
-def _consultar_sujeto(job, job_id, prefijo, titulo, datos_sujeto, listas, orig_stdout):
-    """Ejecuta las listas para un sujeto (empresa o representante) con su bloque de progreso."""
+def _consultar_sujeto(job, job_id, prefijo, titulo, datos_sujeto, listas, orig_stdout,
+                      previos: dict | None = None):
+    """Ejecuta las listas para un sujeto (empresa o representante) con su bloque de progreso.
+    Paraleliza las fuentes rápidas / Croma API (I/O puro) y ejecuta después las de navegador/captcha.
+    previos: {lista_id: resultado_dict} ya obtenidos (reintento): no se vuelven a consultar."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    previos_validos: dict[str, dict] = {}
+    for lid, res in (previos or {}).items():
+        if isinstance(res, dict):
+            res_norm = dict(res) if res.get("estado") else _finalizar_resultado(lid, res)
+            if res_norm.get("estado") != "no_consultada":
+                previos_validos[lid] = res_norm
+
     job["progreso"].append({"lista": f"_{prefijo}", "nombre": titulo, "status": "buscando",
                             "log": "Iniciando análisis...", "es_separador": True})
-    save_job(job_id, job)
-    orden = (
-        [l for l in listas if not (LISTAS.get(l, {}).get("captcha") and not _usa_croma(l, datos_sujeto)) and l != "icij"]
-        + [l for l in listas if (LISTAS.get(l, {}).get("captcha") and not _usa_croma(l, datos_sujeto))]
+    rapidas = [
+        l for l in listas
+        if not (LISTAS.get(l, {}).get("captcha") and not _usa_croma(l, datos_sujeto))
+        and l not in _LISTAS_NAVEGADOR
+        and l != "icij"
+    ]
+    secuenciales = (
+        [l for l in listas if l in _LISTAS_NAVEGADOR and l not in rapidas]
+        + [l for l in listas if (LISTAS.get(l, {}).get("captcha") and not _usa_croma(l, datos_sujeto)) and l not in rapidas]
         + [l for l in listas if l == "icij"]
     )
-    resultados = []
+    orden = rapidas + secuenciales
+
+    resultados_por_id: dict[str, dict] = {}
     for lista_id in orden:
         prog_id = f"{prefijo}_{lista_id}"
-        job["progreso"].append({"lista": prog_id, "nombre": f"  ↳ {LISTAS.get(lista_id, {}).get('nombre', lista_id)}",
-                                "status": "buscando", "log": ""})
-        sys.stdout = _JobLogger(orig_stdout, job, prog_id)
+        fila = {"lista": prog_id, "nombre": f"  ↳ {LISTAS.get(lista_id, {}).get('nombre', lista_id)}",
+                "status": "pendiente", "log": ""}
+        job["progreso"].append(fila)
+        if lista_id in previos_validos:
+            res_prev = dict(previos_validos[lista_id])
+            if not res_prev.get("sujeto"):
+                res_prev["sujeto"] = datos_sujeto.get("nombre", "")
+            _marcar_progreso(fila, res_prev)
+            fila["log"] = "Conservado de la consulta anterior"
+            resultados_por_id[lista_id] = res_prev
+            job["completadas"] = job.get("completadas", 0) + 1
+    save_job(job_id, job)
+
+    prog_lock = threading.Lock()
+
+    def _correr(lista_id: str) -> tuple[str, dict]:
+        prog_id = f"{prefijo}_{lista_id}"
         try:
             resultado = _ejecutar_una_lista(lista_id, datos_sujeto, job, orig_stdout, progress_key=prog_id)
         except Exception:
-            print(f"[{lista_id}] error no controlado:\n{traceback.format_exc()}", flush=True)
+            print(f"[{lista_id}] error no controlado:\n{traceback.format_exc()}", file=sys.__stdout__, flush=True)
             resultado = _finalizar_resultado(lista_id, {"error": "Error interno al consultar la fuente",
                                                         "encontrados": 0, "registros": []})
-        finally:
-            sys.stdout = orig_stdout
         resultado["sujeto"] = datos_sujeto.get("nombre", "")
-        resultados.append(resultado)
-        for p in job["progreso"]:
-            if p["lista"] == prog_id:
-                _marcar_progreso(p, resultado)
-                break
-        job["completadas"] = job.get("completadas", 0) + 1
-        save_job(job_id, job)
+        with prog_lock:
+            for p in job["progreso"]:
+                if p["lista"] == prog_id:
+                    _marcar_progreso(p, resultado)
+                    break
+            job["completadas"] = job.get("completadas", 0) + 1
+            save_job(job_id, job)
+        return lista_id, resultado
+
+    rapidas_pend = [l for l in rapidas if l not in resultados_por_id]
+    secuenciales_pend = [l for l in secuenciales if l not in resultados_por_id]
+
+    if rapidas_pend:
+        workers = min(6, len(rapidas_pend))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [ex.submit(_correr, lid) for lid in rapidas_pend]
+            for fut in as_completed(futs):
+                lid, res = fut.result()
+                resultados_por_id[lid] = res
+
+    for lista_id in secuenciales_pend:
+        lid, res = _correr(lista_id)
+        resultados_por_id[lid] = res
+
+    resultados = [resultados_por_id[lid] for lid in orden if lid in resultados_por_id]
 
     estados = [r["estado"] for r in resultados]
     alertas = sum(e in ("coincidencia", "coincidencia_nombre") for e in estados)
@@ -2436,11 +2662,17 @@ def _consultar_sujeto(job, job_id, prefijo, titulo, datos_sujeto, listas, orig_s
 
 
 def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
-                        representantes: list, consulta_id: int = None):
+                        representantes: list, consulta_id: int = None,
+                        previos_empresa: dict | None = None,
+                        previos_reps: list[dict] | None = None):
     """Consulta la EMPRESA (razón social / NIT) y a cada representante legal."""
     job = _jobs[job_id]
     job["status"] = "running"
     job["listas"] = list(listas)
+    job["datos"]["listas"] = list(listas)
+    job["datos"]["tipo_persona"] = "juridica"
+    job["datos"]["representantes"] = list(representantes)
+    job["datos"]["representantes_legales"] = list(representantes)
     orig_stdout = sys.stdout
 
     nombre_empresa = (datos_empresa.get("nombre") or "").strip()
@@ -2462,7 +2694,10 @@ def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
             listas_rep.append("pep_funcion_publica")
     else:
         listas_empresa = [l for l in listas if l in _LISTAS_EMPRESA]
-        listas_rep = list(listas)
+        listas_rep = [l for l in listas if l not in ("rues_croma", "supersociedades_croma")]
+    for lid in (previos_empresa or {}):
+        if lid in LISTAS and lid not in listas_empresa:
+            listas_empresa.append(lid)
     reps = [r for r in representantes if (r.get("nombre") or "").strip()]
     job["total_listas"] = len(listas_empresa) + len(listas_rep) * len(reps)
     job["completadas"] = 0
@@ -2473,7 +2708,8 @@ def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
         datos_emp = {"nombre": nombre_empresa, "tipo_documento": "NIT", "numero_documento": nit,
                      "nit": nit, "origen": datos_empresa.get("origen", "nacional")}
         empresa_resultados = _consultar_sujeto(job, job_id, "emp", f"🏢 {nombre_empresa} (empresa)",
-                                               datos_emp, listas_empresa, orig_stdout)
+                                               datos_emp, listas_empresa, orig_stdout,
+                                               previos=previos_empresa)
 
     all_rep_results = []
     for idx, rep in enumerate(reps):
@@ -2488,10 +2724,17 @@ def _ejecutar_juridica(job_id: str, listas: list, datos_empresa: dict,
             "nit": "",
             "origen": datos_empresa.get("origen", "nacional"),
         }
+        prev_rep = previos_reps[idx] if (previos_reps and idx < len(previos_reps)) else None
         rep_resultados = _consultar_sujeto(job, job_id, f"rep{idx}", f"👤 {nombre_rep} ({cargo_rep})",
-                                           datos_rep, listas_rep, orig_stdout)
-        all_rep_results.append({"nombre": nombre_rep, "cedula": cedula_rep, "cargo": cargo_rep,
-                                "resultados": rep_resultados})
+                                           datos_rep, listas_rep, orig_stdout, previos=prev_rep)
+        all_rep_results.append({
+            "nombre": nombre_rep,
+            "cedula": cedula_rep,
+            "tipo_documento": datos_rep["tipo_documento"],
+            "fecha_expedicion": datos_rep["fecha_expedicion"],
+            "cargo": cargo_rep,
+            "resultados": rep_resultados,
+        })
         save_job(job_id, job)
 
     # Lista plana (panel/reporte) + estructura por sujeto en datos

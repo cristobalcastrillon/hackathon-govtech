@@ -704,6 +704,18 @@ def completar_envio_postulacion(empresa_id, job_id):
             "updated_at = CURRENT_TIMESTAMP WHERE empresa_id = ?", (job_id, empresa_id))
 
 
+def actualizar_job_postulacion(old_job_id: str, new_job_id: str) -> bool:
+    """Actualiza el job_id activo de una postulación al reintentar fuentes fallidas."""
+    if not old_job_id or not new_job_id:
+        return False
+    with closing(get_db()) as conn, conn:
+        cur = conn.execute(
+            "UPDATE postulaciones SET job_id = ?, updated_at = CURRENT_TIMESTAMP WHERE job_id = ?",
+            (new_job_id, old_job_id),
+        )
+        return cur.rowcount > 0
+
+
 def revertir_envio_postulacion(empresa_id):
     with closing(get_db()) as conn, conn:
         conn.execute("UPDATE postulaciones SET estado = 'borrador' WHERE empresa_id = ? AND estado = 'enviando'",

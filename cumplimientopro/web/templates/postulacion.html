@@ -55,14 +55,20 @@
     padding: 0 0 14px; margin-top: -4px; }
   .btn-verificar-rep { padding: 6px 12px; font-size: 13px; }
   .rep-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+  .barra-der { display: flex; align-items: center; gap: 14px; }
+  .barra-der > .enlace { color: #fff; text-decoration: none; }
+  .barra-der > .enlace:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
 <header class="barra">
-  <div class="marca">Forseti <span>Postulación de proveedores</span></div>
-  <div class="sesion" id="sesion" hidden>
-    <span id="sesion-nombre"></span>
-    <form method="POST" action="/logout"><button type="submit" class="enlace">Cerrar sesión</button></form>
+  <a href="/" class="marca" style="text-decoration:none">Forseti <span>Postulación de proveedores</span></a>
+  <div class="barra-der">
+    <a href="/" class="enlace">← Inicio</a>
+    <div class="sesion" id="sesion" hidden>
+      <span id="sesion-nombre"></span>
+      <form method="POST" action="/logout"><button type="submit" class="enlace">Cerrar sesión</button></form>
+    </div>
   </div>
 </header>
 
@@ -202,7 +208,10 @@
         <div class="err" data-err="datos.objeto_social"></div>
       </div>
       <div class="acciones">
-        <span class="nota" id="guardado-empresa"></span>
+        <div style="display:flex;align-items:center;gap:12px">
+          <a href="/" class="enlace">← Volver al inicio</a>
+          <span class="nota" id="guardado-empresa"></span>
+        </div>
         <button type="submit" class="btn">Guardar y continuar</button>
       </div>
     </form>
@@ -250,13 +259,17 @@
       <div class="estado-detalle" id="estado-detalle"></div>
       <ul class="fallas" id="estado-fallas" hidden></ul>
       <div class="acciones-estado" id="acciones-falla" hidden>
-        <button type="button" class="btn" id="btn-reintentar">Volver a enviar</button>
+        <button type="button" class="btn" id="btn-reintentar-fallidas">Reintentar solo las fallidas</button>
         <button type="button" class="btn secundario" id="btn-corregir">Corregir mis datos</button>
+        <button type="button" class="btn secundario" id="btn-reintentar">Volver a enviar todo</button>
       </div>
       <a class="btn" id="btn-reporte" href="#" target="_blank" rel="noopener" hidden>Ver reporte</a>
     </div>
     <h2>Datos enviados</h2>
     <div id="resumen-enviado"></div>
+    <div class="acciones">
+      <a href="/" class="enlace">← Volver a Forseti</a>
+    </div>
   </section>
 </main>
 
@@ -306,6 +319,6 @@
   </fieldset>
 </template>
 
-<script src="/static/postulacion.js?v=20261213f"></script>
+<script src="/static/postulacion.js?v=20261213g"></script>
 </body>
 </html>

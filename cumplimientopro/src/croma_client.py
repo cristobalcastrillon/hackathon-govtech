@@ -11,7 +11,7 @@ Configuración leída dinámicamente desde `os.environ`:
 - CROMA_BASE_URL: URL base (default: https://api.croma.run).
 - CROMA_CACHE_TTL_HOURS: vigencia del caché SQLite en horas (default: 24).
 - CROMA_CACHE_DB: ruta al archivo SQLite de caché.
-- CROMA_POLL_TIMEOUT_SECONDS: tiempo máximo de espera para jobs 202 (default: 120).
+- CROMA_POLL_TIMEOUT_SECONDS: tiempo máximo de espera para jobs 202 (default: 220).
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ class CromaUpstreamError(CromaError):
 
 DEFAULT_BASE_URL = "https://api.croma.run"
 DEFAULT_CACHE_TTL_HOURS = 24.0
-DEFAULT_POLL_TIMEOUT_SECONDS = 120.0
+DEFAULT_POLL_TIMEOUT_SECONDS = 220.0
 DEFAULT_CACHE_DB = (
     Path(__file__).resolve().parent.parent / "web" / "cumpi-data" / "croma_cache.db"
 )

@@ -653,3 +653,41 @@ def test_sin_croma_api_key_conserva_flujo_previo(monkeypatch):
         b.sys.stdout,
     )
     assert res["estado"] == "omitida"
+
+
+def test_buscadores_bdme_croma_esquema_real_reported(croma_env, monkeypatch):
+    monkeypatch.setattr(
+        cc,
+        "consultar_bdme",
+        lambda doc, tipo="CC", **k: {
+            "checked_at": "2026-12-13T03:58:00Z",
+            "document_number": doc,
+            "document_type": tipo,
+            "document_type_label": "NIT",
+            "reported": False,
+            "deudor_moroso": {"reported": False, "message": "NO SE ENCUENTRA REPORTADO EN EL BDME"},
+            "incumplimiento_acuerdos": {"reported": False, "message": "SIN INCUMPLIMIENTO DE ACUERDOS"},
+        },
+    )
+    r_ok = b.buscar_bdme("NIT", "901928149")
+    assert r_ok["estado"] == "limpio"
+    assert r_ok["encontrados"] == 0
+    assert r_ok["veredicto"] == "LIMPIO"
+    assert r_ok["fuente_api"] == "croma"
+    assert "NO SE ENCUENTRA REPORTADO" in r_ok["registros"][0]["analisis"]
+
+    monkeypatch.setattr(
+        cc,
+        "consultar_bdme",
+        lambda doc, tipo="CC", **k: {
+            "reported": True,
+            "deudor_moroso": {"reported": True, "message": "REPORTADO POR MORA LEY 901"},
+            "incumplimiento_acuerdos": {"reported": False, "message": ""},
+        },
+    )
+    r_hit = b.buscar_bdme("NIT", "901928149")
+    assert r_hit["estado"] == "coincidencia"
+    assert r_hit["encontrados"] == 1
+    assert r_hit["veredicto"] == "HALLAZGO"
+    assert "LEY 901" in r_hit["registros"][0]["analisis"]
+

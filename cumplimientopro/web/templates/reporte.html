@@ -24,6 +24,36 @@
     border: 1px solid rgba(147, 197, 253, .35);
     vertical-align: middle;
   }
+  .rpt-btn-retry {
+    background: var(--o-warn-bg, rgba(251, 191, 36, .14));
+    color: var(--o-warn, #fbbf24);
+    border: 1px solid rgba(251, 191, 36, .45);
+    border-radius: 9999px;
+  }
+  .rpt-btn-retry:hover {
+    background: rgba(251, 191, 36, .24);
+    border-color: var(--o-warn, #fbbf24);
+  }
+  .rpt-btn-retry:disabled {
+    opacity: .6;
+    cursor: wait;
+  }
+  .rpt-retry-feedback {
+    position: fixed;
+    bottom: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--o-surface, #111214);
+    color: var(--o-bad, #f87171);
+    border: 1px solid rgba(248, 113, 113, .45);
+    padding: 8px 14px;
+    border-radius: var(--o-radio, 6px);
+    font-size: 13px;
+    font-weight: 500;
+    z-index: 101;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
 </style>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213c">
 </head>
@@ -754,27 +784,109 @@
 </div><!-- .reporte-container -->
 
 <!-- ── Barra de acciones (flotante) ──────────────────────────────── -->
-<div class="rpt-actions-bar no-print">
+{%- set _job_id = (job_id|default('')|string)|trim %}
+{%- set _puede_reintentar = tiene_fallidas|default(false) or (_n_nc > 0) or (_nc_nombres|length > 0) or (_incompleto and _n_om == 0) %}
+<div class="rpt-actions-bar no-print" data-job-id="{{ _job_id }}">
   <button type="button" class="rpt-action-btn rpt-btn-back" onclick="volverDesdeReporte()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
     Volver
   </button>
+  {% if _puede_reintentar %}
+  <button type="button" class="rpt-action-btn rpt-btn-retry" id="btn-rpt-reintentar" onclick="reintentarFallidasReporte(this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+    <span id="btn-rpt-reintentar-txt">Reintentar fallidas</span>
+  </button>
+  {% endif %}
   <button type="button" class="rpt-action-btn rpt-btn-print" onclick="window.print()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
     Imprimir / PDF
   </button>
 </div>
+<div id="rpt-retry-feedback" class="rpt-retry-feedback no-print" role="alert" hidden></div>
 
 <script>
-  /* BUG-23: el reporte se abre en una pestaña nueva con rel="noopener" (sin window.opener).
-     Si esta pestaña se puede cerrar (solo tiene esta página), "Volver" la cierra y deja
-     visible la app; si no, navega a la app en la misma pestaña. */
+  function obtenerReferrerSeguro() {
+    if (!document.referrer) return null;
+    try {
+      var ref = new URL(document.referrer);
+      if (ref.origin !== window.location.origin) return null;
+      if (ref.pathname === window.location.pathname && ref.search === window.location.search) return null;
+      return ref;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function obtenerJobIdReporte() {
+    var bar = document.querySelector('.rpt-actions-bar');
+    var desdeData = bar ? (bar.getAttribute('data-job-id') || '').trim() : '';
+    if (desdeData) return desdeData;
+    var partes = window.location.pathname.replace(/\/+$/, '').split('/');
+    var ultimo = partes[partes.length - 1] || '';
+    if (!ultimo || ultimo === 'reporte') return '';
+    try { return decodeURIComponent(ultimo); } catch (e) { return ultimo; }
+  }
+
+  /* Vuelve directo al referrer del mismo origen (/postulacion, /admin, etc.);
+     si no hay referrer válido, cierra la pestaña si se abrió aparte o vuelve a /. */
   function volverDesdeReporte() {
+    var ref = obtenerReferrerSeguro();
+    if (ref) {
+      window.location.href = ref.href;
+      return;
+    }
     if (history.length <= 1) {
       window.close();
       setTimeout(function () { if (!window.closed) window.location.href = '/'; }, 200);
     } else {
       window.location.href = '/';
+    }
+  }
+
+  async function reintentarFallidasReporte(btn) {
+    var jobId = obtenerJobIdReporte();
+    var feedback = document.getElementById('rpt-retry-feedback');
+    var lbl = document.getElementById('btn-rpt-reintentar-txt');
+    function mostrarError(msg) {
+      if (!feedback) return;
+      feedback.textContent = msg || '';
+      feedback.hidden = !msg;
+    }
+    mostrarError('');
+    if (!jobId) {
+      mostrarError('No se pudo identificar la consulta para reintentar.');
+      return;
+    }
+    btn.disabled = true;
+    if (lbl) lbl.textContent = 'Reintentando…';
+    try {
+      var res = await fetch('/api/job/' + encodeURIComponent(jobId) + '/reintentar', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' }
+      });
+      var ct = res.headers.get('content-type') || '';
+      var data = ct.indexOf('application/json') !== -1 ? await res.json().catch(function () { return {}; }) : {};
+      if (res.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      if (!res.ok || data.ok === false) {
+        mostrarError(data.error || 'No se pudieron reintentar las fuentes fallidas.');
+        btn.disabled = false;
+        if (lbl) lbl.textContent = 'Reintentar fallidas';
+        return;
+      }
+      var ref = obtenerReferrerSeguro();
+      if (ref && ref.pathname.indexOf('/admin') === 0) {
+        window.location.href = ref.href;
+      } else {
+        window.location.href = '/postulacion';
+      }
+    } catch (e) {
+      mostrarError('No hay conexión con el servidor. Intenta de nuevo.');
+      btn.disabled = false;
+      if (lbl) lbl.textContent = 'Reintentar fallidas';
     }
   }
 </script>

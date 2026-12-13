@@ -137,7 +137,12 @@ function irA(paso, { historial = true } = {}) {
   } else if (historial && !PASOS_EDITABLES.includes(paso) && location.hash) {
     history.replaceState(null, '', location.pathname);
   }
-  if (paso === 'enviar') pintarResumen($('#resumen'));
+  if (paso === 'enviar') {
+    pintarResumen($('#resumen'));
+    const btnEnviar = $('#btn-enviar');
+    const acepto = $('#acepto');
+    if (btnEnviar && acepto) btnEnviar.disabled = !acepto.checked;
+  }
   const primero = $(`#paso-${paso} input:not([readonly]), #paso-${paso} button`);
   window.scrollTo({ top: 0 });
   if (primero && paso !== 'estado') primero.focus({ preventScroll: true });
@@ -252,7 +257,7 @@ function pintarResumen(raiz) {
 }
 
 // ── Guardado del borrador ──────────────────────────────────────────
-async function guardarBorrador() {
+async function guardarBorrador(opciones = {}) {
   limpiarErrores();
   state.datos = leerEmpresa();
   state.reps = leerReps().filter(r => Object.keys(r).length);
@@ -263,7 +268,7 @@ async function guardarBorrador() {
     const paso = mostrarErroresCampos(data.campos);
     errorGeneral(data.error, data.campos);
     if (status === 409) return cargar();
-    if (paso) irA(paso);
+    if (paso) irA(paso, opciones);
     return false;
   }
   state.datos = data.datos || {};
@@ -721,7 +726,10 @@ function pintarEstado() {
   const detalle = $('#estado-detalle');
   const btn = $('#btn-reporte');
   if (!c) {
+    $('#estado-titulo').textContent = 'Verificación en listas restrictivas';
     detalle.textContent = 'La verificación está por iniciar.';
+    btn.hidden = true;
+    pintarFallas(null);
     return;
   }
   state.consultaAnterior = c;
@@ -738,8 +746,11 @@ function pintarEstado() {
   } else if (c.status === 'error') {
     $('#estado-titulo').textContent = 'La verificación tuvo un problema';
     detalle.textContent = TEXTO_CAUSA[c.causa] || TEXTO_CAUSA.fuente;
+    btn.hidden = true;
   } else {
+    $('#estado-titulo').textContent = 'Verificación en listas restrictivas';
     detalle.textContent = `Consultando fuentes: ${c.completadas || 0} de ${c.total || '…'}. Puede tardar varios minutos; puedes cerrar esta página y volver después.`;
+    btn.hidden = true;
   }
 }
 
@@ -750,12 +761,16 @@ const TEXTO_CAUSA = {
   datos: 'Una fuente rechazó un dato de la postulación (abajo verás cuál). Revisa el número de documento '
     + 'o la fecha de expedición, corrígelo y vuelve a enviar.',
   fuente: 'Algunas fuentes oficiales no respondieron (portal caído, captcha o tiempo agotado). No es un problema '
-    + 'de tus datos: el equipo de cumplimiento revisará esas fuentes. Si quieres, puedes volver a enviar para repetirlas.',
+    + 'de tus datos: el equipo de cumplimiento revisará esas fuentes. Si quieres, puedes reintentar solo las fallidas.',
 };
 
 function pintarFallas(c) {
   const lista = $('#estado-fallas');
   const acciones = $('#acciones-falla');
+  const btnFallidas = $('#btn-reintentar-fallidas');
+  const btnCorregir = $('#btn-corregir');
+  const btnReintentar = $('#btn-reintentar');
+  if (!lista || !acciones) return;
   lista.replaceChildren();
   const fallidas = (c && c.fallidas) || [];
   fallidas.forEach(f => {
@@ -765,46 +780,112 @@ function pintarFallas(c) {
     lista.appendChild(li);
   });
   lista.hidden = !fallidas.length;
-  acciones.hidden = !(c && c.puede_corregir);
-  // Si un dato fue rechazado, corregir es lo principal; si no, repetir el envío
-  $('#btn-corregir').className = c && c.causa === 'datos' ? 'btn' : 'btn secundario';
-  $('#btn-reintentar').className = c && c.causa === 'datos' ? 'btn secundario' : 'btn';
+  const esInterrumpidaSinResultados = !!(c && (c.causa === 'interrumpida' || (c.status === 'error' && !(c.completadas > 0))));
+  const puedeReintentarFallidas = !!(
+    c
+    && c.job_id
+    && c.causa !== 'datos'
+    && !esInterrumpidaSinResultados
+    && fallidas.length > 0
+  );
+  const puedeCorregir = !!(c && c.puede_corregir);
+  if (btnFallidas) {
+    btnFallidas.hidden = !puedeReintentarFallidas;
+    btnFallidas.disabled = false;
+    btnFallidas.textContent = 'Reintentar solo las fallidas';
+  }
+  if (btnCorregir) btnCorregir.hidden = !puedeCorregir;
+  if (btnReintentar) btnReintentar.hidden = !puedeCorregir;
+  acciones.hidden = !(puedeCorregir || puedeReintentarFallidas);
+  if (puedeReintentarFallidas && c.causa === 'fuente') {
+    if (btnFallidas) btnFallidas.className = 'btn';
+    if (btnCorregir) btnCorregir.className = 'btn secundario';
+    if (btnReintentar) btnReintentar.className = 'btn secundario';
+  } else if (c && c.causa === 'datos') {
+    if (btnFallidas) btnFallidas.className = 'btn secundario';
+    if (btnCorregir) btnCorregir.className = 'btn';
+    if (btnReintentar) btnReintentar.className = 'btn secundario';
+  } else {
+    if (btnFallidas) btnFallidas.className = 'btn secundario';
+    if (btnCorregir) btnCorregir.className = 'btn secundario';
+    if (btnReintentar) btnReintentar.className = 'btn';
+  }
 }
 
 async function reabrir() {
-  const { ok, data } = await api('/api/postulacion/reabrir', { method: 'POST' });
+  const { ok, status, data } = await api('/api/postulacion/reabrir', { method: 'POST' });
+  if (status === 401) { location.href = '/login'; return false; }
   if (!ok) { errorGeneral(data.error); return false; }
   clearTimeout(state.sondeo);
+  state.sondeo = null;
   state.estado = 'borrador';
   state.consulta = null;
   state.maxPaso = PASOS.indexOf('enviar');
+  const btnEnviar = $('#btn-enviar');
+  const acepto = $('#acepto');
+  if (btnEnviar && acepto) btnEnviar.disabled = !acepto.checked;
   return true;
 }
 
-$('#btn-corregir').addEventListener('click', async () => {
-  if (!(await reabrir())) return;
-  pintarEmpresa();
-  pintarDocumentos();
-  pintarReps();
-  const c = state.consultaAnterior;
-  // Si el dato rechazado es de un representante (cédula, fecha), se abre ese paso
-  const empresa = String(state.datos.razon_social || '').trim().toUpperCase();
-  const deRep = c && (c.fallidas || []).some(f => f.causa === 'datos' && f.sujeto
-    && f.sujeto.trim().toUpperCase() !== empresa);
-  irA(deRep ? 'representantes' : 'empresa');
-});
+if ($('#btn-reintentar-fallidas')) {
+  $('#btn-reintentar-fallidas').addEventListener('click', async () => {
+    const btn = $('#btn-reintentar-fallidas');
+    const c = state.consulta;
+    if (!c || !c.job_id) return;
+    errorGeneral('');
+    btn.disabled = true;
+    btn.textContent = 'Reintentando…';
+    const { ok, status, data } = await api(`/api/job/${encodeURIComponent(c.job_id)}/reintentar`, { method: 'POST' });
+    if (status === 401) { location.href = '/login'; return; }
+    if (!ok || data.ok === false) {
+      errorGeneral(data.error || 'No se pudieron reintentar las fuentes fallidas.');
+      btn.disabled = false;
+      btn.textContent = 'Reintentar solo las fallidas';
+      return;
+    }
+    const nueva = (data.consulta && typeof data.consulta === 'object')
+      ? Object.assign({}, data.consulta)
+      : { job_id: data.job_id, status: 'pending', completadas: 0, total: c.total, porcentaje: 0 };
+    if (!['done', 'error'].includes(nueva.status)) {
+      nueva.fallidas = [];
+      nueva.puede_corregir = false;
+    }
+    state.consulta = nueva;
+    btn.disabled = false;
+    btn.textContent = 'Reintentar solo las fallidas';
+    pintarEstado();
+    sondear();
+  });
+}
 
-$('#btn-reintentar').addEventListener('click', async () => {
-  const btn = $('#btn-reintentar');
-  btn.disabled = true;
-  const listo = await reabrir();
-  btn.disabled = false;
-  if (!listo) return;
-  pintarEmpresa();
-  pintarDocumentos();
-  pintarReps();
-  irA('enviar');
-});
+if ($('#btn-corregir')) {
+  $('#btn-corregir').addEventListener('click', async () => {
+    if (!(await reabrir())) return;
+    pintarEmpresa();
+    pintarDocumentos();
+    pintarReps();
+    const c = state.consultaAnterior;
+    // Si el dato rechazado es de un representante (cédula, fecha), se abre ese paso
+    const empresa = String(state.datos.razon_social || '').trim().toUpperCase();
+    const deRep = c && (c.fallidas || []).some(f => f.causa === 'datos' && f.sujeto
+      && f.sujeto.trim().toUpperCase() !== empresa);
+    irA(deRep ? 'representantes' : 'empresa');
+  });
+}
+
+if ($('#btn-reintentar')) {
+  $('#btn-reintentar').addEventListener('click', async () => {
+    const btn = $('#btn-reintentar');
+    btn.disabled = true;
+    const listo = await reabrir();
+    btn.disabled = false;
+    if (!listo) return;
+    pintarEmpresa();
+    pintarDocumentos();
+    pintarReps();
+    irA('enviar');
+  });
+}
 
 function sondear() {
   clearTimeout(state.sondeo);
@@ -916,27 +997,47 @@ $('#btn-reps-continuar').addEventListener('click', async () => {
 async function guardarEnSilencio() {
   const datos = leerEmpresa();
   const reps = leerReps().filter(r => Object.keys(r).length);
-  const { ok, data } = await api('/api/postulacion', { method: 'PUT', json: { datos, representantes: reps } });
+  const { ok, status, data } = await api('/api/postulacion', { method: 'PUT', json: { datos, representantes: reps } });
+  if (status === 401) { location.href = '/login'; return false; }
   if (ok) { state.datos = data.datos || {}; state.reps = data.representantes || []; }
   else { state.datos = datos; state.reps = reps; }
+  return true;
 }
 
 // Cambio de paso desde los pasos de arriba, «← Volver» o el botón «Atrás» del navegador.
 // Hacia atrás siempre se puede; hacia adelante se guarda y valida como con «Guardar y continuar».
 async function navegar(destino, opciones = {}) {
   if (state.estado !== 'borrador' || !PASOS_EDITABLES.includes(destino) || destino === state.paso) return;
-  const desde = PASOS.indexOf(state.paso);
-  const hasta = PASOS.indexOf(destino);
-  limpiarErrores();
-  if (hasta < desde) {
-    if (state.paso !== 'enviar') await guardarEnSilencio();
-  } else if (!(await guardarBorrador())) {
-    // guardarBorrador ya llevó al paso con el error: se corrige la URL para que coincida
-    if (opciones.historial === false) history.replaceState({ paso: state.paso }, '', `#${state.paso}`);
+  if (state.navegando) {
+    state.destinoPendiente = { destino, opciones };
     return;
   }
-  if (destino === 'representantes') pintarReps();
-  irA(destino, opciones);
+  state.navegando = true;
+  try {
+    const desde = PASOS.indexOf(state.paso);
+    const hasta = PASOS.indexOf(destino);
+    limpiarErrores();
+    if (hasta < desde) {
+      if (state.paso !== 'enviar') {
+        const sigo = await guardarEnSilencio();
+        if (!sigo) return;
+      }
+    } else if (!(await guardarBorrador(opciones))) {
+      // guardarBorrador ya llevó al paso con el error: se corrige la URL para que coincida
+      if (opciones.historial === false) history.replaceState({ paso: state.paso }, '', `#${state.paso}`);
+      return;
+    }
+    if (destino === 'empresa') pintarEmpresa();
+    if (destino === 'representantes') pintarReps();
+    irA(destino, opciones);
+  } finally {
+    state.navegando = false;
+    const pend = state.destinoPendiente;
+    state.destinoPendiente = null;
+    if (pend && pend.destino !== state.paso) {
+      navegar(pend.destino, pend.opciones);
+    }
+  }
 }
 
 $$('[data-ir]').forEach(b => b.addEventListener('click', () => navegar(b.dataset.ir)));

@@ -753,7 +753,8 @@ def api_job_reintentar(job_id):
         nuevo = bus.lanzar_reintento(job_id)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
-    return jsonify({"job_id": nuevo, "ok": True})
+    db.actualizar_job_postulacion(job_id, nuevo)
+    return jsonify({"job_id": nuevo, "ok": True, "consulta": _estado_consulta(nuevo)})
 
 
 def _guardar_resultados_job(job: dict):
@@ -1241,7 +1242,14 @@ def _generar_reporte(job_id):
             print(f"[reporte] análisis financiero falló: {e}", flush=True)
             analisis_financiero = {"error": "No se pudo generar el análisis financiero."}
 
+    tiene_fallidas = bool(fuentes_error) or (
+        bool(empresa_reporte and any(f["estado"] == "no_consultada" for f in empresa_reporte["resultados"]))
+        or any(f["estado"] == "no_consultada" for rep in representantes_reporte for f in rep["resultados"])
+    )
+
     return render_template("reporte.html",
+        job_id=job_id,
+        tiene_fallidas=tiene_fallidas,
         nombre=nombre,
         tipo_documento=tipo_doc,
         numero_documento=num_doc,
