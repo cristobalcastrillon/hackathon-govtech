@@ -17,7 +17,11 @@ body { margin: 0; background: var(--s-bg, #f6f9fc); color: var(--s-navy, #0a2540
 .pasos { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 20px; counter-reset: paso; }
 .pasos li { flex: 1; font-size: 13px; color: var(--s-slate, #425466); padding-top: 10px;
   border-top: 3px solid var(--s-borde, #e3e8ee); counter-increment: paso; }
-.pasos li::before { content: counter(paso) ". "; }
+.pasos li button { all: unset; display: block; width: 100%; cursor: default; }
+.pasos li button::before { content: counter(paso) ". "; }
+.pasos li button:not(:disabled) { cursor: pointer; color: var(--s-blurple, #635bff); }
+.pasos li button:not(:disabled):hover { text-decoration: underline; }
+.pasos li button:focus-visible { outline: 2px solid var(--s-blurple, #635bff); outline-offset: 2px; border-radius: 4px; }
 .pasos li.hecho { border-color: var(--s-blurple, #635bff); }
 .pasos li.actual { border-color: var(--s-blurple, #635bff); color: var(--s-navy, #0a2540); font-weight: 600; }
 
