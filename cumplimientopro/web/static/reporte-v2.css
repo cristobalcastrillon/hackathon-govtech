@@ -1,40 +1,79 @@
 /* Reporte de debida diligencia, versión Forseti: el resultado arriba y el detalle desplegable abajo.
    Usa los tokens --o-* de tema-oscuro.css. */
-.rv-body { background: #000; }
-.rv { max-width: 1080px; margin: 0 auto; padding: 28px 28px 120px; color: var(--o-ink); font-feature-settings: "tnum"; }
+.rv-body { background: transparent; }
+.rv { max-width: 1080px; margin: 0 auto; padding: 28px 28px 120px; color: var(--o-ink); font-feature-settings: "tnum"; background: transparent; }
 
-.rv-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid var(--o-line); }
+.rv-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.11)); }
 .rv-marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -.03em; }
 .rv-marca em { font-style: normal; font-weight: 400; font-size: 14px; color: var(--o-ink-3); letter-spacing: 0; padding-left: 10px; border-left: 1px solid var(--o-line-2); }
 .rv-iso { width: 22px; height: 22px; fill: var(--o-accent); }
 .rv-meta { font: 500 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--o-ink-3); }
 
+/* ── Banner fotográfico editorial (solo pantalla; oculto al imprimir) ── */
+.rv-banner.colombia-banner.compacto {
+  min-height: 162px;
+  padding: 24px 28px;
+  margin: 22px 0 0;
+  border-radius: 14px;
+  border-color: var(--o-glass-line, rgba(255, 255, 255, 0.14));
+}
+.rv-banner.colombia-banner.compacto::before {
+  background: linear-gradient(90deg, rgba(8, 10, 13, 0.62) 0%, rgba(8, 10, 13, 0.28) 44%, rgba(8, 10, 13, 0.04) 100%);
+}
+.rv-banner.colombia-banner.compacto::after {
+  background: linear-gradient(180deg, rgba(8, 10, 13, 0.02) 0%, rgba(8, 10, 13, 0.18) 100%);
+}
+.rv-banner .colombia-banner-eyebrow {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(244, 244, 245, 0.88);
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.78);
+}
+.rv-banner .colombia-banner-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  color: var(--o-ink, #f4f4f5);
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.78);
+}
+.rv-banner .colombia-banner-sub {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: rgba(244, 244, 245, 0.92);
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.78);
+}
+
 /* ── Veredicto ── */
-.rv-veredicto { --n: var(--o-accent); --n-bg: rgba(0, 229, 153, .10);
-  position: relative; overflow: hidden; margin-top: 28px; padding: 34px 36px; border: 1px solid var(--o-line); border-radius: 18px;
-  background: radial-gradient(70% 120% at 100% 0%, var(--n-bg), transparent 70%), var(--o-panel); }
-.rv-n-medio { --n: var(--o-warn); --n-bg: rgba(245, 183, 74, .12); }
-.rv-n-alto, .rv-n-muy_alto { --n: var(--o-bad); --n-bg: rgba(248, 113, 113, .14); }
-.rv-n-incompleto { --n: var(--o-warn); --n-bg: rgba(245, 183, 74, .10); }
+.rv-veredicto { --n: var(--o-accent);
+  position: relative; overflow: hidden; margin-top: 24px; padding: 34px 36px;
+  border: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.11)); border-top: 3px solid var(--n); border-radius: 16px;
+  background: var(--o-glass, rgba(14, 15, 18, 0.62));
+  backdrop-filter: blur(12px) saturate(118%); -webkit-backdrop-filter: blur(12px) saturate(118%); }
+.rv-n-medio { --n: var(--o-warn); }
+.rv-n-alto, .rv-n-muy_alto { --n: var(--o-bad); }
+.rv-n-incompleto { --n: var(--o-warn); }
 .rv-v-cab { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
-.rv-eyebrow { margin: 0 0 10px; font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--o-ink-3); }
-.rv-nivel { margin: 0; font-size: clamp(40px, 6vw, 64px); font-weight: 600; letter-spacing: -.045em; line-height: 1; color: var(--n); }
+.rv-eyebrow { margin: 0 0 8px; font: 500 13px/1.3 var(--o-fuente); letter-spacing: 0; text-transform: none; color: var(--o-ink-2); }
+.rv-nivel { margin: 0; font-size: clamp(36px, 5.5vw, 56px); font-weight: 600; letter-spacing: -.04em; line-height: 1.05; color: var(--o-ink); }
 .rv-nivel::first-letter { text-transform: uppercase; }
-.rv-quien { margin: 14px 0 0; font-size: 15px; color: var(--o-ink-2); }
+.rv-quien { margin: 14px 0 0; font-size: 15px; color: var(--o-ink-2); font-variant-numeric: tabular-nums; }
 .rv-quien b { color: var(--o-ink); font-weight: 600; }
 
 .rv-escala { list-style: none; display: flex; gap: 4px; margin: 0; padding: 0; }
 .rv-escala li { min-width: 74px; padding: 22px 10px 8px; position: relative; font-size: 12px; color: var(--o-ink-3); text-align: center; }
 .rv-escala li::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 8px; border-radius: 4px; background: var(--o-surface-2); }
-.rv-escala .rv-e-bajo::before { background: rgba(0, 229, 153, .25); }
-.rv-escala .rv-e-medio::before { background: rgba(245, 183, 74, .25); }
-.rv-escala .rv-e-alto::before, .rv-escala .rv-e-muy_alto::before { background: rgba(248, 113, 113, .25); }
+.rv-escala .rv-e-bajo::before { background: rgba(47, 182, 124, .22); }
+.rv-escala .rv-e-medio::before { background: rgba(251, 191, 36, .22); }
+.rv-escala .rv-e-alto::before, .rv-escala .rv-e-muy_alto::before { background: rgba(248, 113, 113, .22); }
 .rv-escala li.activo { color: var(--o-ink); font-weight: 600; }
-.rv-escala li.activo::before { background: var(--n); box-shadow: 0 0 14px var(--n); }
+.rv-escala li.activo::before { background: var(--n); box-shadow: none; }
 
-.rv-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-top: 30px; border-top: 1px solid var(--o-line); }
+.rv-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 28px; border-top: 1px solid var(--o-line); }
 .rv-cifras div { padding: 18px 16px 0 0; font-size: 13px; color: var(--o-ink-3); }
-.rv-cifras b { display: block; font-size: 30px; font-weight: 500; letter-spacing: -.03em; color: var(--o-ink); margin-bottom: 2px; }
+.rv-cifras b { display: block; font-size: 30px; font-weight: 500; letter-spacing: -.03em; color: var(--o-ink); margin-bottom: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rv-cifras .ok b { color: var(--o-accent); }
 .rv-cifras .malo b { color: var(--o-bad); }
 .rv-cifras .alerta b { color: var(--o-warn); }
@@ -44,36 +83,40 @@
 .rv-hallazgos.chico { margin-top: 14px; }
 .rv-hallazgos .rpt-badge { flex: none; }
 
-.rv-analisis { margin-top: 28px; padding: 22px 24px; border-radius: 14px; background: rgba(0, 0, 0, .35); border: 1px solid var(--o-line); }
-.rv-analisis h2 { margin: 0 0 10px; font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--n); }
+.rv-analisis { margin-top: 28px; padding: 22px 24px; border-radius: 12px; background: var(--o-glass-2, rgba(20, 22, 26, 0.56)); border: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.10)); }
+.rv-analisis h2 { margin: 0 0 10px; font: 600 14px/1.3 var(--o-fuente); letter-spacing: -.01em; text-transform: none; color: var(--o-ink); }
 #rpt-ai-summary { white-space: pre-line; font-size: 15px; line-height: 1.65; color: var(--o-ink); }
 .rv-nota { margin: 12px 0 0; font-size: 13px; color: var(--o-warn); }
 
 /* El análisis financiero (include) conserva su diseño, con aire */
-.rv .rpt-section { margin-top: 24px; border: 1px solid var(--o-line); border-radius: 16px; padding: 26px 28px; background: var(--o-panel); }
+.rv .rpt-section { margin-top: 24px; border: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.11)); border-radius: 16px; padding: 26px 28px;
+  background: var(--o-glass, rgba(14, 15, 18, 0.62));
+  backdrop-filter: blur(12px) saturate(118%); -webkit-backdrop-filter: blur(12px) saturate(118%); }
 
 /* ── Detalle ── */
 .rv-detalle { margin-top: 44px; }
 .rv-d-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .rv-d-cab h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.02em; }
 .rv-d-cab p { margin: 0; font-size: 13px; color: var(--o-ink-3); }
-.rv-sujeto { padding: 20px 22px; border: 1px solid var(--o-line); border-radius: 16px; background: var(--o-panel); }
+.rv-sujeto { padding: 20px 22px; border: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.11)); border-radius: 16px;
+  background: var(--o-glass, rgba(14, 15, 18, 0.62));
+  backdrop-filter: blur(12px) saturate(118%); -webkit-backdrop-filter: blur(12px) saturate(118%); }
 .rv-sujeto + .rv-sujeto { margin-top: 14px; }
 .rv-sujeto h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; font-size: 16px; font-weight: 500; }
 .rv-sujeto h3 > span:nth-child(2), .rv-sujeto h3 > span:first-child:not(.rv-ico) { display: flex; flex-direction: column; gap: 2px; }
 .rv-sujeto h3 small { font-size: 13px; color: var(--o-ink-3); font-weight: 400; }
 .rv-sujeto h3 .rpt-badge { margin-left: auto; }
-.rv-ico { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--o-surface-2); color: var(--o-accent); }
+.rv-ico { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--o-glass-2, rgba(20, 22, 26, 0.64)); color: var(--o-accent); }
 .rv-ico svg { width: 20px; height: 20px; }
 
 .rv-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; align-items: start; }
-.rv-fuente { border: 1px solid var(--o-line); border-radius: 10px; background: var(--o-surface); }
+.rv-fuente { border: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.10)); border-radius: 10px; background: var(--o-glass-2, rgba(20, 22, 26, 0.54)); }
 .rv-fuente[open] { grid-column: 1 / -1; }
 .rv-fuente summary { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; list-style: none; font-size: 14px; }
 .rv-fuente summary::-webkit-details-marker { display: none; }
 .rv-fuente summary::after { content: "+"; margin-left: 6px; color: var(--o-ink-3); font-size: 16px; line-height: 1; }
 .rv-fuente[open] summary::after { content: "−"; }
-.rv-fuente summary:hover { background: var(--o-surface-2); border-radius: 10px; }
+.rv-fuente summary:hover { background: rgba(255, 255, 255, 0.05); border-radius: 10px; }
 .rv-fuente summary:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; border-radius: 10px; }
 .rv-lista { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-fuente .rpt-badge { flex: none; font-size: 11px; }
@@ -88,10 +131,12 @@
 .rv-captura { margin: 12px 0 0; }
 .rv-captura img { max-width: 100%; border-radius: 8px; border: 1px solid var(--o-line); }
 
-.rv-pie { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--o-line); font-size: 12px; line-height: 1.5; color: var(--o-ink-3); }
+.rv-pie { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.11)); font-size: 12px; line-height: 1.5; color: var(--o-ink-3); }
 
 @media (max-width: 640px) {
   .rv { padding: 18px 16px 110px; }
+  .rv-banner.colombia-banner.compacto { min-height: 128px; padding: 18px 18px; }
+  .rv-banner .colombia-banner-title { font-size: 18px; }
   .rv-veredicto { padding: 24px 20px; }
   .rv-escala { width: 100%; }
   .rv-escala li { flex: 1; min-width: 0; }
@@ -103,38 +148,41 @@
 
 .rv-limpio { flex: none; font-size: 12px; color: var(--o-accent); }
 .rv-limpio::before { content: "✓ "; }
-html.reporte-html:has(.rv-body), .rv-body { background: #000 !important; }
+html.reporte-html:has(.rv-body) { background: var(--o-bg, #000); }
+.rv-body { background: transparent !important; }
 .rv-analisis .rpt-executive-summary { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; white-space: pre-line; font-size: 15px; line-height: 1.65; color: var(--o-ink); }
 .rv-origen { margin-top: 8px !important; font-size: 12px; color: var(--o-ink-3); }
 
-/* Impresión / PDF: igual que en pantalla, con fondo negro. Sin margen de página (el navegador lo
-   pintaría en blanco): el aire lo pone el propio reporte. Hay que forzar los colores de fondo,
-   porque por defecto el navegador no imprime fondos. */
+/* Impresión / PDF: hoja blanca editorial limpia, sin foto de fondo ni blur. */
 @media print {
-  @page { size: A4; margin: 0; }
-  /* tema-oscuro.css pasa el tema a claro al imprimir; el reporte vuelve a sus colores de pantalla
-     (html.reporte-html pesa más que :root). */
+  @page { size: A4; margin: 12mm 10mm 14mm; }
   html.reporte-html {
-    color-scheme: dark;
-    --o-bg: #000000; --o-panel: #0a0a0b; --o-surface: #111214; --o-surface-2: #18191c;
-    --o-line: #26282c; --o-line-2: #3a3d42;
-    --o-ink: #f4f4f5; --o-ink-2: #a1a1aa; --o-ink-3: #71717a;
-    --o-accent: #00e599;
-    --o-ok: #34d399; --o-ok-bg: rgba(52, 211, 153, .12); --o-warn: #fbbf24; --o-warn-bg: rgba(251, 191, 36, .12);
-    --o-bad: #f87171; --o-bad-bg: rgba(248, 113, 113, .12); --o-info: #93c5fd; --o-info-bg: rgba(147, 197, 253, .12);
+    color-scheme: light;
+    --o-bg: #ffffff; --o-panel: #ffffff; --o-surface: #ffffff; --o-surface-2: #f4f4f5;
+    --o-glass: #ffffff; --o-glass-2: #f4f4f5; --o-glass-strong: #ffffff; --o-glass-bar: #ffffff; --o-glass-line: #e4e4e7;
+    --o-line: #e4e4e7; --o-line-2: #d4d4d8;
+    --o-ink: #09090b; --o-ink-2: #52525b; --o-ink-3: #71717a;
+    --o-accent: #007a52;
+    --o-ok: #15803d; --o-ok-bg: #f0fdf4; --o-warn: #92400e; --o-warn-bg: #fffbeb;
+    --o-bad: #b91c1c; --o-bad-bg: #fef2f2; --o-info: #1d4ed8; --o-info-bg: #eff6ff;
   }
-  html, html.reporte-html, body, .rv-body, .reporte-body { background: #000 !important; color: var(--o-ink) !important; }
+  body[data-foto]::before, body[data-foto]::after, .colombia-banner, .colombia-banner-bg, .rv-banner, .no-print { display: none !important; }
+  html, html.reporte-html, body, .rv-body, .reporte-body { background: #ffffff !important; color: #09090b !important; }
   html, body, body * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-  .rv { max-width: none; padding: 12mm 12mm 14mm; color: var(--o-ink); }
-  .rv-veredicto { background: radial-gradient(70% 120% at 100% 0%, var(--n-bg), transparent 70%), var(--o-panel) !important; }
-  .rv-sujeto, .rv .rpt-section { background: var(--o-panel) !important; }
-  .rv-fuente { background: var(--o-surface) !important; }
+  .rv { max-width: none; padding: 0; color: #09090b; background: #ffffff !important; }
+  .rv-veredicto, .rv-sujeto, .rv .rpt-section, .rv-fuente, .rv-analisis {
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+  .rv-veredicto { border: 1px solid #d4d4d8 !important; border-top: 3px solid var(--n) !important; }
+  .rv-sujeto, .rv .rpt-section, .rv-fuente { border: 1px solid #e4e4e7 !important; }
   .rv-fuente, .rv-sujeto, .rv-veredicto { break-inside: avoid; }
   .rv-fuente summary::after { display: none; }
-  .rv-cuerpo, #rpt-ai-summary, .rv-analisis .rpt-executive-summary { color: var(--o-ink-2) !important; }
-  .rv-quien b, .rv-cifras b, .rv-sujeto h3 { color: var(--o-ink) !important; }
-  .rv-cifras .ok b { color: var(--o-accent) !important; }
+  .rv-cuerpo, #rpt-ai-summary, .rv-analisis .rpt-executive-summary { color: #27272a !important; }
+  .rv-quien b, .rv-cifras b, .rv-sujeto h3, .rv-nivel { color: #09090b !important; }
+  .rv-cifras .ok b { color: var(--o-ok) !important; }
   .rv-cifras .malo b { color: var(--o-bad) !important; }
   .rv-cifras .alerta b { color: var(--o-warn) !important; }
-  .rv-nivel { color: var(--n) !important; }
 }

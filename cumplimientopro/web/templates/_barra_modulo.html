@@ -5,26 +5,27 @@
 {%- from "_logo.html" import isotipo -%}
 {%- set s = nav_sesion() -%}
 <style>
-  .bm-nav { position: sticky; top: 0; z-index: 40; background: rgba(0, 0, 0, .78); border-bottom: 1px solid var(--o-line, #1f2125);
-    backdrop-filter: saturate(150%) blur(12px); -webkit-backdrop-filter: saturate(150%) blur(12px);
+  .bm-nav { position: sticky; top: 0; z-index: 40; background: var(--o-glass-bar, rgba(9, 10, 13, .68)); border-bottom: 1px solid var(--o-glass-line, rgba(255, 255, 255, .11));
+    backdrop-filter: blur(12px) saturate(118%); -webkit-backdrop-filter: blur(12px) saturate(118%);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     transition: background-color .28s ease, border-color .28s ease, box-shadow .28s ease; }
-  .bm-nav.nav-scrolled { background: rgba(9, 11, 14, .94); border-bottom-color: var(--o-line-2, #33363b); box-shadow: 0 10px 28px -18px rgba(0, 0, 0, .88); }
+  .bm-nav.nav-scrolled { background: var(--o-glass-strong, rgba(12, 13, 16, .82)); border-bottom-color: var(--o-line-2, #33363b); box-shadow: 0 10px 28px -18px rgba(0, 0, 0, .88); }
   .bm-in { max-width: 1216px; margin: 0 auto; padding: 0 32px; height: 64px; display: flex; align-items: center; gap: 40px; box-sizing: border-box; }
   .bm-marca { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.04em; color: var(--o-ink, #f4f4f5) !important; text-decoration: none !important; flex: none; }
-  .bm-marca svg { width: 24px; height: 24px; fill: #2fb67c; flex: none; }
+  .bm-marca svg { width: 24px; height: 24px; fill: var(--o-accent, #2fb67c); flex: none; }
   .bm-mod { font-size: 13px; font-weight: 500; color: var(--o-ink-2, #a1a1aa); margin-left: -26px; white-space: nowrap; }
   .bm-tabs { display: flex; gap: 4px; font-size: 14px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .bm-tabs::-webkit-scrollbar { display: none; }
   .bm-tabs a { padding: 7px 12px; border-radius: 8px; color: var(--o-ink-2, #a1a1aa) !important; text-decoration: none !important; white-space: nowrap; font-weight: 400; transition: color .15s, background .15s; }
   .bm-tabs a:hover { color: var(--o-ink, #f4f4f5) !important; }
-  .bm-tabs a.activo { background: var(--o-surface, #111214); color: var(--o-ink, #f4f4f5) !important; box-shadow: inset 0 0 0 1px var(--o-line-2, #33363b); }
+  .bm-tabs a.activo { background: var(--o-glass-2, rgba(20, 21, 25, .68)); color: var(--o-ink, #f4f4f5) !important; box-shadow: inset 0 0 0 1px var(--o-glass-line, rgba(255, 255, 255, .14)); }
   .bm-sesion { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 14px; }
   .bm-sesion form { margin: 0; }
   .bm-cambiar { font-size: 13px; color: var(--o-ink-2, #a1a1aa) !important; white-space: nowrap; text-decoration: none !important; }
   .bm-entrar { display: inline-flex; align-items: center; height: 36px; padding: 0 15px; border-radius: 8px; border: 1px solid var(--o-line-2, #33363b); color: var(--o-ink, #f4f4f5) !important; font-size: 13.5px; font-weight: 600; text-decoration: none !important; }
   @media (max-width: 1024px) { .bm-mod, .bm-cambiar { display: none; } .bm-in { gap: 16px; } .bm-tabs { flex: 1; } }
   @media (max-width: 720px) { .bm-in { flex-wrap: wrap; height: auto; padding: 12px 16px 10px; } .bm-tabs { order: 3; flex-basis: 100%; } }
+  @media print { .bm-nav { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; } }
 </style>
 <header class="bm-nav vt-nav">
   <div class="bm-in">

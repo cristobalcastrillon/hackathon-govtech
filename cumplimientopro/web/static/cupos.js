@@ -1,8 +1,13 @@
-/* Pantalla de cupos por rubro (bloque B2). Habla con /api/caps, /api/actors y /api/needs; utilitarios en cupos_comun.js. */
+/* Pantalla de cupos por rubro. Habla con /api/caps, /api/actors y /api/needs; utilitarios en cupos_comun.js. */
 "use strict";
 
 let VISTA = null;
 const abiertos = new Set();
+
+function nombreRubro(id) {
+  const r = VISTA && VISTA.rubros ? VISTA.rubros.find((x) => x.rubro_id === id) : null;
+  return r ? r.nombre : id;
+}
 
 async function operar(metodo, url, cuerpo, exito) {
   try {
@@ -33,8 +38,8 @@ function pintar() {
     ["Necesidad verificada", plata(t.necesidad), `cobertura ${pct(t.cobertura_pct)}`],
     ["Obligado", plata(t.obligado), "reservado + comprometido + ejecutado"],
     ["Disponible para asignar", plata(t.disponible), "con los topes vigentes"],
-    ["Déficit", plata(t.deficit), t.deficit ? "rubros en FROZEN_DEFICIT" : "ningún rubro por encima de su tope"],
-    ["Reserva sin destino", plata(t.reserva_vigente), "plata que ningún rubro necesita"],
+    ["Déficit", plata(t.deficit), t.deficit ? "rubros en déficit congelado" : "ningún rubro por encima de su tope"],
+    ["Reserva sin destino", plata(t.reserva_vigente), "recursos sin necesidad asignada"],
   ]
     .map(([l, val, n]) => `<div class="card"><div class="lbl">${esc(l)}</div><div class="val">${esc(val)}</div><div class="nota">${esc(n)}</div></div>`)
     .join("");
@@ -77,8 +82,8 @@ function pintarRubros() {
     const flecha = Math.abs(cambio) < 0.05 ? "" : `<div class="${cambio > 0 ? "sube" : "baja"}" style="font-size:11px">${cambio > 0 ? "▲" : "▼"} ${NUM(1).format(Math.abs(cambio))} pp</div>`;
     const cobertura = Math.min(100, r.cobertura_pct);
     filas.push(`<tr class="rubro" data-id="${esc(r.rubro_id)}" tabindex="0" aria-expanded="${abiertos.has(r.rubro_id)}">
-      <td><b>${esc(r.nombre)}</b><div class="muted">${esc(r.rubro_id)}${r.es_obra_civil ? " · obra civil" : ""} · política ${pct(r.peso_politica_pct, 0)}</div>
-        ${r.proyectos && r.proyectos.n ? `<a class="muted" href="/libro?rubro=${encodeURIComponent(r.rubro_id)}" onclick="event.stopPropagation()">${r.proyectos.n} procesos SECOP II · ${plata(r.proyectos.precio_base)}</a>` : ""}</td>
+      <td><b>${esc(r.nombre)}</b><div class="muted">${r.es_obra_civil ? "Obra civil · " : ""}Política ${pct(r.peso_politica_pct, 0)}</div>
+        ${r.proyectos && r.proyectos.n ? `<a class="muted" href="/libro?rubro=${encodeURIComponent(r.rubro_id)}" onclick="event.stopPropagation()">${plural(r.proyectos.n, "proceso SECOP II", "procesos SECOP II")} · ${plata(r.proyectos.precio_base)}</a>` : ""}</td>
       <td><span class="chip ${esc(p.banda)}">${esc(p.banda)} · ${NUM(1).format(p.puntaje)}</span><div class="muted">diagnóstico ${esc(r.banda_diagnostico || "—")}</div></td>
       <td class="n">${plata(r.necesidad)}${r.necesidad_fase !== r.necesidad ? `<div class="muted">fase ${plata(r.necesidad_fase)}</div>` : ""}</td>
       <td class="n">${plata(r.obligado)}<div class="barra" title="${pct(r.cobertura_pct)}"><i style="width:${cobertura}%"></i></div><div class="muted">${pct(r.cobertura_pct)}</div></td>
@@ -122,7 +127,7 @@ function detalleRubro(r) {
       ${r.variables.estimadas ? `<div class="muted">Urgencia, severidad y vulnerabilidad son semillas del diagnóstico (estimadas).</div>` : ""}
       <h2 style="font-size:13px;margin-top:8px">Pertenencia a cada conjunto</h2>${pert || '<div class="muted">Necesidad cubierta.</div>'}
       <h2 style="font-size:13px;margin-top:8px">Propuesta</h2>
-      <div>Le tocaría ${plata(r.propuesta.agregado)} de la plata libre (${pct(r.propuesta.pct_plata_libre)}), quedando con ${plata(r.propuesta.tope)} (${pct(r.propuesta.pct_total)} del total) y estado ${esc(NOMBRE_ESTADO[r.propuesta.estado])}.</div>
+      <div>Le correspondería ${plata(r.propuesta.agregado)} del saldo libre (${pct(r.propuesta.pct_plata_libre)}), quedando con ${plata(r.propuesta.tope)} (${pct(r.propuesta.pct_total)} del total) y estado ${esc(NOMBRE_ESTADO[r.propuesta.estado])}.</div>
     </div></div></td></tr>`;
 }
 
@@ -181,8 +186,8 @@ function ajustarFormAporte() {
 function pintarActores() {
   $("t-actores").innerHTML = VISTA.actores
     .map((a) => {
-      const dir = Object.entries(a.dirigido || {}).map(([k, x]) => `${plata(x)} a ${esc(k)}`).join("<br>") || "—";
-      return `<tr><td>${esc(a.nombre)}<div class="muted">${esc(a.tipo)} · ${esc(a.actor_id)}</div></td><td class="n">${plata(a.general)}</td><td class="n">${dir}</td></tr>`;
+      const dir = Object.entries(a.dirigido || {}).map(([k, x]) => `${plata(x)} a ${esc(nombreRubro(k))}`).join("<br>") || "—";
+      return `<tr><td>${esc(a.nombre)}<div class="muted">${esc(NOMBRE_TIPO_ACTOR[a.tipo] || a.tipo)} · ${esc(a.actor_id)}</div></td><td class="n">${plata(a.general)}</td><td class="n">${dir}</td></tr>`;
     })
     .join("");
 }
@@ -198,7 +203,7 @@ function pintarAsignaciones() {
       const estado = a.estado === "RESERVED" ? "Reservada" : a.estado === "CLOSED" ? `Cerrada en ${plata(a.monto_final)}` : "Cancelada";
       const rem = a.remanente ? `<div class="sube" style="font-size:11px">${plata(a.remanente)} volvieron al cupo</div>` : "";
       const boton = a.estado === "RESERVED" ? `<button class="btn btn-sec btn-pq" data-permiso="cerrar_reserva" data-cerrar="${esc(a.asignacion_id)}" data-monto="${a.monto}">Cerrar</button>` : "";
-      return `<tr><td>${esc(a.asignacion_id)}${a.simulado ? ' <span class="chip e-BLOCKED_CAP">simulada</span>' : ""}</td><td>${esc(a.rubro_id)}</td><td class="n">${plata(a.monto)}</td>
+      return `<tr><td>${esc(a.asignacion_id)}${a.simulado ? ' <span class="chip e-BLOCKED_CAP">simulada</span>' : ""}</td><td>${esc(nombreRubro(a.rubro_id))}</td><td class="n">${plata(a.monto)}</td>
         <td>${esc(a.descripcion)}${a.proveedor_nit ? `<div class="muted">NIT ${esc(a.proveedor_nit)}</div>` : ""}</td><td>${esc(a.municipio_divipola || "—")}</td><td>${estado}${rem}</td><td>${boton}</td></tr>`;
     })
     .join("");
@@ -229,7 +234,7 @@ function pintarNecesidades() {
     .map((n) => {
       const estado = n.estado === "PENDIENTE" ? `<button class="btn btn-am btn-pq" data-permiso="verificar_necesidad" data-verificar="${esc(n.necesidad_id)}">Verificar (UNGRD)</button>` : `<span class="chip e-ACTIVE">Verificada</span>`;
       const misma = n.verificacion && n.verificacion.misma_persona ? '<div class="baja" style="font-size:11px">La verificó la misma persona que la registró</div>' : "";
-      return `<div class="nec"><div><b>${esc(n.necesidad_id)}</b> · ${esc(n.rubro_id)} · <b>${plata(n.monto)}</b>${n.municipio_divipola ? ` · ${esc(n.municipio_divipola)}` : ""}<div class="muted">${esc(n.descripcion)}</div>${misma}</div><div>${estado}</div></div>`;
+      return `<div class="nec"><div><b>${esc(n.necesidad_id)}</b> · ${esc(nombreRubro(n.rubro_id))} · <b>${plata(n.monto)}</b>${n.municipio_divipola ? ` · ${esc(n.municipio_divipola)}` : ""}<div class="muted">${esc(n.descripcion)}</div>${misma}</div><div>${estado}</div></div>`;
     })
     .join("")}</div>`;
   document.querySelectorAll("[data-verificar]").forEach((b) => {
@@ -244,7 +249,7 @@ async function cargarEventos() {
     $("t-eventos").innerHTML = d.eventos
       .map((e) => `<tr><td class="n">${e.seq}</td><td style="white-space:nowrap">${esc(String(e.creado).replace("T", " ").slice(0, 19))}</td>
         <td>${esc(NOMBRE_EVENTO[e.tipo] || e.tipo)}${e.payload && e.payload.simulado ? ' <span class="chip e-BLOCKED_CAP">simulado</span>' : ""}</td>
-        <td><span class="muted">${esc(e.tipo_ledger)}</span></td><td>${esc(e.usuario)}</td><td>${resumenEvento(e)}</td><td class="hash" title="${esc(e.hash)}">${esc(e.hash.slice(0, 12))}…</td></tr>`)
+        <td><span class="muted">${esc(NOMBRE_ETAPA[e.tipo_ledger] || e.tipo_ledger)}</span></td><td>${esc(e.usuario)}</td><td>${resumenEvento(e)}</td><td class="hash" title="${esc(e.hash)}">${esc(e.hash.slice(0, 12))}…</td></tr>`)
       .join("");
   } catch (e) {
     aviso(textoError(e), "err");
@@ -279,7 +284,7 @@ function iniciar() {
     if (cuerpo.tipo_aporte === "DIRIGIDO") cuerpo.rubro_id = $("ap-rubro").value;
     if ($("ap-actor").value) cuerpo.actor_id = $("ap-actor").value;
     if (retiro) {
-      if (!cuerpo.actor_id) throw { message: "Elija el actor que retira la plata" };
+      if (!cuerpo.actor_id) throw { message: "Elija el actor que retira los recursos" };
       cuerpo.motivo = $("ap-motivo").value;
       return ["POST", "/api/actors/withdrawals", cuerpo, "Retiro registrado: los topes se ajustaron con los % vigentes"];
     }
@@ -312,7 +317,7 @@ function iniciar() {
       municipio_divipola: $("nd-mpio").value || null,
       descripcion: $("nd-desc").value,
     },
-    "Necesidad registrada como PENDIENTE: falta la verificación de la UNGRD",
+    "Necesidad registrada como pendiente: falta la verificación de la UNGRD",
   ]);
 
   enviar("f-parametros", () => {

@@ -4,21 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Postulaciones</title>
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213r">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 <style>
   .contenedor { max-width: 1100px; }
   table.lista { width: 100%; border-collapse: collapse; font-size: 14px; }
-  .lista th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em;
-    color: var(--o-ink-2); padding: 8px 10px; border-bottom: 1px solid var(--s-borde); }
-  .lista td { padding: 10px; border-bottom: 1px solid var(--s-borde); vertical-align: top; transition: background-color .16s ease; }
-  .lista tbody tr:hover td { background: var(--o-surface-2); }
-  .lista .sec { color: var(--o-ink-2); font-size: 12px; }
-  .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600;
-    background: var(--s-bg); color: var(--o-ink-2); transition: filter .18s ease, box-shadow .18s ease; }
+  .lista th { text-align: left; font-size: 12.5px; font-weight: 600; background: rgba(24, 25, 28, 0.45);
+    color: var(--o-ink-2); padding: 10px 12px; border-bottom: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.11)); }
+  .lista td { padding: 11px 12px; border-bottom: 1px solid var(--o-glass-line, rgba(255, 255, 255, 0.08)); vertical-align: top; transition: background-color .16s ease; }
+  .lista tbody tr:hover td { background: rgba(255, 255, 255, 0.05); }
+  .lista .sec { color: var(--o-ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    background: var(--o-surface-2); color: var(--o-ink-2); white-space: nowrap; transition: filter .18s ease, box-shadow .18s ease; }
   .chip.enviada { background: var(--o-surface-2); color: var(--o-accent); }
   .chip.done { background: var(--o-ok-bg); color: var(--o-ok); }
   .chip.error { background: var(--o-bad-bg); color: var(--o-bad); }
@@ -28,7 +28,7 @@
 <link rel="stylesheet" href="/static/carga.css?v=20261213b">
 <script defer src="/static/carga.js?v=20261213a"></script>
 </head>
-{% from "_logo.html" import isotipo %}<body>
+{% from "_logo.html" import isotipo %}<body data-foto="nacion">
 <header class="barra">
   <div class="marca">{{ isotipo("iso-marca") }}Forseti <span>Postulaciones de proveedores</span></div>
   <div class="sesion">
@@ -90,7 +90,8 @@ async function cargar() {
   }
   for (const p of lista) {
     const tr = filas.insertRow();
-    celda(tr, p.empresa, 'NIT ' + (p.nit || '—') + ' · ' + p.representantes + ' representante(s)');
+    const nRep = Number(p.representantes || 0);
+    celda(tr, p.empresa, 'NIT ' + (p.nit || '—') + ' · ' + nRep + (nRep === 1 ? ' representante' : ' representantes'));
     celda(tr, p.contacto, p.email);
     const est = celda(tr, '', p.enviada ? 'Enviada ' + fecha(p.enviada) : 'Creada ' + fecha(p.creada));
     const sec = est.querySelector('.sec');
@@ -105,13 +106,17 @@ async function cargar() {
     if (c && c.fallidas && c.fallidas.length) {
       const d = document.createElement('div');
       d.className = 'sec';
-      d.textContent = c.fallidas.length + ' fuente(s) sin consultar: ' + [...new Set(c.fallidas.map(f => f.fuente))].join(', ');
+      const nf = c.fallidas.length;
+      d.textContent = nf + (nf === 1 ? ' fuente sin consultar: ' : ' fuentes sin consultar: ') + [...new Set(c.fallidas.map(f => f.fuente))].join(', ');
       ver.appendChild(d);
     }
     if (p.intentos_anteriores && p.intentos_anteriores.length) {
       const d = document.createElement('div');
       d.className = 'sec';
-      d.textContent = p.intentos_anteriores.length + ' verificación(es) anterior(es) fallida(s), reabierta(s) por el proveedor';
+      const ni = p.intentos_anteriores.length;
+      d.textContent = ni === 1
+        ? '1 verificación anterior fallida, reabierta por el proveedor'
+        : ni + ' verificaciones anteriores fallidas, reabiertas por el proveedor';
       ver.appendChild(d);
     }
     const acc = tr.insertCell();

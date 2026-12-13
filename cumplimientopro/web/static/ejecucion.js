@@ -1,4 +1,4 @@
-/* Contratos (bloque B2): portal de la empresa (/portal) y PMO de la entidad (/ejecucion).
+/* Contratos: portal de la empresa (/portal) y PMO de la entidad (/ejecucion).
    Usa los utilitarios de cupos_comun.js ($, esc, plata, NUM, api, aviso, textoError, cargarYo, puede). */
 "use strict";
 
@@ -47,7 +47,7 @@ const FRAC = {
 const sinFrac = (y) => !y.fraccionamiento || ["NO_REQUIERE", "APROBADA"].includes(y.fraccionamiento.estado);
 const adjudicable = (y) => (y.aval.estado === "NO_REQUIERE" || y.aval.estado === "APROBADA") && sinFrac(y);
 const textoFrac = (f) =>
-  `Posible fraccionamiento: la entidad ya le dio a esta empresa ${f.contratos.length} contrato(s) de lo mismo en ${f.ventana_dias} días; con este suman ${pesos(f.total)} y pasan ${f.umbral_nombre} (${pesos(f.umbral_valor)}), aunque ninguno la pasa solo.`;
+  `Posible fraccionamiento: la entidad ya le dio a esta empresa ${plural(f.contratos.length, "contrato", "contratos")} de lo mismo en ${plural(f.ventana_dias, "día", "días")}; con este suman ${pesos(f.total)} y pasan ${f.umbral_nombre} (${pesos(f.umbral_valor)}), aunque ninguno la pasa solo.`;
 const chip = ([texto, clase]) => `<span class="chip ${clase}">${esc(texto)}</span>`;
 const tile = (nombre, valor, nota) =>
   `<div class="ej-kpi"><span class="ej-kpi-n">${esc(nombre)}</span><b>${esc(valor)}</b>${nota ? `<span class="muted">${esc(nota)}</span>` : ""}</div>`;
@@ -93,7 +93,15 @@ async function recargarLista() {
 
 function resumen(t) {
   const sem = t.por_semaforo || {};
-  const partes = ["ATRASADO", "EN_RIESGO", "AL_DIA", "FINALIZADO"].filter((k) => sem[k]).map((k) => `${sem[k]} ${SEMAFORO_PMO[k][0].slice(2).toLowerCase()}`);
+  const semTexto = {
+    ATRASADO: ["atrasado", "atrasados"],
+    EN_RIESGO: ["en riesgo", "en riesgo"],
+    AL_DIA: ["al día", "al día"],
+    FINALIZADO: ["finalizado", "finalizados"],
+  };
+  const partes = ["ATRASADO", "EN_RIESGO", "AL_DIA", "FINALIZADO"]
+    .filter((k) => sem[k])
+    .map((k) => plural(sem[k], semTexto[k][0], semTexto[k][1]));
   return `<div class="ej-kpis">
     ${tile("Contratos", NUM(0).format(t.contratos), partes.join(" · "))}
     ${tile("Valor contratado", plata(t.valor), pesos(t.valor))}
@@ -148,7 +156,7 @@ function pintarLista() {
     return;
   }
   $("panel-auditar").hidden = false;
-  $("n-auditar").textContent = `· ${d.por_auditar.length} avance(s), ${d.cierres.length} cierre(s) y ${(d.precios_por_avalar || []).length} factura(s) con alerta`;
+  $("n-auditar").textContent = `· ${plural(d.por_auditar.length, "avance", "avances")}, ${plural(d.cierres.length, "cierre", "cierres")} y ${plural((d.precios_por_avalar || []).length, "factura con alerta", "facturas con alerta")}`;
   $("t-auditar").innerHTML =
     d.por_auditar
       .map(
@@ -170,13 +178,13 @@ function pintarLista() {
       : "");
   $("panel-avalar").hidden = false;
   const fracs = d.por_avalar_fraccionamiento || [];
-  $("n-avalar").textContent = `· ${d.por_avalar.length} postulación(es) · ${fracs.length} posible(s) fraccionamiento(s)`;
+  $("n-avalar").textContent = `· ${plural(d.por_avalar.length, "postulación", "postulaciones")} · ${plural(fracs.length, "posible fraccionamiento", "posibles fraccionamientos")}`;
   $("avalar").innerHTML =
     (fracs.length ? `<h3>Posibles fraccionamientos</h3>${fracs.map(htmlAvalarFrac).join("")}<h3>Postulaciones con alertas</h3>` : "") +
     (d.por_avalar.map(htmlAvalar).join("") || '<p class="muted">Ninguna postulación espera aval.</p>');
   aplicarPermisos($("avalar"));
   $("panel-adjudicar").hidden = false;
-  $("n-adjudicar").textContent = `· ${d.por_adjudicar.length} proceso(s)`;
+  $("n-adjudicar").textContent = `· ${plural(d.por_adjudicar.length, "proceso", "procesos")}`;
   $("adjudicar").innerHTML = d.por_adjudicar.map(htmlAdjudicar).join("") || '<p class="muted">Ningún proceso con postulaciones pendientes.</p>';
   aplicarPermisos($("adjudicar"));
   // Sin empresa adjudicable (aval pendiente o negado) no se adjudica, aunque el grupo tenga el permiso.
@@ -204,14 +212,14 @@ function pintarIntegridad(ig) {
   const panel = $("panel-integridad");
   if (!panel || !ig) return;
   panel.hidden = false;
-  $("n-integridad").textContent = `· ${ig.duplicados.length} proceso(s) publicados más de una vez · ${ig.bloqueos_total} intento(s) bloqueado(s)`;
+  $("n-integridad").textContent = `· ${plural(ig.duplicados.length, "proceso publicado más de una vez", "procesos publicados más de una vez")} · ${plural(ig.bloqueos_total, "intento bloqueado", "intentos bloqueados")}`;
   const kpis = `<div class="ej-kpis">
-    ${tile("Procesos publicados más de una vez", NUM(0).format(ig.duplicados.length), `${NUM(0).format(ig.procesos_repetidos)} publicaciones en SECOP II: se contratan una vez`)}
+    ${tile("Procesos publicados más de una vez", NUM(0).format(ig.duplicados.length), `${plural(ig.procesos_repetidos, "publicación", "publicaciones")} en SECOP II: se contratan una vez`)}
     ${tile("Intentos bloqueados", NUM(0).format(ig.bloqueos_total), "cada uno queda como evento encadenado en el libro")}
   </div>
   <ul class="ej-reglas" aria-label="Reglas del libro">${REGLAS_LIBRO.map(
     ([k, texto]) =>
-      `<li><b>${esc(ig.reglas[k] || k)}</b><span class="muted">${esc(texto)}</span><span class="ej-reglas-n${ig.por_regla[k] ? " hay" : ""}">${NUM(0).format(ig.por_regla[k] || 0)} <span class="muted">bloqueado(s)</span></span></li>`,
+      `<li><b>${esc(ig.reglas[k] || k)}</b><span class="muted">${esc(texto)}</span><span class="ej-reglas-n${ig.por_regla[k] ? " hay" : ""}">${NUM(0).format(ig.por_regla[k] || 0)} <span class="muted">${(ig.por_regla[k] || 0) === 1 ? "bloqueado" : "bloqueados"}</span></span></li>`,
   ).join("")}</ul>`;
   const dup = ig.duplicados
     .map((g) => {
@@ -219,7 +227,7 @@ function pintarIntegridad(ig) {
       const lista = g.proyectos
         .map(
           (x) =>
-            `<li><b>${esc(x.referencia || x.proyecto_id)}</b> <span class="muted">${esc(x.proyecto_id)} · ${esc(x.estado || "")}${x.fecha_publicacion ? ` · ${esc(fechaCorta(x.fecha_publicacion))}` : ""}${x.postulantes ? ` · ${x.postulantes} postulada(s)` : ""}</span>${x.contrato_id ? ` <button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}">${esc(x.contrato_id)}</button>` : ""}</li>`,
+            `<li><b>${esc(x.referencia || x.proyecto_id)}</b> <span class="muted">${esc(x.proyecto_id)} · ${esc(x.estado || "")}${x.fecha_publicacion ? ` · ${esc(fechaCorta(x.fecha_publicacion))}` : ""}${x.postulantes ? ` · ${plural(x.postulantes, "postulada", "postuladas")}` : ""}</span>${x.contrato_id ? ` <button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}">${esc(x.contrato_id)}</button>` : ""}</li>`,
         )
         .join("");
       return `<tr><td><ul class="ej-gemelos">${lista}</ul></td><td>${esc(p0.entidad || "")}<br><span class="muted">${esc(corto(p0.descripcion, 110))}</span></td>
@@ -240,7 +248,7 @@ function pintarIntegridad(ig) {
       <tbody>${dup || '<tr><td colspan="4" class="muted">Ningún proceso repetido.</td></tr>'}</tbody></table></div>
     </details>
     <h3>Intentos bloqueados</h3>
-    <p class="muted">Cada intento que una regla bloqueó queda como evento encadenado (BLOQUEO_REGISTRADO), una vez por persona, regla y objeto. No se muestran correos.</p>
+    <p class="muted">Cada intento que una regla bloqueó queda como evento encadenado en el registro, una vez por persona, regla y objeto. No se muestran correos.</p>
     <div class="tabla-wrap"><table><thead><tr><th>Fecha</th><th>Regla</th><th>Qué pasó</th><th>Contrato o proceso</th><th>Quién</th><th class="n">Evento</th></tr></thead>
     <tbody>${bloqueos || '<tr><td colspan="6" class="muted">Ningún intento bloqueado.</td></tr>'}</tbody></table></div>
     <h3>Verificar una factura</h3>
@@ -257,7 +265,7 @@ function pintarConciliacion(cn) {
   panel.hidden = false;
   const R = cn.resumen;
   const T = R.totales;
-  $("n-conciliacion").textContent = `· ${R.cuadran} de ${R.contratos} contrato(s) cuadran · ${R.alertas} diferencia(s)`;
+  $("n-conciliacion").textContent = `· ${NUM(0).format(R.cuadran)} de ${plural(R.contratos, "contrato", "contratos")} ${R.cuadran === 1 ? "cuadra" : "cuadran"} · ${plural(R.alertas, "diferencia", "diferencias")}`;
   const kpis = `<div class="ej-kpis">
     ${tile("Contratos que cuadran", `${NUM(0).format(R.cuadran)} de ${NUM(0).format(R.contratos)}`, "contratado, facturado, recibido y pagado")}
     ${tile("Diferencias", NUM(0).format(R.alertas), "lo que no cuadra o pide revisión")}
@@ -332,7 +340,7 @@ function htmlAvalarFrac(x) {
 
 function htmlAvalar(x) {
   const p = x.proyecto;
-  const hallazgos = x.hallazgos.map((h) => `<span class="chip s-SOFT_ALERT_AUDIT">${esc(h.codigo)}</span>`).join(" ");
+  const hallazgos = x.hallazgos.map((h) => `<span class="chip s-SOFT_ALERT_AUDIT">${esc(nombreHallazgo(h))}</span>`).join(" ");
   return `<form class="ej-form ej-aval" data-accion="aval" data-p="${esc(p.proyecto_id)}" data-nit="${esc(x.nit)}">
     <div class="ej-ancho"><b>${esc(x.razon_social)}</b> <span class="muted">NIT ${esc(x.nit)} · puntaje ${x.puntaje}</span> → <b>${esc(p.referencia || p.proyecto_id)}</b> · ${esc(corto(p.descripcion, 90))}
       <br><span class="muted">${[p.entidad, p.municipio_nombre, p.precio_base ? plata(p.precio_base) : "sin precio"].filter(Boolean).map(esc).join(" · ")}</span>
@@ -371,7 +379,7 @@ function htmlAdjudicar(x, n) {
     .join("");
   return `<details class="ej-adj" data-p="${esc(p.proyecto_id)}">
     <summary><span><b>${esc(p.referencia || p.proyecto_id)}</b> · ${esc(corto(p.descripcion, 110))}<br><span class="muted">${esc(p.entidad || "")} · ${esc(p.municipio_nombre || "")} · rubro ${esc(p.rubro_id || "sin rubro")}</span></span>
-      <span class="muted" style="white-space:nowrap">${p.precio_base ? esc(plata(p.precio_base)) : "sin precio"} · ${x.postulantes.length} postulada(s) · mejor ${mejor.puntaje}</span></summary>
+      <span class="muted" style="white-space:nowrap">${p.precio_base ? esc(plata(p.precio_base)) : "sin precio"} · ${plural(x.postulantes.length, "postulada", "postuladas")} · mejor ${mejor.puntaje}</span></summary>
     ${!p.rubro_id ? '<p class="aviso pend">Este proceso no tiene rubro: reclasifíquelo en Procesos y actividad antes de adjudicar (el contrato reserva el cupo del rubro).</p>' : ""}
     ${gemelos.length ? `<p class="aviso pend">SECOP II publicó este mismo proceso más de una vez: ${gemelos.map((g) => `«${esc(g.referencia || g.proyecto_id)}»${g.contrato_id ? ` (ya contratado en ${esc(g.contrato_id)})` : ""}`).join(", ")}. ${contratado ? "No se puede contratar dos veces." : "Se contrata una sola vez."}</p>` : ""}
     <form class="ej-form" data-accion="adjudicar" data-p="${esc(p.proyecto_id)}" ${elegible < 0 ? "data-sin-elegible" : ""}>
@@ -526,8 +534,8 @@ function htmlResumen(d, vivo) {
       ${tile("Avance aprobado", porc(i.pct_fisico), `${plata(i.ganado)} · con lo que está en revisión ${porc(i.pct_reportado)}`)}
       ${tile(`Planeado al ${fechaCorta(i.corte)}`, porc(i.pct_planeado), i.spi === null ? "aún no empieza" : `SPI ${NUM(2).format(i.spi)} (al día desde ${NUM(2).format(i.reglas.spi_al_dia)})`)}
       ${tile("Pagado", porc(i.pct_financiero), `${plata(i.pagado)} · ${plata(i.saldo_por_pagar)} aprobado y recibido sin pagar`)}
-      ${tile("Gastado según la empresa", porc(i.pct_gastado), `${plata(i.gastado)} en ${d.gastos.length} gasto(s) con soporte`)}
-      ${tile("Plazo", `${i.dias_transcurridos} de ${i.dias_plazo} días`, `${fechaCorta(d.fecha_inicio)} a ${fechaCorta(d.fecha_fin)}${i.atraso_dias ? ` · ${i.atraso_dias} días de atraso` : ""}`)}
+      ${tile("Gastado según la empresa", porc(i.pct_gastado), `${plata(i.gastado)} en ${plural(d.gastos.length, "gasto", "gastos")} con soporte`)}
+      ${tile("Plazo", `${i.dias_transcurridos} de ${plural(i.dias_plazo, "día", "días")}`, `${fechaCorta(d.fecha_inicio)} a ${fechaCorta(d.fecha_fin)}${i.atraso_dias ? ` · ${plural(i.atraso_dias, "día de atraso", "días de atraso")}` : ""}`)}
     </div>
   </section>
   <section class="panel" data-seccion="curva">
@@ -554,7 +562,7 @@ const diasEntre = (a, b) => Math.round((msDia(b) - msDia(a)) / 864e5);
 function filasHitos(d) {
   return d.gantt.hitos.map((h) => ({
     etiqueta: h.nombre,
-    sub: h.situacion === "VENCIDO" ? `▲ ${h.atraso_dias} días de atraso · ${h.peso} %` : `${SITUACION_HITO[h.situacion]} · ${h.peso} % del valor`,
+    sub: h.situacion === "VENCIDO" ? `▲ ${plural(h.atraso_dias, "día de atraso", "días de atraso")} · ${h.peso} %` : `${SITUACION_HITO[h.situacion]} · ${h.peso} % del valor`,
     inicio: h.inicio,
     fin: h.fin,
     pct: h.pct_aprobado,
@@ -562,11 +570,11 @@ function filasHitos(d) {
     situacion: h.situacion,
     corte: d.gantt.corte,
     detalle: [
-      `${fechaCorta(h.inicio)} → ${fechaCorta(h.fin)} (${diasEntre(h.inicio, h.fin)} días)`,
+      `${fechaCorta(h.inicio)} → ${fechaCorta(h.fin)} (${plural(diasEntre(h.inicio, h.fin), "día", "días")})`,
       `Peso ${h.peso} % · ${plata((d.valor * h.peso) / 100)}`,
       `Aprobado ${h.pct_aprobado} %${h.en_revision ? ` · en revisión ${h.en_revision} %` : ""}`,
-      h.cumplido ? `Cumplido el ${fechaCorta(h.cumplido)}${h.dias_tarde ? `, ${h.dias_tarde} día(s) tarde` : ", a tiempo"}` : null,
-      h.atraso_dias ? `${h.atraso_dias} días de atraso a hoy` : null,
+      h.cumplido ? `Cumplido el ${fechaCorta(h.cumplido)}${h.dias_tarde ? `, ${plural(h.dias_tarde, "día tarde", "días tarde")}` : ", a tiempo"}` : null,
+      h.atraso_dias ? `${plural(h.atraso_dias, "día de atraso", "días de atraso")} a hoy` : null,
     ].filter(Boolean),
   }));
 }
@@ -592,7 +600,7 @@ function filasCartera(lista) {
         `${fechaCorta(c.fecha_inicio)} → ${fechaCorta(c.fecha_fin)}`,
         `Aprobado ${porc(i.pct_fisico)} · planeado ${porc(i.pct_planeado)} · pagado ${porc(i.pct_financiero)}`,
         `${plata(c.valor)} · ${SEMAFORO_PMO[i.semaforo][0]}`,
-        vencido ? `Vencido hace ${diasEntre(c.fecha_fin, i.corte)} días` : i.atraso_dias ? `${i.atraso_dias} días de atraso` : null,
+        vencido ? `Vencido hace ${plural(diasEntre(c.fecha_fin, i.corte), "día", "días")}` : i.atraso_dias ? plural(i.atraso_dias, "día de atraso", "días de atraso") : null,
       ].filter(Boolean),
     };
   });
@@ -715,7 +723,7 @@ function htmlEstado(d, vivo) {
     </form>`;
   }
   const ultimo = i.ultimo_estado
-    ? `Último reporte con corte al ${fechaCorta(i.ultimo_estado.corte)} (hace ${i.dias_sin_estado} días).`
+    ? `Último reporte con corte al ${fechaCorta(i.ultimo_estado.corte)} (hace ${plural(i.dias_sin_estado, "día", "días")}).`
     : "Aún no hay reportes de estado.";
   const lista = d.estados
     .map(
@@ -825,7 +833,7 @@ function htmlRecibido(d, vivo) {
   const sugerido = Math.max(0, Math.min(i.ganado, d.valor) - i.recibido);
   const kpis = `<div class="ej-kpis">
     ${tile("Valor del contrato", plata(d.valor), pesos(d.valor))}
-    ${tile("Recibido por la entidad", porc(i.pct_recibido), `${plata(i.recibido)} en ${d.recibidos.length} constancia(s)`)}
+    ${tile("Recibido por la entidad", porc(i.pct_recibido), `${plata(i.recibido)} en ${plural(d.recibidos.length, "constancia", "constancias")}`)}
     ${tile("Facturado", porc(i.pct_facturado), `${plata(i.facturado)} · facturas validadas`)}
     ${tile("Avance aprobado", porc(i.pct_fisico), plata(i.ganado))}
     ${tile("Pagado", porc(i.pct_financiero), plata(i.pagado))}
@@ -1072,7 +1080,7 @@ async function verificar(form, boton) {
 
 function htmlVerificacion(r) {
   const cadena = r.cadena.ok
-    ? `Cadena del libro íntegra: ${NUM(0).format(r.cadena.eventos)} eventos verificados con SHA-256.`
+    ? `Cadena del libro íntegra: ${plural(r.cadena.eventos, "evento verificado", "eventos verificados")} con SHA-256.`
     : "La cadena del libro NO verifica: avise al administrador.";
   const clave = r.hash ? `huella <code>${esc(r.hash.slice(0, 16))}…</code>` : `CUFE <code>${esc(r.cufe.slice(0, 16))}…</code>`;
   if (!r.registrada)
@@ -1095,7 +1103,7 @@ function htmlHistorial(d) {
     <p class="muted">Cada paso del contrato es un evento encadenado con SHA-256. No se muestran correos: cada evento dice si lo hizo la empresa o la entidad.</p>
     <ol class="ej-linea">${d.seguimiento
       .map(
-        (e) => `<li><time>${esc(fecha(e.creado))}</time><b>${esc(e.nombre)}</b> · ${esc(e.quien)}<br>${esc(e.que)}<br><span class="ej-hash">evento ${e.seq} · ${esc(e.tipo_ledger)} · sha256 ${esc(e.hash.slice(0, 16))}…</span></li>`,
+        (e) => `<li><time>${esc(fecha(e.creado))}</time><b>${esc(e.nombre)}</b> · ${esc(e.quien)}<br>${esc(e.que)}<br><span class="ej-hash">evento ${e.seq} · ${esc(NOMBRE_ETAPA[e.tipo_ledger] || e.tipo_ledger)} · sha256 ${esc(e.hash.slice(0, 16))}…</span></li>`,
       )
       .join("")}</ol>
   </section>`;
@@ -1178,7 +1186,7 @@ function htmlDocumentos(d, vivo) {
   </section>`;
 }
 
-/* ── Precios de las facturas (bloque B4) ───────────────────────────── */
+/* ── Precios de las facturas ───────────────────────────────────────── */
 const pendientePrecio = (r) => ["SOFT_ALERT_AUDIT", "HARD_BLOCK"].includes(r.semaforo) && !r.aval;
 
 const UNIDADES_FACTURA = ["Unidad", "Kit", "Caja", "Paquete", "Kilogramo", "Litro", "Galón", "Metro", "Metro cuadrado"];
@@ -1195,7 +1203,7 @@ function filaItemFactura(x = {}) {
   </div>`;
 }
 
-/* ── Lectura automática de la factura y DIAN simulada (bloque B4) ── */
+/* ── Lectura automática de la factura y DIAN simulada ──────────────── */
 const DIAN = {
   VALIDADA_DIAN: ["Validada DIAN (simulada)", "s-PASS"],
   RECHAZADA_DIAN: ["✕ Rechazada DIAN (simulada)", "s-HARD_BLOCK"],
@@ -1241,7 +1249,7 @@ async function leerFactura(boton) {
     caja.innerHTML = htmlLectura(l);
     if (l.factura.items && l.factura.items.length) {
       form.querySelector(".ej-items-f").innerHTML = l.factura.items.map(filaItemFactura).join("");
-      aviso(`Se leyeron ${l.factura.items.length} ítem(s): revíselos antes de enviar`);
+      aviso(`Se ${l.factura.items.length === 1 ? "leyó 1 ítem" : `leyeron ${NUM(0).format(l.factura.items.length)} ítems`}: revíselos antes de enviar`);
     } else aviso("No se leyeron ítems: escríbalos", "err");
   } catch (e) {
     caja.innerHTML = "";

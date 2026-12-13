@@ -4,23 +4,28 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Actividad — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
-<link rel="stylesheet" href="/static/libro.css?v=20261213a">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213p">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
+<link rel="stylesheet" href="/static/libro.css?v=20261213p">
 <script defer src="/static/transiciones.js?v=20261213b"></script>
 {% set _transiciones_cargadas = true %}
 <link rel="stylesheet" href="/static/carga.css?v=20261213b">
 <script defer src="/static/carga.js?v=20261213a"></script>
 </head>
-<body class="lb-body">
+<body class="lb-body" data-foto="nacion">
 {% include "_nav.html" %}
 
 <main class="page lb">
-  <section class="lb-cab vt-banner" data-reveal="fade-up" data-curtain data-spotlight>
-    <p class="lb-eyebrow">Libro mayor con registro encadenado SHA-256</p>
-    <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
-    <p class="lb-sub">Cada movimiento de la emergencia, uno tras otro: nada se borra y cada cambio dice quién y cuándo. <span id="cadena"></span></p>
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Libro mayor inmutable">
+    <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.14">
+    <p class="colombia-banner-eyebrow">Libro mayor con registro encadenado SHA-256</p>
+    <h1>{{ titulo }}</h1>
+    <div class="cab-meta" aria-label="Contexto del registro"><span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>Escenario simulado</span><span id="b-grupo" class="badge" hidden></span></div>
+    <p class="sub lb-sub">Cada movimiento de la emergencia, uno tras otro: nada se borra y cada cambio dice quién y cuándo. <span id="cadena"></span></p>
+  </section>
+
+  <section class="lb-panel lb-cifras-panel" data-reveal="fade-up" data-spotlight aria-label="Resumen por etapa del flujo">
     <section class="lb-cifras" id="flujo" data-stagger aria-label="Eventos por etapa del flujo · clic para ver sus eventos">{{ esq('tarjetas', 6) }}</section>
   </section>
 
@@ -69,12 +74,12 @@
       <h2 style="margin:0">Cadena de eventos</h2>
       <form class="filtros" id="f-eventos" style="margin:0">
         <div><label for="fe-grupo">Grupo</label><select id="fe-grupo"><option value="">Todos</option><option value="GOBIERNO">Gobierno territorial</option><option value="NACION">Nación</option><option value="PROVEEDOR">Proveedores</option></select></div>
-        <div><label for="fe-ledger">Etapa (evento del ledger)</label><select id="fe-ledger"><option value="">Todas</option></select></div>
+        <div><label for="fe-ledger">Etapa del registro</label><select id="fe-ledger"><option value="">Todas</option></select></div>
         <div><label for="fe-entidad">Entidad</label><input id="fe-entidad" maxlength="80" placeholder="proyecto:CO1.REQ.… o rubro:SALUD"></div>
       </form>
     </div>
     <p class="muted" id="conteo-eventos" style="margin:6px 0 10px"></p>
-    <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
+    <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Etapa</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
   </section>
   </dialog>
   <dialog class="lb-dlg" id="dlg-miembros" aria-label="Grupos y permisos">
@@ -96,7 +101,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/libro.js?v=20261213h"></script>
+<script src="/static/cupos_comun.js?v=20261213q"></script>
+<script src="/static/libro.js?v=20261213j"></script>
 </body>
 </html>

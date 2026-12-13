@@ -415,9 +415,9 @@ async function subirDocumento(tipo, archivo) {
   pintarReps();
 
   const partes = [];
-  if (llenados) partes.push(`${llenados} campo(s) de la empresa`);
-  if (nuevos) partes.push(`${nuevos} representante(s) legal(es)`);
-  if (completados) partes.push(`datos de ${completados} representante(s) ya agregado(s)`);
+  if (llenados) partes.push(`${llenados} ${llenados === 1 ? 'campo de la empresa' : 'campos de la empresa'}`);
+  if (nuevos) partes.push(`${nuevos} ${nuevos === 1 ? 'representante legal' : 'representantes legales'}`);
+  if (completados) partes.push(`datos de ${completados} ${completados === 1 ? 'representante ya agregado' : 'representantes ya agregados'}`);
   const msg = partes.length ? `Se llenaron ${partes.join(', ')}. Revísalos antes de seguir.`
     : 'Documento guardado. No había campos vacíos por llenar.';
   // El servidor ya separó el dígito de verificación ("901928149 0" → "901928149")
@@ -488,7 +488,7 @@ function pintarTarjetaRues(emp) {
 
   const estadoMat = String(emp.estado_matricula || '').trim().toUpperCase();
   const esActiva = estadoMat === 'ACTIVA';
-  head.append(left, _crearBadge(estadoMat ? `Matrícula ${estadoMat}` : 'Estado no informado', esActiva ? 'ok' : 'danger'));
+  head.append(left, _crearBadge(estadoMat ? (esActiva ? 'Matrícula activa' : `Matrícula ${estadoMat.toLowerCase()}`) : 'Estado no informado', esActiva ? 'ok' : 'danger'));
   card.appendChild(head);
 
   // Alertas destacadas
@@ -499,7 +499,7 @@ function pintarTarjetaRues(emp) {
     alertas.push({ tipo: 'danger', texto: 'Alerta crítica: la empresa registra anotación de extinción de dominio en RUES.' });
   }
   if (estadoMat && !esActiva) {
-    alertas.push({ tipo: 'danger', texto: `Matrícula mercantil no activa (${estadoMat}).` });
+    alertas.push({ tipo: 'danger', texto: `Matrícula mercantil no activa (${estadoMat.toLowerCase()}).` });
   }
   if (!ultRen || ultRen < anoActual - 1) {
     alertas.push({ tipo: 'warn', texto: ultRen ? `Matrícula vencida: último año renovado ${ultRen}.` : 'Sin año de renovación registrado en RUES.' });
@@ -657,9 +657,9 @@ async function autocompletarConRues({ automatico = false } = {}) {
   pintarReps();
 
   const partes = [];
-  if (llenadosEmp) partes.push(`${llenadosEmp} campo(s) de la empresa`);
-  if (nuevos) partes.push(`${nuevos} representante(s) legal(es)`);
-  if (completados) partes.push(`datos de ${completados} representante(s)`);
+  if (llenadosEmp) partes.push(`${llenadosEmp} ${llenadosEmp === 1 ? 'campo de la empresa' : 'campos de la empresa'}`);
+  if (nuevos) partes.push(`${nuevos} ${nuevos === 1 ? 'representante legal' : 'representantes legales'}`);
+  if (completados) partes.push(`datos de ${completados} ${completados === 1 ? 'representante' : 'representantes'}`);
   _setEstadoCroma('ok', partes.length
     ? `RUES cargado: se completaron ${partes.join(', ')}.`
     : 'Información RUES consultada (sin campos vacíos por completar).');
@@ -680,7 +680,7 @@ function pintarBadgesRep(contenedor, resultado) {
     if (est === 'ALIVE') contenedor.appendChild(_crearBadge('Cédula vigente', 'ok'));
     else if (est === 'DECEASED') contenedor.appendChild(_crearBadge('Cédula cancelada (fallecido)', 'danger'));
     else if (est === 'NO_ENCONTRADA') contenedor.appendChild(_crearBadge('Cédula no encontrada', 'warn'));
-    else if (est) contenedor.appendChild(_crearBadge(`Registraduría: ${est}`, 'info'));
+    else if (est) contenedor.appendChild(_crearBadge(`Registraduría: ${est.toLowerCase().replaceAll('_', ' ')}`, 'info'));
   }
 
   const pep = resultado.pep || {};

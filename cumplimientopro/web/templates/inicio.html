@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Control previo del gasto de la emergencia</title>
-<link rel="stylesheet" href="/static/landing.css?v=20261213i">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
-<link rel="stylesheet" href="/static/mapa-plano.css?v=20261213b">
-<link rel="stylesheet" href="/static/actividad-publica.css?v=20261213a">
+<link rel="stylesheet" href="/static/landing.css?v=20261213p">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213p">
+<link rel="stylesheet" href="/static/mapa-plano.css?v=20261213c">
+<link rel="stylesheet" href="/static/actividad-publica.css?v=20261213p">
 <style>
   /* Anclas viejas (#acceso, #modulos-s) llevan a la sección de actores. */
   #acceso, #modulos-s { display: block; position: relative; top: -90px; }
@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="/static/carga.css?v=20261213b">
 <script defer src="/static/carga.js?v=20261213a"></script>
 </head>
-<body class="inicio landing">
+<body class="inicio landing" data-foto="hero">
 {% set s = nav_sesion() %}
 {% from "_logo.html" import logo %}
 {% set MOD_MEDIA = {
@@ -42,33 +42,6 @@
     </div>
   </div>
 </header>
-
-<nav class="chapter-rail" aria-label="Capítulos de la página">
-  <a class="chapter-item is-active" href="#emergencia" data-chapter="emergencia" aria-current="true">
-    <span class="chapter-label"><span class="chapter-num">01</span> Emergencia</span>
-    <span class="chapter-line" aria-hidden="true"></span>
-  </a>
-  <a class="chapter-item" href="#cifras-s" data-chapter="cifras-s">
-    <span class="chapter-label"><span class="chapter-num">02</span> Cifras</span>
-    <span class="chapter-line" aria-hidden="true"></span>
-  </a>
-  <a class="chapter-item" href="#que-hace" data-chapter="que-hace">
-    <span class="chapter-label"><span class="chapter-num">03</span> Qué hace</span>
-    <span class="chapter-line" aria-hidden="true"></span>
-  </a>
-  <a class="chapter-item" href="#como" data-chapter="como">
-    <span class="chapter-label"><span class="chapter-num">04</span> Flujo</span>
-    <span class="chapter-line" aria-hidden="true"></span>
-  </a>
-  <a class="chapter-item" href="#actividad" data-chapter="actividad">
-    <span class="chapter-label"><span class="chapter-num">05</span> Actividad</span>
-    <span class="chapter-line" aria-hidden="true"></span>
-  </a>
-  <a class="chapter-item" href="#actores" data-chapter="actores">
-    <span class="chapter-label"><span class="chapter-num">06</span> Actores</span>
-    <span class="chapter-line" aria-hidden="true"></span>
-  </a>
-</nav>
 
 <main>
   <section class="l-hero" id="emergencia">
@@ -116,7 +89,7 @@
       <p class="l-tag" data-reveal="fade-up">Qué hace</p>
       <h2 id="t-valor" class="l-h2" data-reveal="fade-up">Control previo, no auditoría tardía.</h2>
       <div class="l-pilares" data-stagger>
-        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">01</span><h3>Prioriza</h3><p>La plata va primero a lo más urgente, con topes por rubro que se recalculan cuando cambian los aportes.</p></article>
+        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">01</span><h3>Prioriza</h3><p>Los recursos van primero a lo más urgente, con topes por rubro que se recalculan cuando cambian los aportes.</p></article>
         <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">02</span><h3>Verifica</h3><p>Solo contratan empresas que pasan listas restrictivas, RUES y capacidad probada en SECOP II.</p></article>
         <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">03</span><h3>Rinde cuentas</h3><p>Cada movimiento queda en la actividad pública, encadenado con el anterior. Nada se puede borrar sin que se note.</p></article>
       </div>
@@ -135,7 +108,7 @@
   <section class="l-sec" id="actividad" aria-labelledby="t-act">
     <div class="l-in">
       <p class="l-tag" data-reveal="fade-up">Actividad</p>
-      <h2 id="t-act" class="l-h2" data-reveal="fade-up">Todo lo que pasa, a la vista.</h2>
+      <h2 id="t-act" class="l-h2" data-reveal="fade-up">Registro público de actividad</h2>
       <p class="l-sub" data-reveal="fade-up">Cada movimiento de la emergencia queda encadenado con SHA-256 en un libro mayor: nada se borra y cada cambio dice quién y cuándo. <span id="ap-cadena"></span></p>
       <div class="ap-cifras" id="ap-cifras" data-reveal="fade-up">{{ esq('tarjetas', 6) }}</div>
       <h3 class="ap-h3" data-reveal="fade-up">Los tres grupos</h3>
@@ -153,7 +126,7 @@
       <span id="modulos-s"></span><span id="acceso"></span>
       <p class="l-tag" data-reveal="fade-up">Actores</p>
       <h2 id="t-mod" class="l-h2" data-reveal="fade-up">Quiénes participan en la reconstrucción.</h2>
-      <p class="l-sub" data-reveal="fade-up">Forseti reúne en un mismo registro a quienes ponen la plata, a quienes la ejecutan en el territorio y a las empresas que hacen las obras. Cada uno ve lo mismo y actúa solo en lo suyo.</p>
+      <p class="l-sub" data-reveal="fade-up">Forseti reúne en un mismo registro a quienes aportan y administran los recursos, a las entidades territoriales que los ejecutan y a las empresas que realizan las obras. Cada actor consulta la misma información y opera dentro de su competencia.</p>
       <div class="l-modulos" id="modulos" data-stagger>
         {% for clave, m in MODULOS.items() %}
         {% set media_src, media_alt = MOD_MEDIA.get(clave, ("/static/img/colombia-hero.png", "Reconstrucción transparente en Colombia")) %}
@@ -179,7 +152,7 @@
     </div>
     <div class="l-fondo suave" aria-hidden="true"></div>
     <div class="l-in" data-reveal="scale">
-      <h2>Nada se borra.<br>Todo se puede comprobar.</h2>
+      <h2>Cada decisión queda registrada<br>y puede verificarse.</h2>
       <div class="l-ctas centro">
         {% if s.autenticado %}
         <a class="l-btn" href="/entrar">Ir a mi cuenta</a>
@@ -205,8 +178,8 @@
 </footer>
 
 <script defer src="/static/transiciones.js?v=20261213b"></script>
-<script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/inicio.js?v=20261213r"></script>
-<script defer src="/static/mapa-plano.js?v=20261213b"></script>
+<script src="/static/cupos_comun.js?v=20261213q"></script>
+<script src="/static/inicio.js?v=20261213u"></script>
+<script defer src="/static/mapa-plano.js?v=20261213c"></script>
 </body>
 </html>
