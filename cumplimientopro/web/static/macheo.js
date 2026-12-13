@@ -199,6 +199,10 @@ async function iniciar() {
   } catch (e) {
     if (e.code !== "NOT_FOUND") aviso(textoError(e), "err");
   }
+  if (nacion && !propio) {
+    $("titulo-macheo").textContent = "Proveedores postulados";
+    $("sub-macheo").textContent = "Cada empresa pasa primero la debida diligencia (listas restrictivas, Cámara de Comercio y SECOP II). Si la pasa, se compara su actividad económica, su experiencia, su objeto social y su ubicación con cada proceso abierto del sismo. «Ver» muestra exactamente lo que ve la empresa.";
+  }
   if (nacion) await cargarProveedores().catch((e) => aviso(textoError(e), "err"));
   if (!propio && !nacion) {
     $("sin-acceso").hidden = false;

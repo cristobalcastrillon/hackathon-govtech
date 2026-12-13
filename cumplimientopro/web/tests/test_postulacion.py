@@ -87,7 +87,10 @@ def _registrar(app_mod, nit=None, email=None):
 def test_sin_sesion_la_raiz_lleva_a_postularse(app_mod):
     c = app_mod.app.test_client()
     r = c.get("/")
-    assert r.status_code == 302 and r.headers["Location"].endswith("/postulacion")
+    if app_mod.cupos_web is not None:  # panel de inicio (B2), con el enlace a postularse
+        assert r.status_code == 200 and b'href="/postulacion"' in r.data
+    else:
+        assert r.status_code == 302 and r.headers["Location"].endswith("/postulacion")
     assert c.get("/postulacion").status_code == 200
     for vieja in ("/landing", "/register", "/planes", "/wallet"):
         assert c.get(vieja).status_code == 302
@@ -96,7 +99,8 @@ def test_sin_sesion_la_raiz_lleva_a_postularse(app_mod):
 def test_registro_inicia_sesion_y_crea_borrador(app_mod):
     c, r = _registrar(app_mod, nit="901.234.567-7")
     assert r.status_code == 200, r.get_json()
-    assert c.get("/").headers["Location"].endswith("/postulacion")
+    r = c.get("/")
+    assert r.status_code == 200 if app_mod.cupos_web is not None else r.headers["Location"].endswith("/postulacion")
     d = c.get("/api/postulacion").get_json()
     assert d["estado"] == "borrador" and d["nit"] == "901234567"
     assert d["datos"]["razon_social"] == "Suministros Ficticios SAS"
@@ -189,7 +193,8 @@ def test_superadmin_va_al_listado(app_mod, lanzados):
     a = app_mod.app.test_client()
     r = a.post("/login", json={"email": ADMIN, "password": "Clave-larga-123"})
     assert r.get_json()["destino"] == "/admin"
-    assert a.get("/").headers["Location"].endswith("/admin")
+    r = a.get("/")
+    assert r.status_code == 200 if app_mod.cupos_web is not None else r.headers["Location"].endswith("/admin")
     assert a.get("/postulacion").status_code == 302
     lista = a.get("/api/admin/postulaciones").get_json()
     p = next(p for p in lista if p["nit"] == nit)

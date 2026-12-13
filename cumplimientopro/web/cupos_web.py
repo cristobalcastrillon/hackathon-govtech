@@ -34,6 +34,7 @@ RAIZ_REPO = Path(__file__).resolve().parents[2]
 if str(RAIZ_REPO) not in sys.path:
     sys.path.insert(0, str(RAIZ_REPO))
 
+import inicio_web
 import macheo_web
 
 from backend.services import secop_procesos
@@ -322,6 +323,7 @@ def crear_blueprint(
         exigir("verificar_necesidad")
         return jsonify(obtener().verificar_necesidad(necesidad_id, usuario_actual()))
 
+    servicio = macheo_web.Servicio(obtener, datos_abiertos)
     macheo_web.agregar_rutas(
         bp,
         login_required,
@@ -334,6 +336,7 @@ def crear_blueprint(
         proveedor_actual,
         consulta_de,
         postulaciones,
-        macheo_web.Servicio(obtener, datos_abiertos),
+        servicio,
     )
+    inicio_web.agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio)
     return bp

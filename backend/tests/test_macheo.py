@@ -396,3 +396,27 @@ def test_api_macheo(tmp_path, monkeypatch):
     r = c.post("/api/macheo/proveedor/900111222/evaluar")
     assert r.status_code == 200 and c.llamadas.count("900111222") == 2  # forzó la consulta
     assert c.get("/api/macheo/proveedor/123456789").status_code == 404
+
+
+def test_inicio_publico_solo_cifras_agregadas(tmp_path, monkeypatch):
+    c = _cliente_macheo(tmp_path, monkeypatch)
+    r = c.get("/api/inicio")  # sin sesión: el panel de inicio es público
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["sesion"] == {"autenticado": False, "grupo": None, "admin": False, "empresa": None}
+    assert set(d["grupos"]) == {"GOBIERNO", "NACION", "PROVEEDOR"}
+    assert d["proyectos"]["n"] == 7 and d["libro"]["cadena_ok"] is True
+    assert sum(x["n"] for x in d["proyectos"]["por_departamento"]) == 7
+    assert d["macheo"]["umbral"] == mc.PARAMETROS["umbral_recomendacion"]
+
+    c.sesion["usuario"] = "constructora@ejemplo.com"
+    c.get("/api/macheo/yo")  # deja la evaluación en el libro
+    d = c.get("/api/inicio").get_json()
+    assert d["sesion"]["grupo"] == "PROVEEDOR" and d["sesion"]["empresa"]["estado"] == "enviada"
+    assert d["proveedores"]["evaluados"] == 1
+
+    c.sesion["usuario"] = None
+    texto = c.get("/api/inicio").get_data(as_text=True)
+    assert json.loads(texto)["proveedores"]["evaluados"] == 1
+    for prohibido in ("@", "900111222", "Constructora", "Ana"):  # ni correos, ni NIT, ni nombres
+        assert prohibido not in texto

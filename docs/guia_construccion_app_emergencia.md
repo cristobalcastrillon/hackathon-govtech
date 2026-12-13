@@ -282,6 +282,7 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
   * `POST /api/proyectos/{id}/clasificar`: reclasificación manual de rubro, con motivo.
   * `GET /api/grupos/yo`, `GET /api/grupos` y `POST /api/grupos`: grupo del usuario (GOBIERNO, NACION o PROVEEDOR), miembros y asignación. Cada ruta de escritura exige el grupo que dice `PERMISOS`; sin grupo, solo consulta (403 `FORBIDDEN`).
   * `GET /api/proyectos?grupo=` y `GET /api/caps/eventos?grupo=`: separar por grupo.
+  * `GET /` y `GET /api/inicio`: panel de inicio. Se elige cómo ver la información (Gobierno, Nación o Proveedores) y se ve el flujo completo. `/api/inicio` es público y solo trae cifras agregadas.
   * Macheo proveedor → proyecto (pantalla `/macheo`):
     * `GET /api/macheo/yo`: para la empresa que entró, su debida diligencia, su perfil según datos abiertos, sus grupos de proyectos y los proyectos recomendados con el porqué.
     * `POST /api/macheo/postular {proyecto_id}`: la empresa se postula; queda `PROVEEDOR_POSTULADO` (`VENDOR_VET`) con su puntaje.

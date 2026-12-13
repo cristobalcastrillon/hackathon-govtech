@@ -73,7 +73,7 @@ button:disabled{opacity:.5;cursor:default}
 details summary{cursor:pointer;color:var(--azul);font-weight:600;font-size:13px}
 .vacio{color:var(--gris);font-size:13px;padding:8px 0}
 @media (max-width:640px){.page{padding:16px 10px 60px}.grid2{grid-template-columns:1fr}}
-.nav{display:flex;gap:4px}
+.nav{display:flex;gap:2px;align-items:center;overflow-x:auto;scrollbar-width:none}
 .flujo{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
 .paso{background:var(--card);border-radius:12px;padding:12px 14px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-top:4px solid var(--azul2)}
 .paso.vacio{border-top-color:#d1d5db;opacity:.75}
@@ -110,3 +110,8 @@ details summary{cursor:pointer;color:var(--azul);font-weight:600;font-size:13px}
 .puntaje{display:flex;align-items:center;gap:8px;justify-content:flex-end;min-width:120px}.puntaje b{font-size:16px;color:var(--azul);min-width:26px;text-align:right}
 .barra-p{display:flex;width:80px;height:8px;background:#eef1f5;border-radius:4px;overflow:hidden}.barra-p span{display:block;height:100%}
 .porque{margin:4px 0 0 18px;font-size:12.5px;line-height:1.55}.det-fila td{background:#f8fafc}
+/* Barra común */
+.logo{width:18px;height:18px;vertical-align:-3px;margin-right:8px;color:var(--amarillo)}
+.back{white-space:nowrap}.back.activo{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.back.salir{margin-left:8px;border:1px solid rgba(255,255,255,.28)}
+@media (max-width:820px){.topbar{height:auto;flex-wrap:wrap;padding:10px 12px;gap:4px}.brand span{display:none}.nav{width:100%}.back{padding:6px 8px}}

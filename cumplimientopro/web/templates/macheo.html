@@ -4,17 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Proyectos para proveedores — CumplimientoPRO</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213d">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213f">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213g">
 </head>
-<body>
-<header class="topbar">
-  <a class="brand" href="/">CumplimientoPRO <span>Proyectos para proveedores</span></a>
-  <nav class="nav"><a class="back" href="/libro">Libro mayor</a><a class="back" href="/cupos">Cupos por rubro</a><a class="back" href="/">← Inicio</a></nav>
-</header>
+<body class="inicio">
+{% set activo = "macheo" %}{% set seccion = "Proyectos para proveedores" %}{% include "_nav.html" %}
 
 <main class="page">
-  <h1>Proyectos que le encajan <span id="b-grupo" class="badge" hidden></span></h1>
-  <p class="sub">Primero la debida diligencia (listas restrictivas, Cámara de Comercio y SECOP II); si la pasa, el sistema compara su actividad económica, su experiencia, su objeto social y su ubicación con cada proceso abierto del sismo. Cada recomendación dice por qué.</p>
+  <div class="cab-pagina v-PROVEEDOR">
+    <div class="t"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M3 12.5h18"/><path d="M11 12.5v2h2v-2"/></svg></div>
+      <div><h1><span id="titulo-macheo">Proyectos que le encajan</span> <span id="b-grupo" class="badge" hidden></span></h1>
+      <div class="q">Debida diligencia → reglas → similitud con cada proceso abierto</div></div></div>
+    <p class="sub" id="sub-macheo">Primero la debida diligencia (listas restrictivas, Cámara de Comercio y SECOP II); si la pasa, el sistema compara su actividad económica, su experiencia, su objeto social y su ubicación con cada proceso abierto del sismo. Cada recomendación dice por qué.</p>
+  </div>
 
   <section class="panel" id="panel-proveedores" hidden>
     <h2>Proveedores postulados</h2>
@@ -57,7 +59,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213d"></script>
-<script src="/static/macheo.js?v=20261213e"></script>
+<script src="/static/cupos_comun.js?v=20261213f"></script>
+<script src="/static/macheo.js?v=20261213g"></script>
 </body>
 </html>

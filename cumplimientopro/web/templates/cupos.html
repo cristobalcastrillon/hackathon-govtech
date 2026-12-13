@@ -4,13 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cupos por rubro — CumplimientoPRO</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213d">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213f">
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="/">CumplimientoPRO <span>Cupos por rubro</span></a>
-  <nav class="nav"><a class="back" href="/libro">Libro mayor</a><a class="back" href="/macheo">Proyectos para proveedores</a><a class="back" href="/">← Inicio</a></nav>
-</header>
+{% set activo = "cupos" %}{% set seccion = "Cupos por rubro" %}{% include "_nav.html" %}
 
 <main class="page">
   <h1>Cupos por rubro <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
@@ -164,7 +161,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213d"></script>
+<script src="/static/cupos_comun.js?v=20261213f"></script>
 <script src="/static/cupos.js?v=20261213c"></script>
 </body>
 </html>

@@ -517,12 +517,21 @@ def _es_superadmin(usuario):
 
 
 def _destino_por_rol(usuario):
-    return url_for("admin_postulaciones") if _es_superadmin(usuario) else url_for("postulacion")
+    if _es_superadmin(usuario):
+        return url_for("admin_postulaciones")
+    # Con el motor de cupos, se entra al panel de inicio (elegir la vista: Gobierno, Nación o Proveedores).
+    return url_for("inicio") if cupos_web is not None else url_for("postulacion")
 
 
 @app.route("/")
 def inicio():
-    """No hay página de inicio: cada rol va a su pantalla, y quien no tiene sesión a postularse."""
+    """Panel de inicio (bloque B2): elegir cómo ver la información y ver el flujo completo.
+    Es público (cifras agregadas) y lleva a postularse o a ingresar. Sin el motor de cupos
+    (falta backend/), cada rol va a su pantalla y quien no tiene sesión a postularse."""
+    if cupos_web is not None:
+        resp = make_response(render_template("inicio.html"))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     usuario, _ = get_current_user()
     if not usuario or not usuario.get("activo") or session.get("sv", 0) != (usuario.get("session_version") or 0):
         return redirect(url_for("postulacion"))

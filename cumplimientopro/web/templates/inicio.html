@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inicio — CumplimientoPRO · Control previo del gasto del sismo</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213f">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213g">
+</head>
+<body class="inicio">
+{% set activo = "inicio" %}{% set seccion = "Control previo del gasto" %}{% include "_nav.html" %}
+
+<section class="hero">
+  <div class="hero-in">
+    <div>
+      <div class="eyebrow">Sismo del 10 de agosto de 2026 · Recursos de la emergencia</div>
+      <h1>Cada peso de la emergencia, del aporte al proyecto, en un solo libro.</h1>
+      <p>Alcaldías y gobernaciones, la Nación y los proveedores trabajan sobre la misma cadena: prioridades, topes por rubro, procesos de SECOP II, debida diligencia y postulaciones. Nada se borra; todo se puede verificar.</p>
+      <div class="hero-acciones" id="hero-sesion"><a class="btn-hero" href="/login">Ingresar</a><a class="btn-hero sec" href="/postulacion">Postular mi empresa</a></div>
+    </div>
+    <aside class="libro-vivo" id="libro-vivo" aria-live="polite">
+      <div class="lv-cab"><span class="pulso"></span> Libro mayor en vivo</div>
+      <div class="lv-num">…</div>
+    </aside>
+  </div>
+  <div class="hero-kpis" id="hero-kpis"></div>
+</section>
+
+<main class="page">
+  <section>
+    <h2 class="titulo">¿Cómo desea ver la información?</h2>
+    <p class="sub">Elija una vista. Las tres miran el mismo libro, cada una desde el lugar de quien la usa. Lo que cada grupo puede hacer lo controla el servidor.</p>
+    <div class="roles" id="roles" role="tablist" aria-label="Vistas por rol"></div>
+  </section>
+
+  <section class="bloque-flujo">
+    <h2 class="titulo">Cómo va el flujo <span class="muted" id="flujo-nota"></span></h2>
+    <ol class="flujo" id="flujo"></ol>
+    <div class="riel" id="riel"></div>
+  </section>
+
+  <section id="vista" class="vista" hidden></section>
+  <p class="muted pie" id="pie"></p>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213f"></script>
+<script src="/static/inicio.js?v=20261213g"></script>
+</body>
+</html>
