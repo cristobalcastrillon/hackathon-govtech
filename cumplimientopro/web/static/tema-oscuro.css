@@ -1,10 +1,10 @@
 /* ── Tema oscuro ────────────────────────────────────────────────────
    Se carga al final de cada plantilla. Fondo negro, texto claro, botón
-   principal en píldora blanca, bordes finos y un verde neón como único
-   acento. Solo estilo propio: no usa logos, imágenes ni fuentes de terceros
-   (la CSP de la app solo admite fuentes propias). Los colores de la app se
-   reemplazaron por estos tokens --o-*, así que el reporte impreso vuelve a
-   ser claro redefiniéndolos en @media print. */
+   principal claro, bordes finos y un acento esmeralda sobrio. Solo estilo
+   propio: no usa logos, imágenes ni fuentes de terceros (la CSP de la app
+   solo admite fuentes propias). Los colores de la app se reemplazaron por
+   estos tokens --o-*, así que el reporte impreso vuelve a ser claro
+   redefiniéndolos en @media print. */
 :root {
   color-scheme: dark;
   --o-bg: #000000;
@@ -16,12 +16,12 @@
   --o-ink: #f4f4f5;
   --o-ink-2: #a1a1aa;
   --o-ink-3: #71717a;
-  --o-accent: #00e599;       /* verde neón: estado activo, enlaces, foco */
-  --o-accent-h: #00c784;
+  --o-accent: #2fb67c;       /* esmeralda sobrio: estado activo, enlaces, foco */
+  --o-accent-h: #259967;
   --o-cta: #ffffff;          /* botón principal */
   --o-cta-h: #d9d9de;
   --o-on-cta: #000000;
-  --o-ok: #34d399;   --o-ok-bg: rgba(52, 211, 153, .12);
+  --o-ok: #34c38f;   --o-ok-bg: rgba(52, 195, 143, .12);
   --o-warn: #fbbf24; --o-warn-bg: rgba(251, 191, 36, .12);
   --o-bad: #f87171;  --o-bad-bg: rgba(248, 113, 113, .12);
   --o-info: #93c5fd; --o-info-bg: rgba(147, 197, 253, .12);
@@ -73,7 +73,7 @@ h1, h2, .hero h1, .section-title, .page-title {
   letter-spacing: -.03em;
   color: var(--o-ink);
 }
-::selection { background: rgba(0, 229, 153, .3); color: #fff; }
+::selection { background: rgba(47, 182, 124, .28); color: #fff; }
 a { color: inherit; }
 hr { border-color: var(--o-line); }
 
@@ -81,7 +81,7 @@ hr { border-color: var(--o-line); }
 .btn, .btn-primary, .btn-yellow, .btn-send, .btn-ver-reporte, .btn-buy,
 .btn-plan, .btn-recarga, .btn-comprar, .btn-planes, .btn-app, .nav-cta,
 .nav-cta-alt, .rpt-btn-print, .back-btn {
-  border-radius: 9999px;
+  border-radius: 8px;
   font-weight: 500;
   box-shadow: none;
   transition:
@@ -126,7 +126,7 @@ hr { border-color: var(--o-line); }
 }
 .feat-card:hover, .plan-card:hover {
   border-color: var(--o-line-2);
-  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 229, 153, .12);
+  box-shadow: 0 10px 26px -18px rgba(0, 0, 0, .82);
   transform: none;
 }
 .plan-card.popular { border-color: var(--o-accent); }
@@ -147,7 +147,7 @@ input::placeholder, textarea::placeholder { color: var(--o-ink-3); }
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--o-accent);
-  box-shadow: 0 0 0 3px rgba(0, 229, 153, .2);
+  box-shadow: 0 0 0 3px rgba(47, 182, 124, .18);
 }
 a:focus-visible, button:focus-visible {
   outline: 2px solid var(--o-accent);
@@ -159,24 +159,20 @@ th { background: var(--o-surface-2); color: var(--o-ink-2); border-color: var(--
 td { border-color: var(--o-line); transition: background-color .16s var(--o-ease); }
 tr:hover td { background: var(--o-surface-2); }
 
-/* ── Etiquetas de sección: monoespaciada en mayúsculas con marca verde ── */
+/* ── Etiquetas de sección: tipografía editorial sobria ── */
 .section-tag, .hero-badge {
   background: transparent;
   color: var(--o-ink-2);
   border-radius: 0;
   padding: 0;
-  font-family: var(--o-mono);
-  font-size: 12px;
-  font-weight: 400;
-  text-transform: uppercase;
-  letter-spacing: .04em;
+  font-family: var(--o-fuente);
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .section-tag::before, .hero-badge::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  background: var(--o-accent);
-  display: inline-block;
+  display: none;
 }
 
 /* ── Landing ── */
@@ -202,22 +198,7 @@ tr:hover td { background: var(--o-surface-2); }
   background: var(--o-bg);
   isolation: isolate;
 }
-/* barras verticales verdes difuminadas, dibujadas solo con CSS */
-.hero::before {
-  inset: 0 0 25% 35%;
-  left: 35%; right: 0; top: 0; bottom: 25%;
-  width: auto; height: auto;
-  border-radius: 0;
-  background:
-    repeating-linear-gradient(90deg, rgba(0, 229, 153, .55) 0 3px, transparent 3px 14px),
-    repeating-linear-gradient(90deg, rgba(56, 189, 248, .35) 0 2px, transparent 2px 23px);
-  -webkit-mask-image: radial-gradient(ellipse 60% 55% at 60% 45%, #000 0%, transparent 75%);
-  mask-image: radial-gradient(ellipse 60% 55% at 60% 45%, #000 0%, transparent 75%);
-  filter: blur(1px);
-  opacity: .6;
-  transform: none;
-  z-index: -1;
-}
+.hero::before { display: none; }
 .hero::after { display: none; }
 .hero h1 span { color: var(--o-ink); text-decoration: underline dashed var(--o-ink-3); text-underline-offset: 8px; text-decoration-thickness: 1px; }
 .hero h1 span::after { display: none; }
@@ -230,7 +211,7 @@ tr:hover td { background: var(--o-surface-2); }
 
 /* ── App interna ── */
 .sidebar { background: var(--o-panel); border-right: 1px solid var(--o-line); }
-.tab-btn { border-radius: 9999px; }
+.tab-btn { border-radius: 8px; }
 .topbar {
   background: rgba(10, 10, 11, .84) !important;
   backdrop-filter: blur(12px);
@@ -319,11 +300,11 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 
 /* Menú hamburguesa del postulante (_menu_postulante.html) */
 .menu-h { position: relative; }
-.menu-h > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 9999px; cursor: pointer;
+.menu-h > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--o-line-2); color: var(--o-ink); font-size: 13.5px; font-weight: 500; user-select: none;
   transition: background-color .2s var(--o-ease), border-color .2s var(--o-ease), transform .16s var(--o-ease); }
 .menu-h > summary::-webkit-details-marker { display: none; }
-.menu-h > summary:hover { background: var(--o-surface-2); border-color: rgba(0, 229, 153, .35); }
+.menu-h > summary:hover { background: var(--o-surface-2); border-color: var(--o-ink-3); }
 .menu-h > summary:active { transform: scale(.985); }
 .menu-h > summary:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; }
 .menu-h-ico { display: inline-flex; flex-direction: column; gap: 3px; width: 16px; }
@@ -331,15 +312,15 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 .menu-h[open] .menu-h-ico i:nth-child(1) { transform: translateY(5px) rotate(45deg); }
 .menu-h[open] .menu-h-ico i:nth-child(2) { opacity: 0; }
 .menu-h[open] .menu-h-ico i:nth-child(3) { transform: translateY(-5px) rotate(-45deg); }
-.menu-h-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 290px; padding: 6px; border-radius: 14px;
-  background: rgba(10, 10, 11, .94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--o-line-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .68), 0 0 0 1px rgba(0, 229, 153, .08);
+.menu-h-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 290px; padding: 6px; border-radius: 12px;
+  background: rgba(10, 10, 11, .95); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--o-line-2); box-shadow: 0 20px 50px rgba(0, 0, 0, .68);
   opacity: 1; transform: translate3d(0, 0, 0) scale(1);
   transition: opacity .2s var(--o-ease), transform .22s var(--o-ease), overlay .2s allow-discrete, display .2s allow-discrete; }
-.menu-h-panel a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; color: var(--o-ink); text-decoration: none;
+.menu-h-panel a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; color: var(--o-ink); text-decoration: none;
   transition: background-color .18s var(--o-ease), transform .18s var(--o-ease); }
 .menu-h-panel a:hover, .menu-h-panel a:focus-visible { background: var(--o-surface-2); outline: none; }
-.menu-h-panel a[aria-current="page"] { background: rgba(0, 229, 153, .08); box-shadow: inset 0 0 0 1px rgba(0, 229, 153, .35); }
+.menu-h-panel a[aria-current="page"] { background: rgba(47, 182, 124, .10); box-shadow: inset 0 0 0 1px rgba(47, 182, 124, .32); }
 .menu-h-panel svg { width: 20px; height: 20px; flex: none; margin-top: 1px; fill: none; stroke: var(--o-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .menu-h-panel b { display: block; font-size: 14px; font-weight: 600; }
 .menu-h-panel small { display: block; font-size: 12.5px; color: var(--o-ink-3); margin-top: 2px; }

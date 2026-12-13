@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Iniciar sesión</title>
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -20,7 +20,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(420px, 0.85fr);
   }
-  /* Panel atmosférico izquierdo con fotografía de Colombia */
+  /* Panel editorial izquierdo con fotografía de Colombia */
   .login-visual {
     position: relative;
     overflow: hidden;
@@ -30,7 +30,7 @@
     justify-content: space-between;
     padding: 40px 52px 44px;
     border-right: 1px solid var(--o-line);
-    background: #040d09;
+    background: #090b0e;
   }
   .login-visual-bg {
     position: absolute;
@@ -41,7 +41,7 @@
     object-position: center 42%;
     z-index: -2;
     opacity: .62;
-    filter: saturate(1.06) contrast(1.06);
+    filter: saturate(1.02) contrast(1.04);
     scale: 1.02;
     transition: scale 1.2s cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -50,9 +50,7 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background:
-      radial-gradient(65% 55% at 15% 18%, rgba(0, 229, 153, .22), transparent 68%),
-      linear-gradient(160deg, rgba(0, 0, 0, .52) 0%, rgba(4, 14, 10, .74) 48%, rgba(0, 0, 0, .94) 100%);
+    background: linear-gradient(160deg, rgba(9, 11, 14, .46) 0%, rgba(9, 11, 14, .68) 50%, rgba(9, 11, 14, .92) 100%);
   }
   .login-visual::after {
     content: "";
@@ -90,16 +88,16 @@
     color: var(--o-ink-2);
     text-decoration: none;
     padding: 7px 14px;
-    border-radius: 9999px;
+    border-radius: 8px;
     border: 1px solid rgba(255, 255, 255, .14);
-    background: rgba(10, 10, 11, .55);
+    background: rgba(9, 11, 14, .58);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     transition: color .2s, border-color .2s, background .2s;
   }
   .login-back:hover {
     color: var(--o-ink);
-    border-color: rgba(0, 229, 153, .45);
+    border-color: rgba(255, 255, 255, .28);
     background: rgba(17, 18, 20, .82);
   }
   .login-copy {
@@ -107,34 +105,11 @@
     z-index: 1;
     max-width: 540px;
   }
-  .login-live {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 14px;
-    border-radius: 9999px;
-    border: 1px solid rgba(0, 229, 153, .32);
-    background: rgba(0, 229, 153, .08);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    font-family: var(--o-mono);
-    font-size: 11.5px;
-    letter-spacing: .05em;
-    text-transform: uppercase;
-    color: var(--o-accent);
-    margin-bottom: 22px;
-  }
-  .login-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--o-accent);
-    box-shadow: 0 0 0 0 rgba(0, 229, 153, .55);
-    animation: login-pulse 2s infinite;
-  }
-  @keyframes login-pulse {
-    70% { box-shadow: 0 0 0 8px rgba(0, 229, 153, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(0, 229, 153, 0); }
+  .login-eyebrow {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: rgba(244, 244, 245, .72);
+    margin-bottom: 16px;
   }
   .login-visual h1 {
     font-size: clamp(30px, 3.6vw, 48px);
@@ -144,7 +119,7 @@
     color: #fff;
     margin-bottom: 16px;
   }
-  .login-visual h1 span { color: var(--o-accent); }
+  .login-visual h1 span { color: rgba(244, 244, 245, .74); }
   .login-visual p.login-desc {
     font-size: 16px;
     line-height: 1.6;
@@ -158,25 +133,15 @@
     margin-top: 28px;
   }
   .login-pills span {
-    font-family: var(--o-mono);
-    font-size: 11.5px;
-    letter-spacing: .04em;
-    text-transform: uppercase;
+    font-size: 13px;
+    font-weight: 500;
     color: rgba(244, 244, 245, .82);
-    padding: 7px 12px;
-    border-radius: 8px;
+    padding: 6px 12px;
+    border-radius: 6px;
     border: 1px solid rgba(255, 255, 255, .12);
-    background: rgba(10, 10, 11, .52);
+    background: rgba(9, 11, 14, .54);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-  }
-  .login-credit {
-    margin-top: 22px;
-    font-family: var(--o-mono);
-    font-size: 11px;
-    letter-spacing: .06em;
-    text-transform: uppercase;
-    color: rgba(244, 244, 245, .52);
   }
   /* Panel derecho con el formulario oscuro */
   .login-panel {
@@ -185,16 +150,14 @@
     align-items: center;
     justify-content: center;
     padding: 40px 28px;
-    background:
-      radial-gradient(60% 45% at 85% 10%, rgba(0, 229, 153, .08), transparent 70%),
-      var(--o-bg);
+    background: var(--o-bg);
   }
   .card {
     position: relative;
     overflow: hidden;
     background: var(--o-surface);
     border: 1px solid var(--o-line);
-    border-radius: 16px;
+    border-radius: 12px;
     box-shadow: 0 24px 64px -24px rgba(0, 0, 0, .85), 0 0 0 1px rgba(255, 255, 255, .03);
     padding: 44px 38px;
     width: 100%;
@@ -224,7 +187,7 @@
   }
   input[type=email]:focus, input[type=password]:focus {
     border-color: var(--o-accent);
-    box-shadow: 0 0 0 3px rgba(0, 229, 153, .16);
+    box-shadow: 0 0 0 3px rgba(47, 182, 124, .18);
     background: var(--o-surface);
   }
   .field { margin-bottom: 18px; }
@@ -234,14 +197,14 @@
     background: var(--o-cta);
     color: var(--o-on-cta);
     border: none;
-    border-radius: 9999px;
+    border-radius: 8px;
     font-size: 15px;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color .2s ease, transform .15s ease, box-shadow .2s ease;
+    transition: background-color .2s ease, transform .15s ease;
     margin-top: 10px;
   }
-  .btn:hover { background: var(--o-cta-h); box-shadow: 0 8px 24px -10px rgba(255, 255, 255, .35); }
+  .btn:hover { background: var(--o-cta-h); }
   .btn:active { transform: scale(.985); }
   .btn:disabled { opacity: .65; cursor: wait; }
   .btn-yellow {
@@ -283,24 +246,23 @@
     }
     .login-visual h1 { font-size: 28px; margin-bottom: 10px; }
     .login-visual p.login-desc { font-size: 14.5px; }
-    .login-pills, .login-credit { display: none; }
+    .login-pills { display: none; }
     .login-panel { padding: 28px 18px 40px; align-items: flex-start; }
   }
   @media (max-width: 480px) {
     .card { padding: 30px 22px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .login-dot { animation: none; }
     .login-visual-bg, .btn { transition: none; }
   }
   .portales { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 10px; padding: 4px; border-radius: 10px;
-    border: 1px solid var(--o-line, #26282c); background: var(--o-surface, #111214); }
+    border: 1px solid var(--o-line, #26282c); background: var(--o-panel, #0a0a0b); }
   .portal { margin: 0; cursor: pointer; }
   .portal input { position: absolute; opacity: 0; pointer-events: none; }
-  .portal span { display: block; padding: 8px 6px; border-radius: 7px; text-align: center; font-size: 12.5px; font-weight: 600;
+  .portal span { display: block; padding: 8px 6px; border-radius: 6px; text-align: center; font-size: 12.5px; font-weight: 600;
     color: var(--o-ink-2, #a1a1aa); transition: background-color .15s ease, color .15s ease; }
-  .portal input:checked + span { background: var(--o-accent, #00e599); color: #04130d; }
-  .portal input:focus-visible + span { outline: 2px solid var(--o-accent, #00e599); outline-offset: 2px; }
+  .portal input:checked + span { background: var(--o-cta, #ffffff); color: var(--o-on-cta, #000000); }
+  .portal input:focus-visible + span { outline: 2px solid var(--o-accent, #2fb67c); outline-offset: 2px; }
 </style>
 </head>
 {% from "_logo.html" import isotipo %}<body>
@@ -312,7 +274,7 @@
       <a class="login-back" href="/"><span aria-hidden="true">←</span> Volver al inicio</a>
     </div>
     <div class="login-copy" data-stagger>
-      <div class="login-live" data-reveal="fade-up"><span class="login-dot" aria-hidden="true"></span>Registro público activo · Sismo 10 ago 2026</div>
+      <p class="login-eyebrow" data-reveal="fade-up">Sismo del 10 de agosto de 2026</p>
       <h1 data-reveal="fade-up">Transparencia verificable en <span>cada peso</span> de la reconstrucción.</h1>
       <p class="login-desc" data-reveal="fade-up">Acceso unificado para entidades nacionales, gobiernos territoriales y proveedores habilitados en la emergencia.</p>
       <div class="login-pills" data-reveal="fade-up">
@@ -320,7 +282,6 @@
         <span>Debida diligencia</span>
         <span>Actividad encadenada</span>
       </div>
-      <p class="colombia-credit login-credit" aria-hidden="true">Andes y Chocó · Colombia</p>
     </div>
   </aside>
 
