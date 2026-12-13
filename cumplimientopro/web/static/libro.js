@@ -325,7 +325,7 @@ async function refrescar(id) {
 async function cargarMiembros() {
   if (!puede("asignar_grupo") || !YO) return;
   $("panel-miembros").hidden = false;
-  $("btn-miembros").hidden = false;
+  if ($("btn-miembros")) $("btn-miembros").hidden = false;
   const d = await api("GET", "/api/grupos");
   pintarMiembros(d.miembros);
   $("t-permisos").innerHTML = Object.entries(d.permisos)
@@ -368,6 +368,11 @@ async function cargarEventos() {
 /* ── Ventanas: procesos, cadena de eventos y permisos se abren encima de las métricas ── */
 function abrirDialogo(id) {
   const d = $(id);
+  if (!d) { // plantilla anterior (sin ventanas): lleva a la sección
+    const ancla = { "dlg-proyectos": "f-proyectos", "dlg-eventos": "f-eventos" }[id];
+    if (ancla && $(ancla)) $(ancla).scrollIntoView({ behavior: "smooth" });
+    return;
+  }
   if (!d.open) d.showModal();
 }
 
@@ -383,7 +388,7 @@ async function iniciar() {
   document.querySelectorAll("dialog.lb-dlg").forEach((d) =>
     d.addEventListener("click", (ev) => ev.target === d && d.close()) // clic fuera de la ventana
   );
-  $("dlg-eventos").addEventListener("close", () => {
+  if ($("dlg-eventos")) $("dlg-eventos").addEventListener("close", () => {
     $("fe-grupo").value = "";
     $("fe-ledger").value = "";
     pintarGrupos();

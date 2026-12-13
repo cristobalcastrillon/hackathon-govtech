@@ -442,6 +442,13 @@ function intranetEntidad(g) {
 
 async function pintarModulo(clave) {
   const g = GRUPO_DE[clave];
+  if (!$("cabecera")) { // plantilla anterior (servidor sin reiniciar): la cabecera va sobre el contenido
+    document.querySelectorAll(".l-hero-mod").forEach((h) => (h.hidden = true));
+    $("contenido").insertAdjacentHTML("beforebegin", '<div class="l-in"><section class="i-cab" id="cabecera"></section></div>');
+    $("contenido").classList.add("l-in");
+    if (!document.querySelector('link[href^="/static/intranet.css"]')) document.head.insertAdjacentHTML("beforeend", '<link rel="stylesheet" href="/static/intranet.css?v=20261213a">');
+    document.body.classList.add("intranet");
+  }
   try {
     if (g === "PROVEEDOR") await intranetProveedor();
     else intranetEntidad(g);

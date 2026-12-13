@@ -621,10 +621,16 @@ def test_modulos_por_grupo_y_entrada(tmp_path, monkeypatch):
         r = c.get(f"/{clave}")
         assert r.status_code == 302 and r.headers["Location"].endswith(f"/login?modulo={clave}")
     assert c.get("/entrar").headers["Location"].endswith("/")
+    landing = (RAIZ / "cumplimientopro" / "web" / "templates" / "inicio.html").read_text(encoding="utf-8")
+    assert 'href="/login?modulo={{ clave }}"' in landing  # la página pública lleva al login de cada portal
 
     c.sesion["usuario"] = "constructora@ejemplo.com"  # empresa con la postulación enviada
     assert c.get("/entrar").headers["Location"].endswith("/proveedores")
     assert "<span>Proveedores</span>" in c.get("/proveedores").get_data(as_text=True)  # con sesión sí entra
+    assert c.get("/entrar?modulo=nacion").headers["Location"].endswith("/proveedores")  # con grupo, entra al suyo
+    assert "Intranet" in c.get("/proveedores").get_data(as_text=True)
+    for ruta, nombre in (("/gobierno", "Gobierno territorial"), ("/nacion", "Nación")):
+        assert f"<span>{nombre}</span>" in c.get(ruta).get_data(as_text=True)  # puede consultar otras
     r = c.get("/macheo")
     html = r.get_data(as_text=True)
     assert "<span>Proveedores</span>" in html and "Proyectos que le encajan" in html and "/logout" in html
