@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ modulo.nombre }} — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213j">
-<link rel="stylesheet" href="/static/inicio.css?v=20261213l">
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/landing.css?v=20261213g">
-<link rel="stylesheet" href="/static/transiciones.css?v=20261213b">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213m">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
+<link rel="stylesheet" href="/static/landing.css?v=20261213i">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
 <link rel="stylesheet" href="/static/intranet.css?v=20261213a">
 </head>
 <body class="inicio landing modulo intranet" data-modulo="{{ modulo.clave }}">
@@ -16,11 +16,11 @@
 {% from "_logo.html" import logo %}
 {% set s = nav_sesion() %}
 {% set MOD_BANNER = {
-  "proveedores": ("/static/img/colombia-proveedores.png", "Colombia · Proveedores verificados"),
-  "gobierno": ("/static/img/colombia-territorio.png", "Chocó y Andes · Obra territorial"),
-  "nacion": ("/static/img/colombia-nacion.png", "Bogotá · Control previo nacional"),
+  "proveedores": "/static/img/colombia-proveedores.png",
+  "gobierno": "/static/img/colombia-territorio.png",
+  "nacion": "/static/img/colombia-nacion.png",
 } %}
-{% set banner_src, banner_cap = MOD_BANNER.get(modulo.clave, ("/static/img/colombia-hero.png", "Colombia · Control previo")) %}
+{% set banner_src = MOD_BANNER.get(modulo.clave, "/static/img/colombia-hero.png") %}
 <header class="l-nav vt-nav">
   <div class="l-in l-nav-in">
     {{ logo(clase="l-marca vt-brand") }}
@@ -32,9 +32,8 @@
     </nav>
     <div class="l-sesion">
       {% if s.admin %}<a class="l-cambiar" href="/#acceso">Cambiar de módulo</a>{% endif %}
-      {% if modulo.clave == 'proveedores' %}{% set menu_actual = 'proveedores' %}{% include "_menu_postulante.html" %}{% endif %}
       {% if s.autenticado %}
-      <form method="POST" action="/logout"><button type="submit" class="l-btn sec chico">Cerrar sesión</button></form>
+      {% set menu_actual = 'proveedores' if modulo.clave == 'proveedores' else '' %}{% include "_cuenta.html" %}
       {% else %}
       <a class="l-btn sec chico" href="/login?modulo={{ modulo.clave }}">Ingresar</a>
       {% endif %}
@@ -47,18 +46,17 @@
     <section class="i-cab colombia-banner compacto vt-banner" data-curtain>
       <img class="colombia-banner-bg" src="{{ banner_src }}" alt="" data-parallax="0.14" loading="eager" decoding="async" aria-hidden="true">
       <div id="cabecera" class="i-cab-contenido" aria-live="polite">
-        <p class="i-eyebrow">Intranet · {{ modulo.nombre }}</p>
+        <p class="i-eyebrow">Intranet de {{ modulo.nombre }}</p>
         <h1 class="i-titulo">{{ modulo.nombre }}</h1>
         <p class="i-sub">Cargando su información…</p>
       </div>
-      <span class="colombia-credit i-cab-credit" aria-hidden="true">{{ banner_cap }}</span>
     </section>
     <div id="contenido"></div>
   </div>
 </main>
 
 <footer class="l-pie">
-  <div class="l-in"><p class="l-fuente" id="pie">Forseti · Intranet de {{ modulo.nombre }}. Procesos: SECOP II (datos.gov.co). Cada acción queda en la actividad encadenada con SHA-256.</p></div>
+  <div class="l-in"><p class="l-fuente" id="pie">Forseti — Intranet de {{ modulo.nombre }}. Procesos: SECOP II (datos.gov.co). Cada acción queda en la actividad encadenada con SHA-256.</p></div>
 </footer>
 
 <div id="toast" role="status"></div>

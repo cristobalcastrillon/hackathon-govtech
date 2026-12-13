@@ -23,6 +23,7 @@ Obligatorio para toda fuente que use el proyecto (ver AGENTS.md §6). Una fila p
 |---|---|---|---|
 | Google Earth Engine · `GOOGLE/DYNAMICWORLD/V1` | API GEE (credenciales en `.env`) | Avance de obras civiles | Guía |
 | CumplimientoPRO (listas restrictivas) | App del equipo, adaptador `restrictive_lists.py` | ONU, OFAC, SIRI, Contraloría, PEP… | Equipo |
+| geoBoundaries · Colombia ADM1 (gbOpen, límites departamentales del IGAC, 2024, CC BY 4.0) | https://www.geoboundaries.org/api/current/gbOpen/COL/ADM1/ (geojson sha256 `d4d1dc21…f9a345f0`) | Mapa plano de la página de inicio: `scripts/mapa_colombia.py` lo proyecta y simplifica en `cumplimientopro/web/static/mapa/colombia-departamentos.json` (33 departamentos, 70 KB; el crudo no va a git). Se cita en el pie del mapa | juan (2026-12-13) |
 | Banco Mundial · `FP.CPI.TOTL` (IPC anual de Colombia, 2010 = 100) | https://api.worldbank.org/v2/country/COL/indicator/FP.CPI.TOTL | Llevar precios de la TVEC a valor presente (B4), mientras no haya URL del DANE para `ch_dane_indices`. Va dentro de `data/demo/precios_referencia_tvec.json` | cristobal |
 
 ## Datos base del escenario (curados por el equipo)

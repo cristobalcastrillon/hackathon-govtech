@@ -20,10 +20,10 @@ const ESTADO_CONTRATO = {
   CANCELLED: ["Terminado sin pagos", "e-BLOCKED_CAP"],
 };
 const SEMAFORO_PMO = {
-  AL_DIA: ["● Al día", "e-ACTIVE"],
-  EN_RIESGO: ["▲ En riesgo", "e-BLOCKED_CAP"],
-  ATRASADO: ["■ Atrasado", "e-FROZEN_DEFICIT"],
-  FINALIZADO: ["✓ Finalizado", "e-COMPLETED"],
+  AL_DIA: ["Al día", "e-ACTIVE"],
+  EN_RIESGO: ["En riesgo", "e-BLOCKED_CAP"],
+  ATRASADO: ["Atrasado", "e-FROZEN_DEFICIT"],
+  FINALIZADO: ["Finalizado", "e-COMPLETED"],
 };
 const SITUACION = {
   EN_EVALUACION: ["En evaluación de la entidad", "s-PENDIENTE"],
@@ -366,11 +366,11 @@ function htmlResumen(d, vivo) {
 /* ── Gantt (HTML/CSS): una fila por hito o por contrato, un solo eje de tiempo ── */
 const TIPS = new Map();
 const SITUACION_HITO = {
-  COMPLETO: "✓ Completo",
-  VENCIDO: "▲ Vencido",
-  EN_CURSO: "● En curso",
-  PENDIENTE: "○ Pendiente",
-  CERRADO: "✓ Finalizado",
+  COMPLETO: "Completo",
+  VENCIDO: "Vencido",
+  EN_CURSO: "En curso",
+  PENDIENTE: "Pendiente",
+  CERRADO: "Finalizado",
 };
 const diasEntre = (a, b) => Math.round((msDia(b) - msDia(a)) / 864e5);
 
@@ -651,7 +651,7 @@ function htmlHitos(d, vivo) {
     .map((h) => {
       let estado = "Pendiente";
       if (h.en_revision) estado = `En revisión: ${h.en_revision} % (${h.avance_pendiente})`;
-      else if (h.pct_aprobado >= 100) estado = "✓ Completo";
+      else if (h.pct_aprobado >= 100) estado = "Completo";
       else if (h.fecha < i.corte) estado = "Vencido";
       let accion = "";
       let form = "";
@@ -740,9 +740,9 @@ function filaItemFactura(x = {}) {
 
 /* ── Lectura automática de la factura y DIAN simulada (bloque B4) ── */
 const DIAN = {
-  VALIDADA_DIAN: ["✓ Validada DIAN (simulada)", "s-PASS"],
+  VALIDADA_DIAN: ["Validada DIAN (simulada)", "s-PASS"],
   RECHAZADA_DIAN: ["✕ Rechazada DIAN (simulada)", "s-HARD_BLOCK"],
-  NO_VERIFICABLE: ["▲ Sin validar en DIAN", "s-SOFT_ALERT_AUDIT"],
+  NO_VERIFICABLE: ["Sin validar en DIAN", "s-SOFT_ALERT_AUDIT"],
 };
 const FUENTE_LECTURA = { XML_UBL: "XML de la factura electrónica", PDF_TEXTO: "texto del PDF", IA: "IA", "PDF_TEXTO+IA": "texto del PDF e IA" };
 const marcaRegla = (ok) => (ok === true ? "✓" : ok === false ? "✕" : "–");
