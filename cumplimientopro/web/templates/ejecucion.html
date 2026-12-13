@@ -54,7 +54,7 @@
 
   <section class="panel" id="panel-avalar" data-spotlight hidden>
     <h2>Por avalar <span class="muted" id="n-avalar"></span></h2>
-    <p class="muted">Postulaciones de empresas con alertas en la debida diligencia (SOFT_ALERT_AUDIT). Un auditor de la Nación decide si se avalan; sin aval no se pueden adjudicar. La decisión queda en la actividad con su huella SHA-256 y se pierde si la debida diligencia de la empresa cambia.</p>
+    <p class="muted">Postulaciones de empresas con alertas en la debida diligencia (SOFT_ALERT_AUDIT) y contratos que partirían una compra (posible fraccionamiento). Un auditor de la Nación decide si se avalan; sin aval no se pueden adjudicar, y quien avala no adjudica. La decisión queda en la actividad con su huella SHA-256; la de una postulación se pierde si la debida diligencia de la empresa cambia.</p>
     <div id="avalar"></div>
   </section>
 
@@ -64,9 +64,15 @@
     <div id="adjudicar"></div>
   </section>
 
+  <section class="panel" id="panel-conciliacion" data-spotlight hidden>
+    <h2>Conciliación <span class="muted" id="n-conciliacion"></span></h2>
+    <p class="muted">Cuadre permanente del gasto: lo facturado no pasa lo asignado, ni lo asignado el tope; lo pagado no pasa lo facturado, lo aprobado ni lo recibido. Cada factura se cruza con la DIAN (simulada), con RUES por Croma y con las demás facturas del libro.</p>
+    <div id="conciliacion"></div>
+  </section>
+
   <section class="panel" id="panel-integridad" data-spotlight hidden>
     <h2>Integridad del libro <span class="muted" id="n-integridad"></span></h2>
-    <p class="muted">Lo que el libro no deja repetir ni pasar de su tope: la misma factura o el mismo soporte en dos contratos, lo facturado por encima del contrato, un pago por encima de su factura, un proceso contratado dos veces y una empresa por encima de su capacidad residual.</p>
+    <p class="muted">Lo que el libro no deja repetir ni pasar de su tope: la misma factura o el mismo soporte en dos contratos, lo facturado por encima del contrato, un pago por encima de su factura, un proceso contratado dos veces, una compra partida sin aval y una empresa por encima de su capacidad residual.</p>
     <div id="integridad"></div>
   </section>
 
@@ -76,6 +82,6 @@
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
 <script src="/static/precios_grafico.js?v=20261213a"></script>
-<script src="/static/ejecucion.js?v=20261213j"></script>
+<script src="/static/ejecucion.js?v=20261213k"></script>
 </body>
 </html>

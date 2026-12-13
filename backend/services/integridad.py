@@ -16,6 +16,15 @@ dejar constancia de cada intento bloqueado.
 - **Constancia de recibido** (guía §4.3, cruce de tres vías: contrato, recibido y factura). La firma
   alguien de la entidad que no adjudicó el contrato, con acta o fotos y la ubicación. Se paga lo
   menor entre lo aprobado y lo recibido; un soporte respalda una sola constancia.
+- **Fraccionamiento.** Partir una compra en contratos u órdenes más pequeños para que ninguno pase un
+  umbral que la compra entera sí pasa. La misma entidad, la misma empresa y lo mismo (clase UNSPSC) en
+  30 días: si cada contrato queda por debajo de un umbral y juntos lo pasan, se adjudica solo con el
+  aval del auditor (Nación), y lo firma otra persona.
+- **Facturas parecidas.** Más allá del duplicado exacto (CUFE o número): el mismo número con otro
+  prefijo o sufijo, los mismos ítems en otro contrato, o la misma fecha con casi el mismo valor (±3 %).
+  Piden aval.
+- **Emisor frente a RUES** (consultado por Croma): la matrícula del NIT que factura sigue activa y la
+  razón social de la factura es la que registra RUES.
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ import math
 import re
 import unicodedata
 from collections import defaultdict
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 ABIERTOS = ("RESERVED", "PARTIAL")
@@ -42,6 +52,7 @@ REGLAS = {
     "SOPORTE_RECIBIDO_REPETIDO": "Soporte de recibido ya usado",
     "RECIBIDO_SOBRE_CONTRATO": "Recibido por encima del valor del contrato",
     "PAGO_SIN_RECIBIDO": "Pago sin constancia de recibido",
+    "FRACCIONAMIENTO": "Posible fraccionamiento sin aval",
 }
 # Tipos de soporte que respaldan una constancia de recibido (acta o fotos de la entrega).
 SOPORTES_RECIBIDO = ("ACTA_RECIBO", "REGISTRO_FOTOGRAFICO")
@@ -133,6 +144,88 @@ def comprometido(contratos: dict, nit: str) -> tuple[int, list[str]]:
     return sum(c["valor"] - c["pagado"] for c in abiertos), [c["contrato_id"] for c in abiertos]
 
 
+# ── Fraccionamiento de contratos u órdenes de compra ──────────────────
+# Umbrales que una compra partida deja de pasar. La mínima y la menor cuantía son las de una entidad
+# con presupuesto menor a 120.000 SMMLV, la mayoría de los municipios (Ley 1150 de 2007, art. 2: 280
+# SMMLV, y la mínima es el 10 %); una entidad más grande tiene cuantías mayores, así que aquí avisan
+# antes, nunca después. El RUP es el umbral de esta plataforma para obras (macheo.PARAMETROS["rup_desde"]).
+SMMLV = 1_750_905  # salario mínimo de 2026 (Decreto 1469 de 2025)
+UMBRALES_FRACCIONAMIENTO = (
+    ("MINIMA_CUANTIA", "la mínima cuantía (28 SMMLV)", 28 * SMMLV, False),
+    ("MENOR_CUANTIA", "la menor cuantía (280 SMMLV)", 280 * SMMLV, False),
+    ("RUP", "el valor desde el que una obra exige RUP", 1_000_000_000, True),
+)
+VENTANA_FRACCIONAMIENTO_DIAS = 30
+
+
+def _dia(texto) -> date | None:
+    try:
+        return date.fromisoformat(str(texto or "")[:10])
+    except ValueError:
+        return None
+
+
+def _entidad(p: dict) -> str:
+    return str(p.get("entidad_nit") or "").strip() or _palabras(p.get("entidad"))
+
+
+def _clase_unspsc(unspsc) -> str | None:
+    d = re.sub(r"\D", "", str(unspsc or ""))
+    return d[:6] if len(d) >= 6 else None
+
+
+def mismo_objeto(a: dict, b: dict) -> bool:
+    """Misma clase UNSPSC (6 dígitos); si a alguno le falta, casi las mismas palabras en el objeto."""
+    ca, cb = _clase_unspsc(a.get("unspsc")), _clase_unspsc(b.get("unspsc"))
+    if ca and cb:
+        return ca == cb
+    pa, pb = set(_palabras(a.get("descripcion")).split()), set(_palabras(b.get("descripcion")).split())
+    return bool(pa and pb) and len(pa & pb) / len(pa | pb) >= 0.6
+
+
+def fraccionamiento(estado: dict, proyecto: dict, nit: str, valor: int, hoy: date) -> dict | None:
+    """¿Este contrato parte una compra? None si no.
+
+    Junta los contratos (no cancelados) que la misma entidad dio a la misma empresa por lo mismo en los
+    últimos 30 días. Hay fraccionamiento si ninguno, este incluido, pasa un umbral y juntos sí lo pasan.
+    """
+    entidad = _entidad(proyecto)
+    if not entidad or not nit:
+        return None
+    otros = []
+    for c in estado["contratos"].values():
+        if c["estado"] == "CANCELLED" or c["nit"] != nit or c["proyecto_id"] == proyecto.get("proyecto_id"):
+            continue
+        p = estado["proyectos"].get(c["proyecto_id"]) or {}
+        dia = _dia((c.get("adjudicado") or {}).get("creado")) or _dia(c.get("fecha_inicio"))
+        if _entidad(p) != entidad or dia is None or abs((hoy - dia).days) > VENTANA_FRACCIONAMIENTO_DIAS:
+            continue
+        if mismo_objeto(p, proyecto):
+            otros.append(c)
+    if not otros:
+        return None
+    piezas = [c["valor"] for c in otros] + [valor]
+    total, mayor = sum(piezas), max(piezas)
+    obra = str(proyecto.get("tipo_contrato") or "").lower().startswith("obra")
+    for codigo, nombre, umbral, solo_obra in UMBRALES_FRACCIONAMIENTO:
+        if (obra or not solo_obra) and mayor < umbral <= total:
+            return {
+                "umbral": codigo,
+                "umbral_nombre": nombre,
+                "umbral_valor": umbral,
+                "valor": valor,
+                "total": total,
+                "contratos": sorted(c["contrato_id"] for c in otros),
+                "ventana_dias": VENTANA_FRACCIONAMIENTO_DIAS,
+            }
+    return None
+
+
+def aval_cubre(aval: dict | None, frac: dict) -> bool:
+    """El aval vale para los contratos que vio el auditor y hasta el total que avaló."""
+    return bool(aval) and set(frac["contratos"]) <= set(aval["contratos"]) and frac["total"] <= aval["total"]
+
+
 # ── Facturas ──────────────────────────────────────────────────────────
 def a_pesos(valor) -> int | None:
     try:
@@ -164,6 +257,163 @@ def pagado_con(c: dict, documento: str) -> int:
 
 def _pesos(v: int) -> str:
     return f"${v:,}".replace(",", ".")
+
+
+# ── Facturas parecidas (cuasi-duplicadas) ─────────────────────────────
+TOLERANCIA_PARECIDA = 0.03  # ±3 % en el valor (guía, consulta Q1)
+SENALES_PARECIDA = {
+    "NUMERO": "el mismo número con otro prefijo o sufijo",
+    "ITEMS": "los mismos ítems, cantidades y precios en otro contrato",
+    "FECHA": "la misma fecha y casi el mismo valor",
+    "OTRA_EMPRESA": "otra empresa presentó una factura con el mismo número, fecha y valor",
+}
+
+
+def nucleo_numero(numero) -> str | None:
+    """Los dígitos del número, sin ceros a la izquierda: «FE-0009001-A» y «9001» dan «9001».
+
+    Números consecutivos («FE-1001», «FE-1002») no se parecen: cuotas iguales son normales."""
+    n = "".join(re.findall(r"\d+", str(numero or ""))).lstrip("0")
+    return n or None
+
+
+def huella_items(items) -> tuple | None:
+    filas = []
+    for x in items if isinstance(items, list) else []:
+        if isinstance(x, dict):
+            filas.append((_palabras(x.get("descripcion")), str(x.get("cantidad")), a_pesos(x.get("precio_unitario"))))
+    return tuple(sorted(filas)) or None
+
+
+def facturas_parecidas(estado: dict, c: dict, factura: dict, valor: int, items) -> list[dict]:
+    """Facturas del libro que se parecen a esta sin ser la misma (el duplicado exacto ya bloquea)."""
+    nucleo, fecha, huella = nucleo_numero(factura.get("numero")), factura.get("fecha"), huella_items(items)
+    out = []
+    for otro in estado["contratos"].values():
+        for r in (otro.get("revisiones_precio") or {}).values():
+            previa = r.get("factura") or {}
+            v = valor_factura(r)
+            cerca = abs(v - valor) <= TOLERANCIA_PARECIDA * max(v, valor)
+            mismo_numero = bool(nucleo) and nucleo_numero(previa.get("numero")) == nucleo
+            misma_fecha = bool(fecha) and previa.get("fecha") == fecha
+            senales = []
+            if otro["nit"] == c["nit"]:
+                if cerca and mismo_numero:
+                    senales.append("NUMERO")
+                # En el mismo contrato, entregas iguales son normales: las limitan el avance y el recibido.
+                if huella and otro["contrato_id"] != c["contrato_id"] and huella_items(r.get("items")) == huella:
+                    senales.append("ITEMS")
+                if cerca and misma_fecha:
+                    senales.append("FECHA")
+            elif cerca and mismo_numero and misma_fecha:
+                senales.append("OTRA_EMPRESA")
+            if senales:
+                out.append(
+                    {
+                        "contrato_id": otro["contrato_id"],
+                        "revision_id": r["revision_id"],
+                        "valor": v,
+                        "senales": senales,
+                    }
+                )
+    return out
+
+
+def texto_parecidas(parecidas: list[dict]) -> str:
+    """Sin decir en qué contrato de otra empresa está la otra factura (la empresa también lo lee)."""
+    propias = [p for p in parecidas if p["senales"] != ["OTRA_EMPRESA"]]
+    if not propias:
+        return "Otra empresa presentó una factura con el mismo número, fecha y valor"
+    p = propias[0]
+    senales = " y ".join(SENALES_PARECIDA[s] for s in p["senales"])
+    mas = f" (y {len(parecidas) - 1} más)" if len(parecidas) > 1 else ""
+    return f"Se parece a la factura {p['revision_id']} del contrato {p['contrato_id']}{mas}: {senales}"
+
+
+# ── Emisor de la factura frente a RUES (Croma) ────────────────────────
+# Letras sueltas («S.A.S.» queda «s a s») y palabras de la forma societaria, que no distinguen empresas.
+_PALABRAS_SOCIEDAD = {"s", "a", "e", "u", "c", "y", "sas", "ltda", "limitada", "eu", "cia", "sociedad", "por"}
+_PALABRAS_SOCIEDAD |= {"acciones", "simplificada", "en", "comandita", "de", "la", "el", "los", "las", "and"}
+
+
+def _tokens_empresa(texto) -> list[str]:
+    return [t for t in _palabras(texto).split() if t not in _PALABRAS_SOCIEDAD]
+
+
+def jaro_winkler(a: str, b: str) -> float:
+    if a == b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    rango = max(len(a), len(b)) // 2 - 1
+    ma, mb = [False] * len(a), [False] * len(b)
+    m = 0
+    for i, ch in enumerate(a):
+        for j in range(max(0, i - rango), min(len(b), i + rango + 1)):
+            if not mb[j] and b[j] == ch:
+                ma[i] = mb[j] = True
+                m += 1
+                break
+    if not m:
+        return 0.0
+    sa = [ch for ch, x in zip(a, ma) if x]
+    sb = [ch for ch, x in zip(b, mb) if x]
+    t = sum(x != y for x, y in zip(sa, sb)) / 2
+    jaro = (m / len(a) + m / len(b) + (m - t) / m) / 3
+    prefijo = 0
+    for x, y in zip(a[:4], b[:4]):
+        if x != y:
+            break
+        prefijo += 1
+    return jaro + prefijo * 0.1 * (1 - jaro)
+
+
+def nombres_coinciden(a, b) -> bool | None:
+    """Razón social de la factura frente a la de RUES, sin «S.A.S.», «Ltda.», puntos ni tildes."""
+    ta, tb = _tokens_empresa(a), _tokens_empresa(b)
+    if not ta or not tb:
+        return None
+    if ta == tb:
+        return True
+    comunes = len(set(ta) & set(tb)) / len(set(ta) | set(tb))
+    return comunes >= 0.75 or jaro_winkler(" ".join(ta), " ".join(tb)) >= 0.93
+
+
+def conciliacion_rues(rues: dict | None, razon_social_factura) -> dict:
+    """Matrícula y nombre del emisor en RUES. Al libro va el resultado, no los nombres."""
+    base = {"fuente": (rues or {}).get("fuente"), "estado_matricula": None, "activa": None, "nombre_coincide": None}
+    if not rues:
+        return base | {"estado": INFO, "detalle": "Sin consulta a RUES: la consulta por Croma no está configurada"}
+    if not rues.get("encontrado"):
+        return base | {"estado": ALERTA, "detalle": "El NIT que factura no aparece en RUES"}
+    matricula = str(rues.get("estado_matricula") or "").upper()
+    if any(x in matricula for x in ("CANCEL", "INACTIV", "LIQUID", "SUSPEN")):
+        activa = False
+    else:
+        activa = True if "ACTIV" in matricula else None
+    nombre = nombres_coinciden(razon_social_factura, rues.get("razon_social"))
+    base |= {"estado_matricula": matricula[:40] or None, "activa": activa, "nombre_coincide": nombre}
+    if activa is False:
+        return base | {
+            "estado": BLOQUEO,
+            "detalle": f"Matrícula {matricula.lower()} en RUES: una empresa sin matrícula activa no le factura al Estado",
+        }
+    if nombre is False:
+        return base | {
+            "estado": ALERTA,
+            "detalle": "La razón social de la factura no es la que registra RUES para ese NIT",
+        }
+    if activa is None:
+        return base | {
+            "estado": ALERTA,
+            "detalle": f"RUES no dice si la matrícula está activa ({matricula or 'sin estado'})",
+        }
+    if nombre is None:
+        return base | {
+            "estado": INFO,
+            "detalle": "Matrícula activa en RUES; la factura no trae la razón social del emisor",
+        }
+    return base | {"estado": OK, "detalle": "Matrícula activa en RUES y la razón social de la factura es la registrada"}
 
 
 def recibido(c: dict) -> int:
@@ -219,6 +469,8 @@ def verificacion_factura(
     dian: dict,
     semaforo_precio: str,
     recibido: int | None = None,
+    parecidas: list[dict] | None = None,
+    rues: dict | None = None,
 ) -> list[dict]:
     """Lista de verificación que queda en el libro con la factura. Cada regla: OK, ALERTA, BLOQUEO o INFO."""
     despues = antes + valor
@@ -230,6 +482,17 @@ def verificacion_factura(
         ("ARCHIVO_UNICO", "Archivo único", OK, "Su huella SHA-256 no está en ningún otro contrato del libro"),
         ("NO_REPETIDA", "No repetida", OK, "Ni su CUFE ni su número (de la misma empresa) se presentaron antes"),
     ]
+    if parecidas is not None:
+        reglas.append(
+            (
+                "PARECIDA",
+                "Sin facturas parecidas",
+                ALERTA if parecidas else OK,
+                texto_parecidas(parecidas)
+                if parecidas
+                else "Ninguna otra tiene su número con otro prefijo, sus mismos ítems o su fecha y valor",
+            )
+        )
     estado_dian = dian.get("estado")
     reglas.append(
         (
@@ -239,6 +502,8 @@ def verificacion_factura(
             dian.get("motivo") or "CUFE, emisor, comprador y total cuadran",
         )
     )
+    if rues is not None:
+        reglas.append(("RUES", "Emisor en RUES (Croma)", rues["estado"], rues["detalle"]))
     reglas.append(
         (
             "PRECIO",

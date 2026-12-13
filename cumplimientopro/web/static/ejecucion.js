@@ -38,7 +38,16 @@ const AVAL = {
   APROBADA: ["Avalada", "s-PASS"],
   RECHAZADA: ["No avalada", "s-HARD_BLOCK"],
 };
-const adjudicable = (y) => y.aval.estado === "NO_REQUIERE" || y.aval.estado === "APROBADA";
+// Posible fraccionamiento: la misma entidad, la misma empresa y lo mismo en 30 días pasan un umbral juntos.
+const FRAC = {
+  PENDIENTE: ["Posible fraccionamiento: aval pendiente", "s-SOFT_ALERT_AUDIT"],
+  APROBADA: ["Fraccionamiento revisado y avalado", "s-PASS"],
+  RECHAZADA: ["Fraccionamiento no avalado", "s-HARD_BLOCK"],
+};
+const sinFrac = (y) => !y.fraccionamiento || ["NO_REQUIERE", "APROBADA"].includes(y.fraccionamiento.estado);
+const adjudicable = (y) => (y.aval.estado === "NO_REQUIERE" || y.aval.estado === "APROBADA") && sinFrac(y);
+const textoFrac = (f) =>
+  `Posible fraccionamiento: la entidad ya le dio a esta empresa ${f.contratos.length} contrato(s) de lo mismo en ${f.ventana_dias} días; con este suman ${pesos(f.total)} y pasan ${f.umbral_nombre} (${pesos(f.umbral_valor)}), aunque ninguno la pasa solo.`;
 const chip = ([texto, clase]) => `<span class="chip ${clase}">${esc(texto)}</span>`;
 const tile = (nombre, valor, nota) =>
   `<div class="ej-kpi"><span class="ej-kpi-n">${esc(nombre)}</span><b>${esc(valor)}</b>${nota ? `<span class="muted">${esc(nota)}</span>` : ""}</div>`;
@@ -157,11 +166,14 @@ function pintarLista() {
       ? `<h3 style="margin-top:14px">Cierres pedidos</h3><ul>${d.cierres.map((c) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}" data-ir="cierre">${esc(c.contrato_id)}</button> ${esc(c.razon_social || "")} · ${esc(plata(c.valor))}</li>`).join("")}</ul>`
       : "") +
     ((d.precios_por_avalar || []).length
-      ? `<h3 style="margin-top:14px">Facturas con alerta (precio, DIAN o avance)</h3><ul>${d.precios_por_avalar.map((x) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}" data-ir="precios">${esc(x.contrato_id)} · ${esc(x.revision_id)}</button> ${esc(x.razon_social || "")} · ${chipVeredicto(x.semaforo)} sobrecosto estimado ${esc(pesos(x.sobrecosto_estimado))}</li>`).join("")}</ul>`
+      ? `<h3 style="margin-top:14px">Facturas con alerta (precio, DIAN, RUES, parecidas o avance)</h3><ul>${d.precios_por_avalar.map((x) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}" data-ir="precios">${esc(x.contrato_id)} · ${esc(x.revision_id)}</button> ${esc(x.razon_social || "")} · ${chipVeredicto(x.semaforo)} sobrecosto estimado ${esc(pesos(x.sobrecosto_estimado))}</li>`).join("")}</ul>`
       : "");
   $("panel-avalar").hidden = false;
-  $("n-avalar").textContent = `· ${d.por_avalar.length} postulación(es)`;
-  $("avalar").innerHTML = d.por_avalar.map(htmlAvalar).join("") || '<p class="muted">Ninguna postulación espera aval.</p>';
+  const fracs = d.por_avalar_fraccionamiento || [];
+  $("n-avalar").textContent = `· ${d.por_avalar.length} postulación(es) · ${fracs.length} posible(s) fraccionamiento(s)`;
+  $("avalar").innerHTML =
+    (fracs.length ? `<h3>Posibles fraccionamientos</h3>${fracs.map(htmlAvalarFrac).join("")}<h3>Postulaciones con alertas</h3>` : "") +
+    (d.por_avalar.map(htmlAvalar).join("") || '<p class="muted">Ninguna postulación espera aval.</p>');
   aplicarPermisos($("avalar"));
   $("panel-adjudicar").hidden = false;
   $("n-adjudicar").textContent = `· ${d.por_adjudicar.length} proceso(s)`;
@@ -170,6 +182,7 @@ function pintarLista() {
   // Sin empresa adjudicable (aval pendiente o negado) no se adjudica, aunque el grupo tenga el permiso.
   $("adjudicar").querySelectorAll("form[data-sin-elegible] button").forEach((b) => (b.disabled = true));
   pintarIntegridad(d.integridad);
+  pintarConciliacion(d.conciliacion);
 }
 
 const GRUPO_NOMBRE = { PROVEEDOR: "Empresa", GOBIERNO: "Gobierno territorial", NACION: "Nación" };
@@ -177,6 +190,7 @@ const GRUPO_NOMBRE = { PROVEEDOR: "Empresa", GOBIERNO: "Gobierno territorial", N
 const REGLAS_LIBRO = [
   ["PROCESO_DUPLICADO", "Un proceso que SECOP II publicó más de una vez se reserva, se contrata y recibe a cada empresa una sola vez."],
   ["CAPACIDAD_RESIDUAL", "Una empresa no toma más de lo que su capacidad financiera permite: lo que aún le deben pagar de sus contratos abiertos cuenta."],
+  ["FRACCIONAMIENTO", "Una compra no se parte para quedar bajo un umbral: si la misma entidad le da a la misma empresa contratos de lo mismo en 30 días y juntos pasan la mínima cuantía, la menor cuantía o el RUP, se adjudica solo con el aval del auditor, y lo adjudica otra persona."],
   ["ARCHIVO_REPETIDO", "Un mismo soporte o factura (su huella SHA-256) no respalda dos contratos."],
   ["RECIBIDO_POR_QUIEN_ASIGNA", "Quien adjudicó un contrato no firma su constancia de recibido: la firma otra persona de la entidad."],
   ["SOPORTE_RECIBIDO_REPETIDO", "Cada constancia de recibido lleva su propia acta o sus propias fotos."],
@@ -233,6 +247,89 @@ function pintarIntegridad(ig) {
     ${htmlVerificador()}`;
 }
 
+/* ── Conciliación: cuadre por rubro, por contrato y por factura ─────── */
+const NIVEL_CONC = { BLOQUEO: ["Bloquea", "s-HARD_BLOCK"], ALERTA: ["No cuadra", "s-SOFT_ALERT_AUDIT"], INFO: ["Pendiente", "s-PENDIENTE"] };
+const ESTADO_VERIF = { OK: ["Cumple", "s-PASS"], ALERTA: ["Alerta", "s-SOFT_ALERT_AUDIT"], BLOQUEO: ["Bloquea", "s-HARD_BLOCK"], INFO: ["Sin consulta", "s-PENDIENTE"] };
+const DIAN_CHIP = { VALIDADA_DIAN: ["Validada", "s-PASS"], RECHAZADA_DIAN: ["Rechazada", "s-HARD_BLOCK"] };
+function pintarConciliacion(cn) {
+  const panel = $("panel-conciliacion");
+  if (!panel || !cn) return;
+  panel.hidden = false;
+  const R = cn.resumen;
+  const T = R.totales;
+  $("n-conciliacion").textContent = `· ${R.cuadran} de ${R.contratos} contrato(s) cuadran · ${R.alertas} diferencia(s)`;
+  const kpis = `<div class="ej-kpis">
+    ${tile("Contratos que cuadran", `${NUM(0).format(R.cuadran)} de ${NUM(0).format(R.contratos)}`, "contratado, facturado, recibido y pagado")}
+    ${tile("Diferencias", NUM(0).format(R.alertas), "lo que no cuadra o pide revisión")}
+    ${tile("Pendientes del flujo", NUM(0).format(R.pendientes), "facturado sin recibir, facturas con el auditor")}
+    ${tile("Pagado", plata(T.pagado), `de ${plata(T.facturado)} facturado y ${plata(T.recibido)} recibido`)}
+  </div>`;
+  const rubros = cn.rubros
+    .map(
+      (r) => `<tr><td>${esc(r.nombre)}</td><td class="n">${esc(plata(r.tope))}</td><td class="n">${esc(plata(r.asignado))}</td>
+      <td class="n">${esc(plata(r.contratado))}</td><td class="n">${esc(plata(r.facturado))}</td><td class="n">${esc(plata(r.recibido))}</td>
+      <td class="n">${esc(plata(r.pagado))}</td><td>${r.cuadra ? chip(["Cuadra", "s-PASS"]) : chip(["No cuadra", "s-SOFT_ALERT_AUDIT"])}</td></tr>`,
+    )
+    .join("");
+  const difs = cn.diferencias
+    .slice(0, 150)
+    .map(
+      (x) => `<tr><td>${chip(NIVEL_CONC[x.nivel] || NIVEL_CONC.INFO)}</td><td><b>${esc(x.nombre)}</b><br><span class="muted">${esc(x.texto)}</span></td>
+      <td>${x.contrato_id ? `<button type="button" class="btn-sec btn-pq" data-ver="${esc(x.contrato_id)}" data-ir="${x.revision_id ? "precios" : "finanzas"}">${esc(x.contrato_id)}</button>` : esc(x.rubro_id || "—")}</td>
+      <td class="n">${x.monto != null ? esc(pesos(x.monto)) : "—"}</td></tr>`,
+    )
+    .join("");
+  const facturas = cn.facturas
+    .map((f) => {
+      const parecida = f.parecidas.length
+        ? `${esc(f.parecidas[0].revision_id)} <span class="muted">(${esc(f.parecidas[0].contrato_id)}) · ${esc(f.parecidas[0].senales.join(" y "))}</span>`
+        : '<span class="muted">Ninguna</span>';
+      return `<tr><td><b>${esc(f.numero || "sin número")}</b><br><span class="muted">${esc(f.revision_id)}${f.fecha ? ` · ${esc(fechaCorta(f.fecha))}` : ""}</span></td>
+        <td><button type="button" class="btn-sec btn-pq" data-ver="${esc(f.contrato_id)}" data-ir="precios">${esc(f.contrato_id)}</button></td>
+        <td class="n">${esc(pesos(f.valor))}</td><td>${chip(DIAN_CHIP[f.dian] || ["Sin validar", "s-SOFT_ALERT_AUDIT"])}</td>
+        <td>${f.rues ? chip(ESTADO_VERIF[f.rues] || ESTADO_VERIF.INFO) : '<span class="muted">Antes del cruce</span>'}</td><td>${parecida}</td>
+        <td>${chipSemaforo(f.semaforo)}${f.aval ? `<br><span class="muted">${f.aval === "APROBADA" ? "avalada" : "rechazada"}</span>` : ""}</td>
+        <td class="n">${esc(pesos(f.pagado))}</td></tr>`;
+    })
+    .join("");
+  $("conciliacion").innerHTML = `${kpis}
+    <h3>Por rubro</h3>
+    <p class="muted">Lo facturado no pasa lo asignado, ni lo asignado el tope del rubro.</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Tope</th><th class="n">Asignado</th><th class="n">Contratado</th><th class="n">Facturado</th><th class="n">Recibido</th><th class="n">Pagado</th><th>Cuadre</th></tr></thead>
+    <tbody>${rubros || '<tr><td colspan="8" class="muted">Ningún rubro con cupo.</td></tr>'}</tbody></table></div>
+    <h3>Diferencias</h3>
+    <p class="muted">Por contrato: el cupo reservado y su valor; lo pagado frente a lo facturado, al avance aprobado y a lo recibido; y las facturas parecidas a otra o con un emisor que no cuadra con RUES. «Pendiente» es el flujo normal: se factura antes de recibir.</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Nivel</th><th>Qué no cuadra</th><th>Contrato o rubro</th><th class="n">Monto</th></tr></thead>
+    <tbody>${difs || '<tr><td colspan="4" class="muted">Todo cuadra.</td></tr>'}</tbody></table></div>
+    <details class="ej-mas"${cn.facturas.length && cn.facturas.length <= 8 ? " open" : ""}><summary><b>Facturas cruzadas</b> <span class="muted">· ${cn.facturas.length}</span></summary>
+      <p class="muted">Cada factura frente a la DIAN (simulada, por CUFE), a RUES consultado por Croma (matrícula activa y la razón social del emisor) y a las demás facturas del libro (el mismo número con otro prefijo, los mismos ítems en otro contrato, o la misma fecha con casi el mismo valor).</p>
+      <div class="tabla-wrap"><table><thead><tr><th>Factura</th><th>Contrato</th><th class="n">Valor</th><th>DIAN</th><th>RUES (Croma)</th><th>Parecida a</th><th>Estado</th><th class="n">Pagado</th></tr></thead>
+      <tbody>${facturas || '<tr><td colspan="8" class="muted">Ninguna factura en el libro.</td></tr>'}</tbody></table></div>
+    </details>`;
+}
+
+function htmlAvalarFrac(x) {
+  const p = x.proyecto;
+  const f = x.fraccionamiento;
+  const lista = f.contratos
+    .map(
+      (c) =>
+        `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}">${esc(c.contrato_id)}</button> ${esc(c.referencia || "")} · ${esc(plata(c.valor))} · ${esc(corto(c.descripcion || "", 80))}${c.adjudicado ? ` <span class="muted">· ${esc(fechaCorta(c.adjudicado))}</span>` : ""}</li>`,
+    )
+    .join("");
+  return `<form class="ej-form ej-aval" data-accion="aval-fraccionamiento" data-p="${esc(p.proyecto_id)}" data-nit="${esc(x.nit)}">
+    <div class="ej-ancho"><b>${esc(x.razon_social)}</b> <span class="muted">NIT ${esc(x.nit)}</span> → <b>${esc(p.referencia || p.proyecto_id)}</b> · ${esc(corto(p.descripcion, 90))}
+      <br><span class="muted">${[p.entidad, p.municipio_nombre, p.precio_base ? plata(p.precio_base) : "sin precio"].filter(Boolean).map(esc).join(" · ")}</span>
+      <p class="aviso pend">${esc(textoFrac(f))}</p>
+      <ul class="ej-gemelos" aria-label="Contratos de lo mismo">${lista}</ul></div>
+    <label class="ej-ancho">Observación del auditor: por qué son compras distintas, o por qué no<textarea name="observacion" rows="2" minlength="15" maxlength="500" required></textarea></label>
+    <div class="ej-botones ej-ancho">
+      <button class="btn btn-pq" name="decision" value="APROBADA" data-permiso="avalar_fraccionamiento">Avalar: son compras distintas</button>
+      <button class="btn-sec btn-pq" name="decision" value="RECHAZADA" data-permiso="avalar_fraccionamiento">No avalar</button>
+    </div>
+  </form>`;
+}
+
 function htmlAvalar(x) {
   const p = x.proyecto;
   const hallazgos = x.hallazgos.map((h) => `<span class="chip s-SOFT_ALERT_AUDIT">${esc(h.codigo)}</span>`).join(" ");
@@ -260,7 +357,10 @@ function htmlAdjudicar(x, n) {
       const f = y.financiero;
       const fin = !f ? "sin evaluar" : f.apto ? `hasta ${plata(f.capacidad)}` : "no apta";
       const ok = adjudicable(y);
-      const nota = y.aval.observacion ? `<br><span class="muted">${esc(corto(y.aval.observacion, 80))}</span>` : "";
+      const fr = y.fraccionamiento || { estado: "NO_REQUIERE" };
+      const nota =
+        (y.aval.observacion ? `<br><span class="muted">${esc(corto(y.aval.observacion, 80))}</span>` : "") +
+        (fr.estado !== "NO_REQUIERE" ? `<br>${chip(FRAC[fr.estado])}` : "");
       return `<tr><td><input type="radio" name="nit" value="${esc(y.nit)}" ${i === elegible ? "checked" : ""} ${ok ? "" : "disabled"} aria-label="Elegir ${esc(y.razon_social)}"></td>
         <td>${esc(y.razon_social)}<br><span class="muted">NIT ${esc(y.nit)}</span></td><td class="n">${y.puntaje}</td>
         <td>${chipSemaforo(y.semaforo || "PENDIENTE")}</td><td>${chip(AVAL[y.aval.estado])}${nota}</td><td>${esc(fin)}</td></tr>`;
@@ -280,7 +380,11 @@ function htmlAdjudicar(x, n) {
       <label>Plazo (días)<input name="plazo" type="number" min="1" max="1095" value="${DATOS.plazo_por_defecto}" required></label>
       <label>Fecha de inicio<input name="inicio" type="date" value="${hoy}" required></label>
       <fieldset class="ej-ancho"><legend>Hitos (nombre y peso en %; deben sumar 100; vencen repartidos en el plazo)</legend><div class="ej-hitos-edit">${hitos}</div></fieldset>
-      ${elegible < 0 && !contratado ? '<p class="aviso pend ej-ancho">Ninguna empresa postulada se puede adjudicar todavía: las que tienen alertas esperan el aval del auditor (Nación) o no lo obtuvieron.</p>' : ""}
+      ${x.postulantes
+        .filter((y) => y.fraccionamiento && y.fraccionamiento.estado !== "NO_REQUIERE")
+        .map((y) => `<p class="aviso pend ej-ancho">${esc(y.razon_social)}: ${esc(textoFrac(y.fraccionamiento))} ${esc({ PENDIENTE: "Espera el aval del auditor (Nación).", APROBADA: "El auditor lo avaló: lo adjudica otra persona.", RECHAZADA: "El auditor no lo avaló." }[y.fraccionamiento.estado])}</p>`)
+        .join("")}
+      ${elegible < 0 && !contratado ? '<p class="aviso pend ej-ancho">Ninguna empresa postulada se puede adjudicar todavía: las que tienen alertas o parten una compra esperan el aval del auditor (Nación) o no lo obtuvieron.</p>' : ""}
       <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="adjudicar">Adjudicar y reservar el cupo</button><span class="muted">Proceso ${n + 1}</span></div>
     </form>
   </details>`;
@@ -1389,6 +1493,13 @@ async function accion(form, boton) {
       if (decision === "RECHAZADA" && !confirm("¿No avalar esta postulación? La empresa no se podrá adjudicar en este proceso.")) return;
       await enviar("/api/ejecucion/aval", { proyecto_id: form.dataset.p, nit: form.dataset.nit, decision, observacion: f.get("observacion") }, boton);
       aviso(decision === "APROBADA" ? "Postulación avalada: ya se puede adjudicar" : "Postulación no avalada");
+      return recargarLista();
+    }
+    case "aval-fraccionamiento": {
+      const decision = boton.value;
+      if (decision === "RECHAZADA" && !confirm("¿No avalar? Esta empresa no se podrá adjudicar en este proceso mientras parta la compra.")) return;
+      await enviar("/api/ejecucion/fraccionamiento/aval", { proyecto_id: form.dataset.p, nit: form.dataset.nit, decision, observacion: f.get("observacion") }, boton);
+      aviso(decision === "APROBADA" ? "Aval en el libro: otra persona puede adjudicar" : "No avalado: queda en el libro");
       return recargarLista();
     }
     case "avance":

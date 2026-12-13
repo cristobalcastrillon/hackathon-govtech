@@ -184,10 +184,14 @@ def test_factura_se_mide_contra_el_avance_y_el_contrato(tmp_path):
     libro = _contrato_con_avance(tmp_path)  # contrato de 50 M con el hito 1 aprobado: 10 M
     _revisar(libro, 2, 3_000_000)  # 6 M + IVA = 7,14 M: cabe en el avance
     r = _revision(libro, "R-0001")
-    assert r["semaforo"] == pb.PASS and {v["estado"] for v in r["validacion"]} == {"OK"}
+    assert r["semaforo"] == pb.PASS and {v["estado"] for v in r["validacion"] if v["regla"] != "RUES"} == {"OK"}
     assert [v["regla"] for v in r["validacion"]] == [
-        "ARCHIVO_UNICO", "NO_REPETIDA", "DIAN", "PRECIO", "VALOR_CONTRATO", "AVANCE", "AVANCE_APROBADO", "RECIBIDO",
+        "ARCHIVO_UNICO", "NO_REPETIDA", "PARECIDA", "DIAN", "RUES", "PRECIO", "VALOR_CONTRATO", "AVANCE",
+        "AVANCE_APROBADO", "RECIBIDO",
     ]  # fmt: skip
+    # Sin Croma configurado no hay consulta a RUES: queda como nota y no cambia el semáforo
+    rues = next(v for v in r["validacion"] if v["regla"] == "RUES")
+    assert rues["estado"] == "INFO" and "Croma" in rues["detalle"] and r["rues"]["fuente"] is None
     assert r["avance"] == {
         "valor_contrato": 50 * M,
         "aprobado": 10 * M,
@@ -206,6 +210,8 @@ def test_factura_se_mide_contra_el_avance_y_el_contrato(tmp_path):
     estados = {v["regla"]: v["estado"] for v in r["validacion"]}
     assert estados["AVANCE"] == "ALERTA" and estados["AVANCE_APROBADO"] == "INFO" and estados["PRECIO"] == "OK"
     assert estados["RECIBIDO"] == "INFO"
+    # Misma empresa, mismo día y el mismo valor que R-0001: se parece (además de cobrar adelantado)
+    assert estados["PARECIDA"] == "ALERTA" and r["parecidas"][0]["senales"] == ["FECHA"]
     c = libro.estado()["contratos"]["C-0001"]
     indicadores = pmo.indicadores(c)
     assert ig.facturado(c) == indicadores["facturado"] == 14_280_000 and indicadores["reportado_valor"] == 10 * M
@@ -399,13 +405,24 @@ def test_api_verificador_e_integridad(tmp_path, monkeypatch):
     assert a["contrato_id"] == "C-0001" and a["que"] == "DOCUMENTO" and a["es_suyo"]
     assert a["evento_hash"] == doc["evento_hash"] and a["tipo_nombre"] == "Factura" and si["libro"]["seq"] == a["seq"]
 
-    # Validada, también se encuentra por su CUFE
+    # Validada, también se encuentra por su CUFE. El servidor cruza el emisor con RUES por Croma (simulado aquí)
+    import ejecucion_web  # el mismo módulo que usa la app de prueba
+
+    rues = {
+        "fuente": "CROMA",
+        "encontrado": True,
+        "estado_matricula": "ACTIVA",
+        "razon_social": "CONSTRUCTORA PRUEBA S.A.S.",
+    }
+    consultas = []
+    monkeypatch.setattr(ejecucion_web, "rues_emisor", lambda nit: consultas.append(nit) or rues)
     lectura = c.post("/api/ejecucion/contrato/C-0001/factura/leer", json={"documento": sha}).get_json()
     r = c.post("/api/ejecucion/contrato/C-0001/precios", json={"documento": sha, "items": lectura["factura"]["items"]})
     assert r.status_code == 200, r.get_json()
     rev = r.get_json()["revisiones_precio"][0]
     assert rev["valor_factura"] == 3_570_000 and rev["cuenta"] and rev["pagado_con"] == 0
-    assert rev["validacion"][0]["regla"] == "ARCHIVO_UNICO"
+    assert rev["validacion"][0]["regla"] == "ARCHIVO_UNICO" and consultas == [NIT]
+    assert rev["rues"]["estado"] == "OK" and rev["rues"]["fuente"] == "CROMA" and "razon_social" not in rev["rues"]
     por_cufe = c.get(f"/api/ejecucion/verificar?cufe={lectura['factura']['cufe']}").get_json()
     assert [x["que"] for x in por_cufe["apariciones"]] == ["FACTURA"] and por_cufe["apariciones"][0][
         "numero"
@@ -430,3 +447,268 @@ def test_api_verificador_e_integridad(tmp_path, monkeypatch):
     s["usuario"] = ALCALDIA
     integridad = c.get("/api/ejecucion/contratos").get_json()["integridad"]
     assert integridad["bloqueos_total"] == 0  # repetir en el mismo contrato es un error de validación, no un intento
+
+    # Conciliación: la entidad la ve (también en la PMO); la empresa no
+    pmo_json = c.get("/api/ejecucion/contratos").get_json()
+    assert pmo_json["por_avalar_fraccionamiento"] == [] and pmo_json["conciliacion"]["resumen"]["contratos"] == 1
+    cn = c.get("/api/ejecucion/conciliacion").get_json()
+    assert cn["facturas"][0]["rues"] == "OK" and cn["facturas"][0]["contrato_id"] == "C-0001"
+    assert "@" not in json.dumps(cn)
+    s["usuario"] = "constructora@ejemplo.com"
+    assert c.get("/api/ejecucion/conciliacion").status_code == 403
+
+    # El aval de un posible fraccionamiento es de la Nación; aquí no hay compra partida
+    assert c.post("/api/macheo/postular", json={"proyecto_id": "PRY2"}).status_code == 200
+    aval = {"proyecto_id": "PRY2", "nit": NIT, "decision": "APROBADA", "observacion": "Son compras distintas, revisado"}
+    s["usuario"] = ALCALDIA
+    assert c.post("/api/ejecucion/fraccionamiento/aval", json=aval).status_code == 403
+    s.update(usuario="admin@ejemplo.com", admin=True)
+    assert c.post("/api/grupos", json={"email": AUDITOR, "grupo": "NACION"}).status_code == 200
+    s.update(usuario=AUDITOR, admin=False)
+    r = c.post("/api/ejecucion/fraccionamiento/aval", json=aval)
+    assert r.status_code == 422 and "no necesita aval" in r.get_json()["error"]["message"]
+
+
+# ── Facturas parecidas y emisor frente a RUES (Croma) ─────────────────
+def test_facturas_parecidas_y_emisor_en_rues_funciones_puras():
+    assert ig.nucleo_numero("FE-0009001-A") == ig.nucleo_numero("9001") == "9001"
+    assert ig.nucleo_numero("FE-1001") != ig.nucleo_numero("FE-1002")  # consecutivas: cuotas normales
+    assert ig.nucleo_numero("FE-2026-0001") != ig.nucleo_numero("FE-2026-0002") and ig.nucleo_numero("FE") is None
+    assert round(ig.jaro_winkler("martha", "marhta"), 3) == 0.961 and ig.jaro_winkler("", "a") == 0.0
+    assert ig.nombres_coinciden("Suministros del Eje S.A.S.", "SUMINISTROS DEL EJE SAS") is True
+    assert ig.nombres_coinciden("Ferretería Pérez Ltda.", "Construcciones Andinas S.A.S.") is False
+    assert ig.nombres_coinciden(None, "Algo SAS") is None
+    croma = {
+        "fuente": "CROMA",
+        "encontrado": True,
+        "estado_matricula": "ACTIVA",
+        "razon_social": "Suministros del Eje SAS",
+    }
+    assert ig.conciliacion_rues(None, "x")["estado"] == ig.INFO
+    assert ig.conciliacion_rues({"fuente": "CROMA", "encontrado": False}, "x")["estado"] == ig.ALERTA
+    ok = ig.conciliacion_rues(croma, "SUMINISTROS DEL EJE S.A.S.")
+    assert ok["estado"] == ig.OK and ok["activa"] is True and ok["nombre_coincide"] is True
+    assert "razon_social" not in ok  # al libro va el resultado de la comparación, no el nombre
+    otro = ig.conciliacion_rues(croma, "Otra Empresa Distinta SAS")
+    assert otro["estado"] == ig.ALERTA and otro["nombre_coincide"] is False
+    cancelada = ig.conciliacion_rues({**croma, "estado_matricula": "CANCELADA"}, "Suministros del Eje SAS")
+    assert cancelada["estado"] == ig.BLOQUEO and cancelada["activa"] is False
+    assert ig.conciliacion_rues(croma, None)["estado"] == ig.INFO
+    assert (
+        ig.conciliacion_rues({**croma, "estado_matricula": "EN TRÁMITE"}, "Suministros del Eje")["estado"] == ig.ALERTA
+    )
+
+
+def test_facturas_parecidas_entre_contratos_y_empresas():
+    carpas = [{"descripcion": "Carpa 3x3", "cantidad": 2, "precio_unitario": 3_000_000}]
+
+    def rev(rid, numero, total, fecha="2026-12-01", items=carpas):
+        factura = {"numero": numero, "total": str(total), "fecha": fecha}
+        return {"revision_id": rid, "factura": factura, "items": items, "valor_total": total, "semaforo": "PASS"}
+
+    estado = {
+        "contratos": {
+            "C-1": {"contrato_id": "C-1", "nit": "1", "revisiones_precio": {"R-1": rev("R-1", "FE-10", 7_140_000)}},
+            "C-2": {"contrato_id": "C-2", "nit": "1", "revisiones_precio": {}},
+            "C-3": {
+                "contrato_id": "C-3",
+                "nit": "2",
+                "revisiones_precio": {"R-3": rev("R-3", "A-77", 5 * M, "2026-11-01", [])},
+            },
+        }
+    }
+    nueva = {"numero": "FE-11", "fecha": "2026-12-05"}
+    # Misma empresa y los mismos ítems en otro contrato, con otro número y otra fecha
+    out = ig.facturas_parecidas(estado, estado["contratos"]["C-2"], nueva, 7_140_000, carpas)
+    assert out == [{"contrato_id": "C-1", "revision_id": "R-1", "valor": 7_140_000, "senales": ["ITEMS"]}]
+    # En el mismo contrato, los mismos ítems no bastan: entregas iguales son normales
+    assert ig.facturas_parecidas(estado, estado["contratos"]["C-1"], nueva, 7_140_000, carpas) == []
+    # El mismo número con un sufijo y casi el mismo valor (±3 %)
+    out = ig.facturas_parecidas(estado, estado["contratos"]["C-2"], {"numero": "FE-0010-A"}, 7_000_000, [])
+    assert out[0]["senales"] == ["NUMERO"]
+    assert ig.facturas_parecidas(estado, estado["contratos"]["C-2"], {"numero": "FE-0010-A"}, 6 * M, []) == []
+    # Otra empresa con el mismo número, la misma fecha y casi el mismo valor; el texto no dice su contrato
+    out = ig.facturas_parecidas(
+        estado, {"contrato_id": "C-9", "nit": "3"}, {"numero": "A-0077", "fecha": "2026-11-01"}, 5_100_000, []
+    )
+    assert out[0]["senales"] == ["OTRA_EMPRESA"]
+    assert ig.texto_parecidas(out) == "Otra empresa presentó una factura con el mismo número, fecha y valor"
+
+
+EMPRESA_RUES = {
+    "fuente": "CROMA",
+    "encontrado": True,
+    "estado_matricula": "ACTIVA",
+    "razon_social": "Empresa de Prueba S.A.S.",
+}
+
+
+def _revisar_con(libro, n, precio, numero, rues=EMPRESA_RUES):
+    _doc(libro, n, tipo="FACTURA")
+    items = [{**CARPA, "precio_unitario": precio}]
+    datos = {"contrato_id": "C-0001", "nit": NIT, "documento": _h(n), "items": items, "rues": rues}
+    return libro.revisar_precios({**datos, "factura": _factura(items, numero=numero)}, EMPRESA)
+
+
+def test_factura_parecida_pide_aval_y_el_emisor_se_cruza_con_rues(tmp_path):
+    libro = _contrato_con_avance(tmp_path)  # 10 M aprobados y recibidos
+    _revisar_con(libro, 2, 1_000_000, "FAC-9001")  # 2 M + IVA
+    r1 = _revision(libro, "R-0001")
+    v = {x["regla"]: x["estado"] for x in r1["validacion"]}
+    assert r1["semaforo"] == pb.PASS and v["RUES"] == "OK" and v["PARECIDA"] == "OK" and r1["parecidas"] == []
+    assert r1["rues"] == {
+        "fuente": "CROMA", "estado": "OK", "estado_matricula": "ACTIVA", "activa": True, "nombre_coincide": True,
+    }  # fmt: skip
+
+    # El mismo número con un sufijo y el mismo valor: se parece y pide aval del auditor
+    _revisar_con(libro, 3, 1_000_000, "FAC-9001-A")
+    r2 = _revision(libro, "R-0002")
+    assert r2["semaforo"] == pb.SOFT and r2["parecidas"][0]["revision_id"] == "R-0001"
+    assert "NUMERO" in r2["parecidas"][0]["senales"]
+    assert any(m.startswith("Se parece a la factura R-0001 del contrato C-0001") for m in r2["motivos"])
+
+    # Una consecutiva de otro valor no se parece
+    _revisar_con(libro, 4, 1_400_000, "FAC-9002")
+    r3 = _revision(libro, "R-0003")
+    assert r3["parecidas"] == [] and r3["semaforo"] == pb.PASS
+
+    # Matrícula cancelada en RUES: bloquea; el auditor solo puede rechazarla
+    _revisar_con(libro, 5, 500_000, "FAC-9100", rues={**EMPRESA_RUES, "estado_matricula": "CANCELADA"})
+    r4 = _revision(libro, "R-0004")
+    assert (
+        r4["semaforo"] == pb.HARD
+        and r4["rues"]["activa"] is False
+        and any(m.startswith("RUES:") for m in r4["motivos"])
+    )
+    assert not ig.cuenta(r4)
+
+    # Otra razón social para ese NIT: alerta
+    otra = {**EMPRESA_RUES, "razon_social": "Constructora Andina de Occidente SAS"}
+    _revisar_con(libro, 6, 400_000, "FAC-9200", rues=otra)
+    r5 = _revision(libro, "R-0005")
+    assert r5["semaforo"] == pb.SOFT and r5["rues"]["nombre_coincide"] is False
+
+    # Al libro no van los nombres que se compararon
+    texto = json.dumps([e["payload"] for e in libro.eventos(tipo="PRECIOS_REVISADOS")["eventos"]])
+    assert "Andina" not in texto and "Empresa de Prueba" not in texto and "Empresa de prueba" not in texto
+    assert libro.verificar_cadena()["ok"] is True
+
+
+# ── Fraccionamiento de contratos u órdenes de compra ──────────────────
+def test_fraccionamiento_funcion_pura():
+    from datetime import date
+
+    hoy = date(2026, 12, 13)
+
+    def p(pid, unspsc="90101600", entidad="890000001", tipo="Suministro"):
+        return {"proyecto_id": pid, "entidad_nit": entidad, "unspsc": unspsc, "tipo_contrato": tipo, "descripcion": "x"}
+
+    def c(cid, pid, valor, dia="2026-12-10", estado="RESERVED", nit=NIT):
+        return {"contrato_id": cid, "proyecto_id": pid, "nit": nit, "valor": valor, "estado": estado,
+                "adjudicado": {"creado": f"{dia}T10:00:00-05:00"}}  # fmt: skip
+
+    proyectos = {x["proyecto_id"]: x for x in (p("A"), p("B"), p("C", entidad="890000002"), p("D"), p("E"), p("N"))}
+    contratos = {
+        x["contrato_id"]: x
+        for x in (
+            c("C-1", "A", 20 * M),
+            c("C-2", "B", 20 * M, dia="2026-11-01"),  # hace 42 días: fuera de la ventana
+            c("C-3", "C", 20 * M),  # otra entidad
+            c("C-4", "D", 20 * M, estado="CANCELLED"),
+            c("C-5", "E", 20 * M, nit=OTRA),  # otra empresa
+        )
+    }
+    estado = {"proyectos": proyectos, "contratos": contratos}
+    assert ig.fraccionamiento(estado, proyectos["N"], NIT, 20 * M, hoy) is None  # 40 M: bajo la mínima cuantía
+    f = ig.fraccionamiento(estado, proyectos["N"], NIT, 30 * M, hoy)  # 50 M: la pasan juntos
+    assert f["umbral"] == "MINIMA_CUANTIA" and f["contratos"] == ["C-1"] and f["total"] == 50 * M
+    assert f["umbral_valor"] == 28 * ig.SMMLV == 49_025_340 and f["ventana_dias"] == 30
+    # Si una pieza sola ya pasa el umbral, ese umbral no se esquiva
+    assert ig.fraccionamiento(estado, proyectos["N"], NIT, 60 * M, hoy) is None
+    # Otra clase UNSPSC no es lo mismo; sin UNSPSC, se mira el objeto
+    assert ig.fraccionamiento(estado, p("X", unspsc="72141100"), NIT, 30 * M, hoy) is None
+    assert ig.mismo_objeto(
+        {"descripcion": "Kits de aseo para familias"}, {"descripcion": "KITS DE ASEO PARA FAMILIAS."}
+    )
+
+    # Obras: el umbral del RUP (1.000 millones), que en suministros no aplica
+    obras = {
+        "proyectos": {
+            "O1": p("O1", "72141100", tipo="Obra"),
+            "O2": p("O2", "72141100", tipo="Obra"),
+            "S2": p("S2", "72141100"),
+        },
+        "contratos": {"C-9": c("C-9", "O1", 600 * M)},
+    }
+    f = ig.fraccionamiento(obras, obras["proyectos"]["O2"], NIT, 500 * M, hoy)
+    assert f["umbral"] == "RUP" and f["total"] == 1_100 * M
+    assert ig.fraccionamiento(obras, obras["proyectos"]["S2"], NIT, 500 * M, hoy) is None
+    assert ig.aval_cubre({"contratos": ["C-9", "C-1"], "total": 1_100 * M}, f)
+    assert not ig.aval_cubre({"contratos": ["C-9"], "total": 1_000 * M}, f) and not ig.aval_cubre(None, f)
+
+
+FRACCION = [
+    {**_proyecto(f"FR{i}", "Suministro de alimentos y raciones calientes para albergues temporales", "90101600",
+                 precio=20 * M, tipo="Suministro"), "referencia": f"CD-90{i}-2026"}
+    for i in range(1, 5)
+] + [
+    {**_proyecto("FR8", "Suministro de agua potable en carrotanque para veredas", "47101500", precio=20 * M,
+                 tipo="Suministro"), "referencia": "CD-998-2026"},
+    {**_proyecto("FR9", "Alquiler de carpas para albergues temporales de familias damnificadas", "56101700",
+                 precio=20 * M, tipo="Suministro"), "referencia": "CD-999-2026"},
+]  # fmt: skip
+
+
+def test_compra_partida_se_adjudica_solo_con_aval_de_otra_persona(tmp_path):
+    libro = _libro_con(tmp_path, FRACCION)
+    libro.evaluar_proveedor({**EVAL, "financiero": FIN}, "sistema")
+    for x in FRACCION:
+        _postular(libro, NIT, x["proyecto_id"])
+
+    def adj(pid, quien=ALCALDIA, **extra):
+        return libro.adjudicar({"proyecto_id": pid, "nit": NIT, **extra}, quien)
+
+    adj("FR1")
+    adj("FR2")  # 40 M: no pasan la mínima cuantía (49 M)
+    adj("FR9")  # otra clase UNSPSC (carpas): no se suma
+    err = _error(adj, "FR3")
+    assert err.code == "HARD_BLOCK" and err.regla == "FRACCIONAMIENTO" and "Posible fraccionamiento" in err.message
+    assert err.details["contratos"] == ["C-0001", "C-0002"] and err.details["total"] == 60 * M
+    assert err.details["umbral"] == "MINIMA_CUANTIA" and err.details["umbral_valor"] == 28 * ig.SMMLV
+    b = libro.eventos(tipo="BLOQUEO_REGISTRADO")["eventos"][-1]["payload"]
+    assert b["regla"] == "FRACCIONAMIENTO" and b["proyecto_id"] == "FR3" and b["nit"] == NIT
+    assert b["detalles"] == {
+        "contratos": ["C-0001", "C-0002"], "valor": 20 * M, "total": 60 * M, "umbral": "MINIMA_CUANTIA",
+        "umbral_valor": 28 * ig.SMMLV, "ventana_dias": 30,
+    }  # fmt: skip
+
+    # El auditor avala con una observación (que solo lo haga la Nación se prueba por la API)
+    aval = {"proyecto_id": "FR3", "nit": NIT, "decision": "APROBADA", "observacion": "Son entregas a veredas distintas"}
+    assert _error(libro.avalar_fraccionamiento, {**aval, "observacion": "corta"}, AUDITOR).code == "VALIDATION"
+    assert _error(libro.avalar_fraccionamiento, {**aval, "proyecto_id": "FR8"}, AUDITOR).code == "VALIDATION"
+    libro.avalar_fraccionamiento(aval, AUDITOR)
+    assert _error(libro.avalar_fraccionamiento, aval, AUDITOR).code == "CONFLICT"
+    ev = libro.eventos(tipo="FRACCIONAMIENTO_AVALADO")["eventos"][0]
+    assert ev["tipo_ledger"] == "VENDOR_VET" and ev["payload"]["contratos"] == ["C-0001", "C-0002"]
+
+    # Quien avaló no adjudica; con más valor del avalado, el aval no alcanza
+    assert _error(adj, "FR3", AUDITOR).code == "FORBIDDEN"
+    assert _error(adj, "FR3", valor=25 * M).regla == "FRACCIONAMIENTO"
+    adj("FR3")
+    c = libro.estado()["contratos"]["C-0004"]
+    assert (
+        c["fraccionamiento"]["aval"]["observacion"] == aval["observacion"] and c["fraccionamiento"]["total"] == 60 * M
+    )
+
+    # El siguiente de lo mismo pide su propio aval; uno no avalado no se adjudica
+    rechazo = {
+        **aval,
+        "proyecto_id": "FR4",
+        "decision": "RECHAZADA",
+        "observacion": "Es la misma compra partida en cuatro",
+    }
+    libro.avalar_fraccionamiento(rechazo, AUDITOR)
+    err = _error(adj, "FR4")
+    assert err.regla == "FRACCIONAMIENTO" and "no avaló" in err.message
+    assert "@" not in json.dumps([e["payload"] for e in libro.eventos(tipo="FRACCIONAMIENTO_AVALADO")["eventos"]])
+    assert libro.verificar_cadena()["ok"] is True

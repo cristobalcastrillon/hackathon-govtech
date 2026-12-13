@@ -90,6 +90,10 @@ TIPO_LEDGER = {
     "PROVEEDOR_POSTULADO": "VENDOR_VET",
     # Aval del auditor a la postulación de un proveedor con alertas (SOFT_ALERT_AUDIT).
     "POSTULACION_AVALADA": "VENDOR_VET",
+    # Aval del auditor a un posible fraccionamiento (la misma entidad le da a la misma empresa varios
+    # contratos de lo mismo que juntos pasan un umbral). Es una verificación previa a la adjudicación,
+    # como el aval de la postulación.
+    "FRACCIONAMIENTO_AVALADO": "VENDOR_VET",
     # Ejecución: el contrato compromete cupo (ALLOCATION); documentos, avances auditados y la
     # solicitud de cierre son lo recibido (RECEIPT_GEE); los pagos son DISBURSEMENT.
     "CONTRATO_ADJUDICADO": "ALLOCATION",
@@ -157,6 +161,7 @@ PERMISOS: dict[str, set[str]] = {
     "asignar_grupo": {NACION},
     "evaluar_proveedor": {NACION},
     "avalar_postulacion": {NACION},
+    "avalar_fraccionamiento": {NACION},
     "postular": {PROVEEDOR},
     "adjudicar": {GOBIERNO, NACION},
     "cargar_documento": {PROVEEDOR, GOBIERNO, NACION},
@@ -712,6 +717,13 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
             "creado": ev["creado"],
             "seq": ev["seq"],
         }
+    elif tipo == "FRACCIONAMIENTO_AVALADO":
+        estado["proyectos"][p["proyecto_id"]].setdefault("avales_fraccionamiento", {})[p["nit"]] = {
+            **{k: p[k] for k in ("decision", "observacion", "contratos", "total", "umbral", "valor")},
+            "usuario": ev["usuario"],
+            "creado": ev["creado"],
+            "seq": ev["seq"],
+        }
     elif tipo in EVENTOS_CONTRATO:
         _aplicar_contrato(estado, ev)
     elif tipo == "BLOQUEO_REGISTRADO":
@@ -767,6 +779,7 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
             "fecha_fin": p["fecha_fin"],
             "asignacion_id": p["asignacion_id"],
             "aval": p.get("aval"),
+            "fraccionamiento": p.get("fraccionamiento"),
             "hitos": [{**h, "pct_aprobado": 0} for h in p["hitos"]],
             "estado": "RESERVED",
             "documentos": [],
@@ -831,6 +844,7 @@ def _aplicar_contrato(estado: dict, ev: dict) -> None:
                 k: p.get(k)
                 for k in campos
                 + ("sin_referencia", "fuente", "semaforo_precio", "factura", "dian", "motivos", "validacion", "avance")
+                + ("parecidas", "rues")
             },
             "aval": None,
             **quien,
@@ -1341,6 +1355,10 @@ class Libro:
         "pagado",
         "pedido",
         "maximo",
+        "umbral",
+        "umbral_valor",
+        "total",
+        "ventana_dias",
     )
 
     def _registrar_bloqueo(self, conn, operacion: str, datos: dict, e: ErrorCupo, usuario: str) -> None:
@@ -1715,6 +1733,11 @@ class Libro:
         """El auditor (Nación) avala o no la postulación de un proveedor con alertas (SOFT_ALERT_AUDIT).
         Sin aval aprobado ese proveedor no se puede adjudicar."""
         return self._transaccion("avalar_postulacion", datos, usuario)
+
+    def avalar_fraccionamiento(self, datos: dict, usuario: str) -> dict:
+        """El auditor (Nación) avala o no un contrato que, con otros de la misma entidad a la misma
+        empresa por lo mismo, pasa un umbral que ninguno pasa solo. Sin aval no se adjudica."""
+        return self._transaccion("avalar_fraccionamiento", datos, usuario)
 
     def proveedor(self, nit: str) -> dict | None:
         return self.estado()["proveedores"].get(str(nit))
@@ -2562,6 +2585,9 @@ class Libro:
                 regla="CAPACIDAD_RESIDUAL",
                 objeto=f"{proyecto['proyecto_id']}|{nit}",
             )
+        frac = ig.fraccionamiento(estado, proyecto, nit, valor, pmo.hoy_colombia())
+        if frac:
+            frac = self._aval_fraccionamiento(proyecto, nit, frac, usuario)
         plazo = _entero(datos.get("plazo_dias") or PLAZO_POR_DEFECTO, "plazo_dias")
         if not 1 <= plazo <= 1095:
             raise ErrorCupo("VALIDATION", "El plazo debe estar entre 1 y 1.095 días")
@@ -2588,8 +2614,83 @@ class Libro:
             "asignacion_id": reserva[1]["asignacion_id"],
             "aval": aval,
             "semaforo_proveedor": prov.get("semaforo"),
+            "fraccionamiento": frac,
         }
         return [reserva, ("CONTRATO_ADJUDICADO", contrato)]
+
+    @staticmethod
+    def _aval_fraccionamiento(proyecto: dict, nit: str, frac: dict, usuario: str) -> dict:
+        """Un posible fraccionamiento se adjudica solo con el aval del auditor, y lo adjudica otra persona."""
+        dado = (proyecto.get("avales_fraccionamiento") or {}).get(nit)
+        n = len(frac["contratos"])
+        detalle = {k: frac[k] for k in ("contratos", "valor", "total", "umbral", "umbral_valor", "ventana_dias")}
+        objeto = f"{proyecto['proyecto_id']}|{nit}"
+        if not ig.aval_cubre(dado, frac):
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                f"Posible fraccionamiento: la entidad ya le dio a esta empresa {n} contrato(s) de lo mismo en "
+                f"{frac['ventana_dias']} días ({', '.join(frac['contratos'])}); con este suman "
+                f"{ig._pesos(frac['total'])} y pasan {frac['umbral_nombre']} ({ig._pesos(frac['umbral_valor'])}), "
+                "aunque ninguno la pasa solo. Se adjudica solo con el aval del auditor (Nación)",
+                detalle,
+                regla="FRACCIONAMIENTO",
+                objeto=objeto,
+            )
+        if dado["decision"] != "APROBADA":
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "El auditor no avaló este contrato: con los otros de la misma entidad a la misma empresa por lo "
+                "mismo parte una compra que pasa un umbral",
+                {**detalle, "observacion": dado["observacion"]},
+                regla="FRACCIONAMIENTO",
+                objeto=objeto,
+            )
+        if dado["usuario"] == usuario:
+            raise ErrorCupo(
+                "FORBIDDEN", "Quien avaló el posible fraccionamiento no adjudica el contrato: lo hace otra persona"
+            )
+        return {**frac, "aval": {"observacion": dado["observacion"], "seq": dado["seq"]}}
+
+    def _op_avalar_fraccionamiento(self, estado, datos, usuario):
+        proyecto = self._proyecto(estado, datos.get("proyecto_id"))
+        nit = _nit(datos.get("nit"))
+        if not any(x["nit"] == nit for x in proyecto.get("postulantes", [])):
+            raise ErrorCupo("NOT_FOUND", "El proveedor no se postuló a este proceso")
+        actual = estado["contratos"].get(proyecto.get("contrato_id") or "")
+        if actual and actual["estado"] != "CANCELLED":
+            raise ErrorCupo("CONFLICT", f"El proceso ya tiene el contrato {actual['contrato_id']}")
+        precio = int(proyecto.get("precio_base") or 0)
+        valor = _entero(datos["valor"], "valor") if datos.get("valor") not in (None, "") else precio
+        if valor <= 0:
+            raise ErrorCupo("VALIDATION", "Indique el valor del contrato: el proceso no tiene precio base")
+        frac = ig.fraccionamiento(estado, proyecto, nit, valor, pmo.hoy_colombia())
+        if frac is None:
+            raise ErrorCupo(
+                "VALIDATION",
+                "Este contrato no parte una compra (no pasa un umbral con otros de lo mismo): no necesita aval",
+            )
+        decision = str(datos.get("decision") or "").upper()
+        if decision not in ("APROBADA", "RECHAZADA"):
+            raise ErrorCupo("VALIDATION", "decision debe ser APROBADA o RECHAZADA")
+        observacion = self._nota(
+            datos.get("observacion"),
+            minimo=15,
+            mensaje="Escriba la observación (al menos 15 caracteres): por qué son compras distintas o por qué no",
+        )
+        anterior = (proyecto.get("avales_fraccionamiento") or {}).get(nit)
+        if ig.aval_cubre(anterior, frac):
+            raise ErrorCupo("CONFLICT", "Ese contrato ya tiene la decisión del auditor")
+        payload = {
+            "proyecto_id": proyecto["proyecto_id"],
+            "nit": nit,
+            "decision": decision,
+            "observacion": observacion,
+            **{k: frac[k] for k in ("contratos", "total", "umbral", "valor")},
+            "umbral_valor": frac["umbral_valor"],
+            "anterior": anterior["decision"] if anterior else None,
+            "grupo_actor": NACION,
+        }
+        return [("FRACCIONAMIENTO_AVALADO", payload)]
 
     def _op_avalar_postulacion(self, estado, datos, usuario):
         proyecto = self._proyecto(estado, datos.get("proyecto_id"))
@@ -3077,6 +3178,16 @@ class Libro:
         dian = dm.validar(factura, nit_emisor=c["nit"], nit_adquiriente=proyecto.get("entidad_nit"))
         semaforo, motivos = self._semaforo_factura(r, factura, dian)
         valor = ig.valor_factura({"factura": factura, "valor_total": r["valor_total"]})
+        # Conciliación: facturas parecidas en todo el libro y el emisor frente a RUES (Croma).
+        parecidas = ig.facturas_parecidas(estado, c, factura, valor, r["items"])
+        leida = datos.get("factura") if isinstance(datos.get("factura"), dict) else {}
+        rues = ig.conciliacion_rues(self._rues(datos.get("rues")), leida.get("razon_social_emisor"))
+        if parecidas:
+            semaforo = max(semaforo, pb.SOFT, key=pb.ORDEN_SEMAFORO.get)
+            motivos.append(ig.texto_parecidas(parecidas))
+        if rues["estado"] in (ig.ALERTA, ig.BLOQUEO):
+            semaforo = max(semaforo, pb.HARD if rues["estado"] == ig.BLOQUEO else pb.SOFT, key=pb.ORDEN_SEMAFORO.get)
+            motivos.append(f"RUES: {rues['detalle']}")
         if max(valor, r["valor_total"]) > c["valor"]:
             raise ErrorCupo(
                 "HARD_BLOCK",
@@ -3107,6 +3218,8 @@ class Libro:
             dian=dian,
             semaforo_precio=r["semaforo"],
             recibido=ig.recibido(c),
+            parecidas=parecidas,
+            rues=rues,
         )
         if antes + valor > reportado:
             semaforo = max(semaforo, pb.SOFT, key=pb.ORDEN_SEMAFORO.get)
@@ -3145,6 +3258,8 @@ class Libro:
                     "items": items,
                     "fuente": r["fuente"],
                     "validacion": validacion,
+                    "parecidas": parecidas,
+                    "rues": {k: rues[k] for k in ("fuente", "estado", "estado_matricula", "activa", "nombre_coincide")},
                     "avance": {
                         "valor_contrato": c["valor"],
                         "aprobado": aprobado,
@@ -3164,6 +3279,19 @@ class Libro:
             return {"lectura": None}
         texto = {k: str(f[k]).strip()[:120] for k in dm.CAMPOS_CUFE + ("cufe",) if f.get(k) not in (None, "")}
         return {**texto, "lectura": str(f.get("lectura") or "")[:40] or None}
+
+    @staticmethod
+    def _rues(r) -> dict | None:
+        """Lo que trajo el servidor de RUES (por Croma) para el NIT que factura. La razón social se usa
+        para comparar y no se guarda."""
+        if not isinstance(r, dict) or r.get("fuente") not in ("CROMA", "DATOS_GOV"):
+            return None
+        return {
+            "fuente": r["fuente"],
+            "encontrado": bool(r.get("encontrado")),
+            "estado_matricula": str(r.get("estado_matricula") or "")[:40] or None,
+            "razon_social": str(r.get("razon_social") or "")[:160] or None,
+        }
 
     @staticmethod
     def _factura_no_duplicada(estado: dict, c: dict, f: dict) -> None:

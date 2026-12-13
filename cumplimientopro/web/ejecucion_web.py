@@ -11,6 +11,7 @@ evento dice si lo hizo la empresa o la entidad.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 from pathlib import Path
@@ -23,6 +24,7 @@ except ImportError:
     import inicio_web
 from flask import Response, jsonify, redirect, request
 
+from backend.services import conciliacion as conc
 from backend.services import integridad as ig
 from backend.services import pmo
 from backend.services.cupos_libro import (
@@ -37,7 +39,10 @@ from backend.services.cupos_libro import (
     ErrorCupo,
     gemelos_de,
     grupo_de_orden,
+    topes_vigentes,
 )
+
+log = logging.getLogger(__name__)
 
 # Extensión → (tipo MIME, firmas de inicio del archivo). Lo que no cuadra no se guarda.
 EXTENSIONES = {
@@ -198,11 +203,12 @@ def _resumen_evento(c: dict, ev: dict) -> tuple[str, str]:
     return entidad, t
 
 
-def detalle(libro, estado: dict, c: dict, hoy=None, usuario: str | None = None) -> dict:
+def detalle(libro, estado: dict, c: dict, hoy=None, usuario: str | None = None, entidad: bool = True) -> dict:
     """Todo el contrato: indicadores, curva S, hitos, documentos, avances, pagos y seguimiento.
 
     `usuario` solo sirve para saber si quien mira adjudicó el contrato (entonces no puede firmar la
-    constancia de recibido); el correo de quien adjudicó nunca sale.
+    constancia de recibido); el correo de quien adjudicó nunca sale. A la empresa (`entidad=False`) no
+    se le dice en qué contrato de otra empresa está la factura que se parece a la suya.
     """
     nombres = libro.nombres_archivos([d["hash"] for d in c["documentos"]])
     eventos = libro.eventos(limite=500, entidad=f"contrato:{c['contrato_id']}")["eventos"]
@@ -276,6 +282,7 @@ def detalle(libro, estado: dict, c: dict, hoy=None, usuario: str | None = None) 
         "revisiones_precio": [
             {k: v for k, v in r.items() if k != "usuario"}
             | {
+                "parecidas": [x for x in r.get("parecidas") or [] if entidad or x["senales"] != ["OTRA_EMPRESA"]],
                 "aval": {k: v for k, v in (r.get("aval") or {}).items() if k != "usuario"} or None,
                 "valor_factura": ig.valor_factura(r),
                 "cuenta": ig.cuenta(r),
@@ -421,6 +428,69 @@ def integridad(estado: dict, es_suyo) -> dict:
     }
 
 
+def rues_emisor(nit: str) -> dict | None:
+    """RUES del NIT que factura, consultado por Croma (responde su caché si la consulta es reciente).
+
+    None si Croma no está configurado o falla: la factura sigue y la regla RUES queda como nota. Al
+    libro va el resultado de la comparación, no la razón social."""
+    try:
+        import croma_client
+    except ImportError:
+        return None
+    try:
+        if not croma_client.croma_disponible():
+            return None
+        from backend.services import proveedores_secop as ps
+
+        r = ps.rues_por_nit(nit)
+    except Exception as e:  # noqa: BLE001 — la consulta externa no detiene la revisión de la factura
+        log.warning("RUES por Croma falló al revisar una factura (%s)", type(e).__name__)
+        return None
+    if not r:
+        return {"fuente": "CROMA", "encontrado": False}
+    return {
+        "fuente": "CROMA" if r.get("fuente") == "croma_rues" else "DATOS_GOV",
+        "encontrado": True,
+        "estado_matricula": r.get("estado_matricula"),
+        "razon_social": r.get("razon_social"),
+    }
+
+
+def estado_fraccionamiento(estado: dict, p: dict, nit: str, hoy) -> dict:
+    """¿Adjudicarle este proceso a esa empresa partiría una compra? Se mira con el precio base."""
+    precio = int(p.get("precio_base") or 0)
+    frac = ig.fraccionamiento(estado, p, nit, precio, hoy) if precio > 0 else None
+    if not frac:
+        return {"estado": "NO_REQUIERE"}
+    dado = (p.get("avales_fraccionamiento") or {}).get(nit)
+    cubre = ig.aval_cubre(dado, frac)
+    out = {
+        "estado": dado["decision"] if cubre else "PENDIENTE",
+        **{k: frac[k] for k in ("umbral", "umbral_nombre", "umbral_valor", "valor", "total", "ventana_dias")},
+        "contratos": [
+            {
+                "contrato_id": cid,
+                "valor": estado["contratos"][cid]["valor"],
+                **{
+                    k: estado["proyectos"].get(estado["contratos"][cid]["proyecto_id"], {}).get(k)
+                    for k in ("referencia", "descripcion", "unspsc")
+                },
+                "adjudicado": (estado["contratos"][cid].get("adjudicado") or {}).get("creado"),
+            }
+            for cid in frac["contratos"]
+        ],
+    }
+    if cubre:
+        out |= {"observacion": dado["observacion"], "creado": dado["creado"]}
+    return out
+
+
+def conciliacion_de(estado: dict, es_suyo) -> dict:
+    return conc.conciliar(
+        estado, topes_vigentes(estado), lambda c: es_suyo(estado["proyectos"].get(c["proyecto_id"], {}))
+    )
+
+
 def estado_aval(postulante: dict, prov: dict) -> dict:
     """Aval del auditor a una postulación: NO_REQUIERE (sin alertas), PENDIENTE, APROBADA o RECHAZADA."""
     if prov.get("semaforo") != "SOFT_ALERT_AUDIT":
@@ -458,7 +528,8 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
     def responder_contrato(contrato_id: str):
         libro = obtener()
         estado = libro.estado()
-        return jsonify(detalle(libro, estado, contrato_visible(estado, contrato_id), usuario=usuario_actual()))
+        c = contrato_visible(estado, contrato_id)
+        return jsonify(detalle(libro, estado, c, usuario=usuario_actual(), entidad=es_entidad()))
 
     facturas_web.agregar_rutas(bp, login_required, obtener, cuerpo, contrato_visible, carpeta_documentos)
 
@@ -549,7 +620,8 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
             for a in c["avances"].values()
             if a["estado"] == "EN_REVISION"
         ]
-        por_adjudicar, por_avalar = [], []
+        por_adjudicar, por_avalar, por_avalar_frac = [], [], []
+        hoy = pmo.hoy_colombia()
         for p in estado["proyectos"].values():
             actual = estado["contratos"].get(p.get("contrato_id") or "")
             if not p.get("postulantes") or (actual and actual["estado"] != "CANCELLED") or not es_suyo(p):
@@ -566,6 +638,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                         "semaforo": prov.get("semaforo"),
                         "habilitado": prov.get("habilitado"),
                         "aval": estado_aval(x, prov),
+                        "fraccionamiento": estado_fraccionamiento(estado, p, x["nit"], hoy),
                         "hallazgos": prov.get("hallazgos") or [],
                         "financiero": {k: fin.get(k) for k in ("verificado", "apto", "capacidad", "segmento")}
                         if fin
@@ -573,6 +646,13 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                     }
                 )
             for y in postulantes:
+                if y["fraccionamiento"]["estado"] == "PENDIENTE":
+                    por_avalar_frac.append(
+                        {
+                            "proyecto": resumen_proyecto(p),
+                            **{k: y[k] for k in ("nit", "razon_social", "puntaje", "fraccionamiento")},
+                        }
+                    )
                 if y["aval"]["estado"] == "PENDIENTE":
                     por_avalar.append(
                         {
@@ -610,6 +690,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                 ],
                 "por_adjudicar": por_adjudicar,
                 "por_avalar": por_avalar,
+                "por_avalar_fraccionamiento": por_avalar_frac,
                 "precios_por_avalar": [
                     {
                         "contrato_id": c["contrato_id"],
@@ -626,6 +707,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                 "hitos_por_defecto": [{"nombre": n, "peso": w} for n, w, _ in HITOS_POR_DEFECTO],
                 "alcance": "Procesos territoriales" if solo_territorial else "Todos los procesos",
                 "integridad": integridad(estado, es_suyo),
+                "conciliacion": conciliacion_de(estado, es_suyo),
                 **CATALOGOS,
             }
         )
@@ -689,6 +771,34 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         proyecto = libro.estado()["proyectos"][str(datos["proyecto_id"])]
         x = next(x for x in proyecto["postulantes"] if x["nit"] == str(datos["nit"]))
         return jsonify({"proyecto_id": proyecto["proyecto_id"], "nit": x["nit"], "aval": x["aval"]})
+
+    @bp.route("/api/ejecucion/fraccionamiento/aval", methods=["POST"])
+    @login_required
+    def ejecucion_aval_fraccionamiento():
+        exigir("avalar_fraccionamiento")
+        d = cuerpo()
+        datos = {k: d.get(k) for k in ("proyecto_id", "nit", "decision", "observacion", "valor")}
+        libro = obtener()
+        libro.avalar_fraccionamiento(datos, usuario_actual())
+        p = libro.estado()["proyectos"][str(datos["proyecto_id"])]
+        aval = p["avales_fraccionamiento"][str(datos["nit"])]
+        campos = ("decision", "observacion", "contratos", "total", "umbral", "creado")
+        return jsonify({"proyecto_id": p["proyecto_id"], "nit": datos["nit"], "aval": {k: aval[k] for k in campos}})
+
+    @bp.route("/api/ejecucion/conciliacion")
+    @login_required
+    def ejecucion_conciliacion():
+        """Cuadre por rubro, por contrato y por factura (equivale a GET /api/dashboard/reconciliation)."""
+        if not es_entidad():
+            raise ErrorCupo("FORBIDDEN", "La conciliación es de Gobierno territorial y Nación")
+        q = yo()
+        solo_territorial = not q["admin"] and q["grupo"] == GOBIERNO
+        return jsonify(
+            conciliacion_de(
+                obtener().estado(),
+                lambda p: not solo_territorial or grupo_de_orden(p.get("entidad_orden")) != NACION,
+            )
+        )
 
     @bp.route("/api/ejecucion/contrato/<contrato_id>/documentos", methods=["POST"])
     @login_required
@@ -814,6 +924,8 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         c = contrato_visible(libro.estado(), contrato_id)
         # El encabezado de la factura (CUFE, número, totales) lo lee el servidor, no lo manda el navegador.
         datos["factura"] = facturas_web.para_libro(carpeta_documentos(libro), c, d.get("documento"))
+        # Conciliación con RUES: el servidor consulta por Croma el NIT que factura (el del contrato).
+        datos["rues"] = rues_emisor(c["nit"])
         libro.revisar_precios(datos, usuario_actual())
         return responder_contrato(contrato_id)
 
