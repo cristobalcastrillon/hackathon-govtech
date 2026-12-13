@@ -210,7 +210,7 @@ function pintarIntegridad(ig) {
     .join("");
   const bloqueos = ig.bloqueos
     .map(
-      (b) => `<tr><td>${esc(fecha(b.creado))}</td><td>${chip([`✕ ${b.nombre}`, "s-HARD_BLOCK"])}</td><td>${esc(b.motivo)}</td>
+      (b) => `<tr><td>${esc(fecha(b.creado))}</td><td>${chip([b.nombre, "s-HARD_BLOCK"])}</td><td>${esc(b.motivo)}</td>
       <td>${b.contrato_id ? `<button type="button" class="btn-sec btn-pq" data-ver="${esc(b.contrato_id)}" data-ir="historial">${esc(b.contrato_id)}</button>` : esc(b.proyecto_id || "—")}</td>
       <td>${b.grupo_actor ? esc(GRUPO_NOMBRE[b.grupo_actor] || b.grupo_actor) : b.nit ? `Empresa<br><span class="muted">${esc(b.empresa || `NIT ${b.nit}`)}</span>` : "—"}</td><td class="n">#${esc(b.seq)}<br><span class="ej-hash">${esc(String(b.hash || "").slice(0, 10))}…</span></td></tr>`,
     )
@@ -740,13 +740,13 @@ function htmlFacturas(d, vivo) {
   </section>`;
 }
 
-const VERIF = { OK: ["✓", "bien", "cumple"], ALERTA: ["▲", "alerta", "alerta"], BLOQUEO: ["✕", "mal", "bloquea"], INFO: ["•", "", "nota"] };
+const VERIF = { OK: ["Cumple", "bien"], ALERTA: ["Alerta", "alerta"], BLOQUEO: ["Bloquea", "mal"], INFO: ["Nota", ""] };
 function htmlValidacion(r) {
   if (!r.validacion) return htmlDian(r.dian); // revisiones de antes del validador
   return `<ul class="ej-validador" aria-label="Validación de la factura ${esc(r.revision_id)}">${r.validacion
     .map((v) => {
-      const [marca, clase, texto] = VERIF[v.estado] || VERIF.INFO;
-      return `<li class="${clase}"><span class="ej-marca" aria-hidden="true">${marca}</span><span><b>${esc(v.nombre)}</b> <span class="ej-sr">(${texto})</span> · ${esc(v.detalle)}</span></li>`;
+      const [marca, clase] = VERIF[v.estado] || VERIF.INFO;
+      return `<li class="${clase}"><span class="ej-marca">${marca}</span><span><b>${esc(v.nombre)}</b> · ${esc(v.detalle)}</span></li>`;
     })
     .join("")}</ul>
     ${r.dian ? `<details class="ej-mas"><summary>Detalle de la DIAN (simulada)</summary>${htmlDian(r.dian)}</details>` : ""}`;
@@ -854,7 +854,7 @@ function htmlVerificacion(r) {
     : "La cadena del libro NO verifica: avise al administrador.";
   const clave = r.hash ? `huella <code>${esc(r.hash.slice(0, 16))}…</code>` : `CUFE <code>${esc(r.cufe.slice(0, 16))}…</code>`;
   if (!r.registrada)
-    return `<div class="ej-verif-r nuevo"><p><b>✓ No está en el libro.</b> Ningún contrato tiene esa factura (${clave}).</p><p class="muted">${esc(cadena)}</p></div>`;
+    return `<div class="ej-verif-r nuevo"><p><b>No está en el libro.</b> Ningún contrato tiene esa factura (${clave}).</p><p class="muted">${esc(cadena)}</p></div>`;
   const filas = r.apariciones
     .map((a) => {
       const que = a.que === "FACTURA" ? `Factura validada <b>${esc(a.revision_id)}</b>` : `Soporte «${esc(a.tipo_nombre)}»`;
@@ -864,7 +864,7 @@ function htmlVerificacion(r) {
       return `<li>${que} en el contrato <b>${esc(a.contrato_id)}</b> · ${esc(fecha(a.creado))} · evento #${esc(a.seq)} <code>${esc(String(a.evento_hash || "").slice(0, 12))}…</code>${plata_}${abrir_}</li>`;
     })
     .join("");
-  return `<div class="ej-verif-r ya"><p><b>▲ Ya está en el libro</b> (${clave}). Otra presentación de la misma factura se bloquea.</p><ul>${filas}</ul><p class="muted">${esc(cadena)}</p></div>`;
+  return `<div class="ej-verif-r ya"><p><b>Ya está en el libro</b> (${clave}). Otra presentación de la misma factura se bloquea.</p><ul>${filas}</ul><p class="muted">${esc(cadena)}</p></div>`;
 }
 
 function htmlHistorial(d) {

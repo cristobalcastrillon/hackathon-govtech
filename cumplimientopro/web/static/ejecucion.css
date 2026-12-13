@@ -282,14 +282,13 @@ td.f-mini span { display: block; height: 8px; min-width: 2px; border-radius: 0 3
 
 /* Facturas: validador, prueba en el libro, verificador e integridad */
 .ej-validador { list-style: none; margin: 10px 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
-.ej-validador li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px; align-items: start; padding: 5px 8px; border-radius: 6px; background: var(--o-surface); border: 1px solid var(--o-line); }
-.ej-validador .ej-marca { font-weight: 700; text-align: center; color: var(--o-ink-2); }
-.ej-validador li.bien .ej-marca { color: var(--o-ok); }
+.ej-validador li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 6px; background: var(--o-surface); border: 1px solid var(--o-line); }
+.ej-validador .ej-marca { font-size: 11px; font-weight: 600; text-align: center; padding: 1px 6px; border-radius: 999px; color: var(--o-ink-2); background: var(--o-surface-2); }
+.ej-validador li.bien .ej-marca { color: var(--o-ok); background: var(--o-ok-bg); }
 .ej-validador li.alerta { border-color: rgba(251, 191, 36, .36); }
-.ej-validador li.alerta .ej-marca { color: var(--o-warn, #fbbf24); }
+.ej-validador li.alerta .ej-marca { color: var(--o-warn, #fbbf24); background: var(--o-warn-bg); }
 .ej-validador li.mal { border-color: rgba(248, 113, 113, .42); }
-.ej-validador li.mal .ej-marca { color: var(--o-bad); }
-.ej-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ej-validador li.mal .ej-marca { color: var(--o-bad); background: var(--o-bad-bg); }
 .ej-mas { margin: 6px 0 10px; }
 .ej-mas > summary { cursor: pointer; color: var(--o-ink-2); font-size: 13px; padding: 4px 0; }
 .ej-mas > summary:focus-visible { outline: 2px solid var(--o-focus, #60a5fa); outline-offset: 2px; border-radius: 4px; }
