@@ -617,13 +617,20 @@ def test_modulos_por_grupo_y_entrada(tmp_path, monkeypatch):
     c = _cliente_macheo(tmp_path, monkeypatch)
     import inicio_web  # ya en sys.path por _cliente_macheo
 
-    for ruta, nombre in (("/proveedores", "Proveedores"), ("/gobierno", "Gobierno territorial"), ("/nacion", "Nación")):
-        html = c.get(ruta).get_data(as_text=True)  # públicas, como /api/inicio
-        assert f"<span>{nombre}</span>" in html and 'href="/login"' in html
+    for ruta, clave in (("/proveedores", "proveedores"), ("/gobierno", "gobierno"), ("/nacion", "nacion")):
+        r = c.get(ruta)  # intranet: sin sesión lleva al login de ese portal
+        assert r.status_code == 302 and r.headers["Location"].endswith(f"/login?modulo={clave}")
     assert c.get("/entrar").headers["Location"].endswith("/")
+    landing = (RAIZ / "cumplimientopro" / "web" / "templates" / "inicio.html").read_text(encoding="utf-8")
+    assert 'href="/login?modulo={{ clave }}"' in landing  # la página pública lleva al login de cada portal
 
     c.sesion["usuario"] = "constructora@ejemplo.com"  # empresa con la postulación enviada
     assert c.get("/entrar").headers["Location"].endswith("/proveedores")
+    assert c.get("/entrar?modulo=nacion").headers["Location"].endswith("/proveedores")  # con grupo, entra al suyo
+    html = c.get("/proveedores").get_data(as_text=True)  # su intranet, con su sesión
+    assert "<span>Proveedores</span>" in html and "Intranet" in html and "/logout" in html
+    for ruta, nombre in (("/gobierno", "Gobierno territorial"), ("/nacion", "Nación")):
+        assert f"<span>{nombre}</span>" in c.get(ruta).get_data(as_text=True)  # puede consultar otras
     r = c.get("/macheo")
     html = r.get_data(as_text=True)
     assert "<span>Proveedores</span>" in html and "Proyectos que le encajan" in html and "/logout" in html

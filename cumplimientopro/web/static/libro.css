@@ -48,7 +48,7 @@ body.lb-body { background: #000; }
 .lb-mas { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 
 /* Ventanas */
-.lb-dlg { width: min(1240px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--o-line-2, #3a3d42); border-radius: 16px;
+.lb-dlg { margin: auto; inset: 0; width: min(1240px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--o-line-2, #3a3d42); border-radius: 16px;
   background: var(--o-panel, #0a0a0b); color: var(--o-ink, #f4f4f5); overflow: auto; }
 .lb-dlg::backdrop { background: rgba(0, 0, 0, .72); backdrop-filter: blur(2px); }
 .lb-dlg > .panel { margin: 0; box-shadow: none; background: none; padding: 26px 28px; }

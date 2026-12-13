@@ -112,6 +112,17 @@ html.reporte-html:has(.rv-body), .rv-body { background: #000 !important; }
    porque por defecto el navegador no imprime fondos. */
 @media print {
   @page { size: A4; margin: 0; }
+  /* tema-oscuro.css pasa el tema a claro al imprimir; el reporte vuelve a sus colores de pantalla
+     (html.reporte-html pesa más que :root). */
+  html.reporte-html {
+    color-scheme: dark;
+    --o-bg: #000000; --o-panel: #0a0a0b; --o-surface: #111214; --o-surface-2: #18191c;
+    --o-line: #26282c; --o-line-2: #3a3d42;
+    --o-ink: #f4f4f5; --o-ink-2: #a1a1aa; --o-ink-3: #71717a;
+    --o-accent: #00e599;
+    --o-ok: #34d399; --o-ok-bg: rgba(52, 211, 153, .12); --o-warn: #fbbf24; --o-warn-bg: rgba(251, 191, 36, .12);
+    --o-bad: #f87171; --o-bad-bg: rgba(248, 113, 113, .12); --o-info: #93c5fd; --o-info-bg: rgba(147, 197, 253, .12);
+  }
   html, html.reporte-html, body, .rv-body, .reporte-body { background: #000 !important; color: var(--o-ink) !important; }
   html, body, body * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   .rv { max-width: none; padding: 12mm 12mm 14mm; color: var(--o-ink); }
