@@ -70,7 +70,8 @@ function pintarNecesidad(v) {
       const sel = $("fp-rubro");
       if (![...sel.options].some((o) => o.value === tr.dataset.rubro)) sel.add(new Option(tr.dataset.rubro, tr.dataset.rubro));
       sel.value = tr.dataset.rubro;
-      cargarProyectos().then(() => $("f-proyectos").scrollIntoView({ behavior: "smooth" }), (e) => aviso(textoError(e), "err"));
+      abrirDialogo("dlg-proyectos");
+      cargarProyectos().catch((e) => aviso(textoError(e), "err"));
     };
     tr.onclick = ir;
     tr.onkeydown = (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), ir());
@@ -99,11 +100,11 @@ function pintarGrupos(v, conteoEventos) {
   document.querySelectorAll("#grupos [data-grupo]").forEach((b) => {
     b.onclick = conAviso(async () => {
       const g = b.dataset.grupo;
-      const quitar = $("fe-grupo").value === g;
-      $("fe-grupo").value = quitar ? "" : g;
-      $("fp-grupo").value = quitar || g === "PROVEEDOR" ? "" : g;
+      $("fe-grupo").value = g;
+      $("fe-ledger").value = "";
       pintarGrupos();
-      await Promise.all([cargarProyectos(), cargarEventos()]);
+      abrirDialogo("dlg-eventos");
+      await cargarEventos();
     });
   });
 }
@@ -114,9 +115,18 @@ async function cargarFlujo() {
   pintarGrupos(null, d.conteo_por_grupo);
   const c = d.conteo_por_ledger || {};
   $("flujo").innerHTML = ETAPAS.map(
-    ([codigo, nombre, nota]) => `<div class="paso${c[codigo] ? "" : " vacio"}"><div class="lbl">${esc(nombre)}</div>
-      <div class="val">${NUM(0).format(c[codigo] || 0)}</div><div class="muted">${esc(nota)}</div><code>${codigo}</code></div>`
+    ([codigo, nombre, nota]) => `<button type="button" class="paso${c[codigo] ? "" : " vacio"}" data-ledger="${codigo}" title="Ver los eventos de ${esc(nombre.toLowerCase())}"><div class="lbl">${esc(nombre)}</div>
+      <div class="val">${NUM(0).format(c[codigo] || 0)}</div><div class="muted">${esc(nota)}</div><code>${codigo}</code></button>`
   ).join("");
+  document.querySelectorAll("#flujo [data-ledger]").forEach((b) => {
+    b.onclick = conAviso(async () => {
+      $("fe-ledger").value = b.dataset.ledger;
+      $("fe-grupo").value = "";
+      pintarGrupos();
+      abrirDialogo("dlg-eventos");
+      await cargarEventos();
+    });
+  });
   const sel = $("fe-ledger");
   if (sel.options.length === 1) ETAPAS.forEach(([codigo, nombre]) => sel.add(new Option(`${nombre} (${codigo})`, codigo)));
 }
@@ -315,6 +325,7 @@ async function refrescar(id) {
 async function cargarMiembros() {
   if (!puede("asignar_grupo") || !YO) return;
   $("panel-miembros").hidden = false;
+  $("btn-miembros").hidden = false;
   const d = await api("GET", "/api/grupos");
   pintarMiembros(d.miembros);
   $("t-permisos").innerHTML = Object.entries(d.permisos)
@@ -354,6 +365,12 @@ async function cargarEventos() {
     .join("");
 }
 
+/* ── Ventanas: procesos, cadena de eventos y permisos se abren encima de las métricas ── */
+function abrirDialogo(id) {
+  const d = $(id);
+  if (!d.open) d.showModal();
+}
+
 /* ── Inicio ─────────────────────────────────────────────────────── */
 function conAviso(fn) {
   return (...args) => fn(...args).catch((e) => aviso(textoError(e), "err"));
@@ -362,6 +379,15 @@ function conAviso(fn) {
 async function iniciar() {
   /* Los controles se enlazan antes de cargar datos: así responden aunque la carga tarde. */
   let espera;
+  document.querySelectorAll("[data-abrir]").forEach((b) => (b.onclick = () => abrirDialogo(b.dataset.abrir)));
+  document.querySelectorAll("dialog.lb-dlg").forEach((d) =>
+    d.addEventListener("click", (ev) => ev.target === d && d.close()) // clic fuera de la ventana
+  );
+  $("dlg-eventos").addEventListener("close", () => {
+    $("fe-grupo").value = "";
+    $("fe-ledger").value = "";
+    pintarGrupos();
+  });
   $("f-proyectos").addEventListener("submit", (ev) => ev.preventDefault());
   ["fp-rubro", "fp-depto", "fp-relacion", "fp-abiertos"].forEach((id) => $(id).addEventListener("change", conAviso(() => cargarProyectos())));
   $("fp-q").addEventListener("input", () => {
@@ -412,6 +438,7 @@ async function iniciar() {
   if (rubro) {
     $("fp-rubro").add(new Option(NOMBRE_RUBRO[rubro] || rubro, rubro));
     $("fp-rubro").value = rubro;
+    abrirDialogo("dlg-proyectos");
   }
   await Promise.all([cargarFlujo(), cargarProyectos(), cargarEventos()]);
 }

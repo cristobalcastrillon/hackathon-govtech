@@ -122,10 +122,10 @@ function pintarSelector() {
     [cifra(P.necesidad), "de necesidad reportada"],
     [n0(D.proyectos.n), "proyectos en SECOP II"],
     [n0(D.proveedores.evaluados), "empresas verificadas"],
-  ].map(([b, t]) => `<div class="aparece"><b>${b}</b><span>${esc(t)}</span></div>`).join("");
+  ].map(([b, t]) => `<div data-reveal="fade-up"><b data-count>${b}</b><span>${esc(t)}</span></div>`).join("");
   const lista = etapas4();
   $("flujo").innerHTML = lista
-    .map((e) => `<li class="${e.est} aparece"><a href="${e.href}">
+    .map((e) => `<li class="${e.est}" data-reveal="fade-up"><a href="${e.href}">
       <span class="l-num">0${e.n}</span><h3>${esc(e.t)}</h3><p>${esc(e.d)}</p>
       <span class="l-dato">${esc(e.dato)}</span>
       <span class="l-quien">${e.q.map(chipG).join("")}</span>
@@ -135,6 +135,7 @@ function pintarSelector() {
   $("libro-linea").innerHTML = `<span class="pulso${L.cadena_ok ? "" : " mal"}"></span>${listos} de ${lista.length} pasos andando · cada uno queda en la actividad pública`;
   $("pie").textContent = `${D.simulado ? "Incluye movimientos simulados del escenario de demostración (marcados en la actividad). " : ""}Procesos: SECOP II (datos.gov.co). Cifras públicas y agregadas: sin datos de personas.`;
   animarAlVer();
+  if (window.ForsetiMotion) window.ForsetiMotion.observe(document);
 }
 
 /* Aparición suave al hacer scroll (se omite si el sistema pide menos movimiento). */
@@ -153,16 +154,16 @@ function animarAlVer() {
 
 /* ── Piezas de las páginas de módulo ────────────────────────────── */
 function kpis(lista) {
-  return `<div class="kpis-m">${lista.map(([l, v, n]) => `<div class="card"><div class="lbl">${esc(l)}</div><div class="val">${v}</div><div class="nota">${n || ""}</div></div>`).join("")}</div>`;
+  return `<div class="kpis-m" data-stagger>${lista.map(([l, v, n]) => `<div class="card elevable" data-reveal="fade-up"><div class="lbl">${esc(l)}</div><div class="val" data-count>${v}</div><div class="nota">${n || ""}</div></div>`).join("")}</div>`;
 }
 
 function tareas(grupo, lista) {
   const s = D.sesion;
-  return `<div class="tareas">${lista
+  return `<div class="tareas" data-stagger>${lista
     .map((a) => {
       const puede = !a.quien || s.admin || a.quien.includes(s.grupo);
       const etiqueta = a.quien && !puede ? `<span class="lo-hace">Lo hace ${a.quien.map(chipG).join(" ")}</span>` : "";
-      return `<a class="tarea" href="${a.href || enlace(grupo, a.pag)}"><span class="ti">${svg(a.ico)}</span><span class="tt"><b>${esc(a.t)}</b><span>${esc(a.d)}</span>${etiqueta}</span><span class="fl" aria-hidden="true">→</span></a>`;
+      return `<a class="tarea elevable" data-reveal="fade-up" href="${a.href || enlace(grupo, a.pag)}"><span class="ti">${svg(a.ico)}</span><span class="tt"><b>${esc(a.t)}</b><span>${esc(a.d)}</span>${etiqueta}</span><span class="fl" aria-hidden="true">→</span></a>`;
     })
     .join("")}</div>`;
 }
@@ -198,15 +199,15 @@ function moduloGobierno() {
       ["Departamentos con procesos", n0(deptos.filter((d) => d.GOBIERNO).length), "con al menos un proceso territorial"],
       ["Procesos sin rubro", n0(D.proyectos.sin_clasificar), "proponga el rubro para que cuenten en el tope"],
     ])}
-    <div class="dos-m">
-      <section class="tarjeta-s"><h3>Procesos por departamento</h3><p class="ayuda">Publicados desde el sismo. <i class="ley-c" style="background:var(--o-cta)"></i>Alcaldías y gobernaciones <i class="ley-c" style="background:var(--o-accent)"></i>Entidades nacionales</p>
+    <div class="dos-m" data-stagger>
+      <section class="tarjeta-s" data-reveal="fade-up"><h3>Procesos por departamento</h3><p class="ayuda">Publicados desde el sismo. <i class="ley-c" style="background:var(--o-cta)"></i>Alcaldías y gobernaciones <i class="ley-c" style="background:var(--o-accent)"></i>Entidades nacionales</p>
         <div class="barras">${deptos
           .slice(0, 8)
           .map((d) => `<div class="fb"><span class="nom" title="${esc(d.departamento)}">${esc(d.departamento)}</span>
             <div class="pista" style="width:${(100 * d.n) / maxD}%"><span style="width:${(100 * d.GOBIERNO) / d.n}%;background:var(--o-cta)"></span><span style="width:${(100 * d.NACION) / d.n}%;background:var(--o-accent)"></span></div>
             <span class="val">${n0(d.n)}</span></div>`)
           .join("")}</div></section>
-      <section class="tarjeta-s"><h3>A qué rubro van los procesos</h3><p class="ayuda">Precio base publicado por rubro (todas las entidades).</p>
+      <section class="tarjeta-s" data-reveal="fade-up"><h3>A qué rubro van los procesos</h3><p class="ayuda">Precio base publicado por rubro (todas las entidades).</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)}">${esc(r.nombre)}</span>
             <div class="pista"><span style="width:${(100 * r.proyectos.precio_base) / maxR}%;background:var(--o-cta)"></span></div>
@@ -235,15 +236,15 @@ function moduloNacion() {
       ["Disponible en topes", cifra(P.disponible), P.deficit ? `déficit ${cifra(P.deficit)}` : "sin déficit"],
       ["Rubros en alerta", n0(alerta.length), D.recalculo.sugerido ? "hay un recálculo sugerido" : "sin recálculo pendiente"],
     ])}
-    <div class="dos-m">
-      <section class="tarjeta-s"><h3>Tope y comprometido por rubro</h3><p class="ayuda">Por prioridad difusa (P1 = más urgente). La barra es el tope; lo oscuro, lo ya comprometido.</p>
+    <div class="dos-m" data-stagger>
+      <section class="tarjeta-s" data-reveal="fade-up"><h3>Tope y comprometido por rubro</h3><p class="ayuda">Por prioridad difusa (P1 = más urgente). La barra es el tope; lo oscuro, lo ya comprometido.</p>
         <div class="barras">${rubros
           .map((r) => `<div class="fb"><span class="nom" title="${esc(r.nombre)} · puntaje ${r.puntaje}"><span class="banda ${esc(r.banda)}">${esc(r.banda)}</span>${esc(r.nombre)}</span>
             <div class="pista" style="width:${Math.max(4, (100 * r.tope) / maxT)}%;background:rgba(0,229,153,.16)"><span style="width:${r.tope ? Math.min(100, (100 * r.obligado) / r.tope) : 0}%;background:var(--o-accent)"></span></div>
             <span class="val">${corta(r.tope)}</span></div>`)
           .join("")}</div>
         ${alerta.length ? `<p class="ayuda" style="margin-top:10px;color:var(--o-bad)">En alerta: ${alerta.map((r) => esc(r.nombre) + " (" + esc(r.estado) + ")").join(", ")}</p>` : ""}</section>
-      <section class="tarjeta-s"><h3>De dónde viene la plata</h3><p class="ayuda">Aportes por tipo de actor.</p>
+      <section class="tarjeta-s" data-reveal="fade-up"><h3>De dónde viene la plata</h3><p class="ayuda">Aportes por tipo de actor.</p>
         <div class="apila">${actores.map(([t, v]) => `<span style="width:${(100 * v) / totA}%;background:${COLOR_ACTOR[t] || "#52525b"}" title="${esc(NOMBRE_ACTOR[t] || t)}: ${cifra(v)}">${(100 * v) / totA > 14 ? esc(NOMBRE_ACTOR[t] || t) : ""}</span>`).join("")}</div>
         <div class="ley">${actores.map(([t, v]) => `<span><i style="background:${COLOR_ACTOR[t] || "#52525b"}"></i>${esc(NOMBRE_ACTOR[t] || t)} ${cifra(v)}</span>`).join("")}</div>
         <h3 style="margin-top:20px">Proveedores y reservas</h3>
@@ -255,60 +256,6 @@ function moduloNacion() {
           <div><b>${n0(D.reservas.n)}</b>reservas</div>
         </div></section>
     </div>`;
-}
-
-/* ── Módulo Proveedores ─────────────────────────────────────────── */
-function tarjetaEmpresa() {
-  const s = D.sesion;
-  let empresa;
-  if (s.empresa) {
-    empresa = `<section class="tarjeta-s empresa" id="mi-empresa"><h2>${esc(s.empresa.razon_social)}</h2><p class="ayuda">Consultando su debida diligencia y sus proyectos…</p></section>`;
-  } else if (!s.autenticado) {
-    empresa = `<section class="tarjeta-s empresa"><h2>¿Su empresa quiere trabajar en la reconstrucción?</h2>
-      <p class="ayuda">Postúlela con su RUT y su Cámara de Comercio. Si pasa la debida diligencia, verá aquí los procesos que le encajan y podrá postularse.</p>
-      <div class="botones"><a class="btn-l" href="/postulacion">Postular mi empresa</a><a class="btn-l sec" href="/login">Ya tengo cuenta</a></div></section>`;
-  } else {
-    empresa = `<section class="tarjeta-s empresa"><h2>Su usuario no tiene una empresa postulada</h2>
-      <p class="ayuda">Postule su empresa para ver los procesos que le encajan.${s.grupo === "NACION" || s.admin ? " La Nación revisa las empresas desde su módulo." : ""}</p>
-      <div class="botones"><a class="btn-l" href="/postulacion">Postular una empresa</a>${s.grupo === "NACION" || s.admin ? '<a class="btn-l sec" href="/macheo?m=nacion">Proveedores postulados</a>' : ""}</div></section>`;
-  }
-  return empresa;
-}
-
-function moduloProveedores() {
-  const M = D.macheo;
-  const tiles = [...D.grupos_proyectos].sort((a, b) => b.abiertos - a.abiertos);
-  return `
-    <h2 class="sec">Cómo se recomiendan los proyectos</h2>
-
-    <div class="dos-m">
-      <section class="tarjeta-s"><h3>Cómo se le recomiendan proyectos</h3><p class="ayuda">Tres pasos, y cada recomendación dice por qué.</p>
-        <ol class="tres">
-          <li><b>Debida diligencia.</b> Listas vinculantes (ONU, Procuraduría, Contraloría) y matrícula RUES inactiva o sin renovar bloquean. Otras listas o multas piden aval.</li>
-          <li><b>Reglas.</b> Proceso abierto, precio dentro de su capacidad probada (3 veces su mayor contrato, mínimo $200 millones) y RUP en obras desde $1.000 millones.</li>
-          <li><b>Puntaje de 0 a 100.</b> Similitud entre su actividad y el proceso. Se recomienda desde ${M.umbral}.</li>
-        </ol>
-        <div class="pesos">${["actividad", "experiencia", "texto", "cercania"].filter((k) => M.pesos[k]).map((k) => `<span style="width:${M.pesos[k] * 100}%;background:${COLOR_COMP[k]}">${esc(NOMBRE_COMP[k])} ${Math.round(M.pesos[k] * 100)} %</span>`).join("")}</div>
-        <p class="ayuda">Actividad: qué compran en la práctica a las empresas de su CIIU (aprendido de contratos reales de SECOP II y RUES). Experiencia: sus propios contratos. Objeto social: palabras en común. Cercanía: mismo municipio o departamento.</p></section>
-      <section class="tarjeta-s"><h3>Grupos de proyectos con procesos abiertos</h3><p class="ayuda">${n0(D.proyectos.abiertos)} procesos abiertos del sismo, agrupados por tema y tipo de bien o servicio.</p>
-        <div class="tiles">${tiles.slice(0, 9).map((g) => `<div class="tile"><b>${n0(g.abiertos)}</b>${esc(g.nombre)}<small>${esc(g.familia_nombre || "")}</small></div>`).join("") || '<p class="ayuda">Sin procesos cargados.</p>'}</div>
-        ${tiles.length > 9 ? `<p class="ayuda" style="margin:10px 0 0">Y ${tiles.length - 9} grupos más en «Proyectos con Match».</p>` : ""}</section>
-    </div>`;
-}
-
-async function cargarEmpresa() {
-  const caja = $("mi-empresa");
-  if (!caja) return;
-  try {
-    const d = await api("GET", "/api/macheo/yo");
-    const top = d.recomendados.slice(0, 3);
-    caja.innerHTML = `<div class="fila" style="justify-content:space-between"><h2>${esc(d.proveedor.razon_social)}</h2><div>${chipSemaforo(d.puerta.semaforo)}${d.puerta.riesgo ? ` <span class="chip r-${esc(d.puerta.riesgo)}">Riesgo ${esc(d.puerta.riesgo.toLowerCase())}</span>` : ""}</div></div>
-      <p class="ayuda">Postulación: ${esc(D.sesion.empresa.estado || "borrador")}. ${d.habilitado ? `${n0(d.total_recomendados)} procesos abiertos le encajan con ${d.parametros.umbral_recomendacion} puntos o más. Los mejores:` : esc((d.puerta.hallazgos[0] || {}).mensaje || "Se recomiendan proyectos cuando pase la debida diligencia.")}</p>
-      ${top.length ? `<div class="top">${top.map((r) => `<div class="rec"><div class="pt">${r.puntaje}</div><div><b>${esc(r.referencia || r.proyecto_id)}</b> · ${esc(r.entidad)}<div class="ayuda">${esc(corto(r.descripcion, 110))} · ${esc(r.municipio_nombre || r.departamento || "")}</div></div></div>`).join("")}</div>` : ""}
-      <div class="botones"><a class="btn-l" href="/macheo?m=proveedores">Ver todos mis proyectos</a><a class="btn-l sec" href="/postulacion">Mi postulación</a></div>`;
-  } catch (e) {
-    caja.innerHTML = `<h2>${esc(D.sesion.empresa.razon_social)}</h2><p class="ayuda">Postulación: ${esc(D.sesion.empresa.estado || "borrador")}. ${e.code === "NOT_FOUND" ? "Cuando la envíe y pase la debida diligencia, aquí verá los procesos que le encajan." : esc(textoError(e))}</p><div class="botones"><a class="btn-l" href="/postulacion">Mi postulación</a></div>`;
-  }
 }
 
 /* ── Relato de cada módulo: cuatro pasos con su estado, su cifra y su acción ── */
@@ -366,52 +313,143 @@ function relato(g) {
 }
 const EST_R = { listo: "Listo", marcha: "En marcha" };
 
-function pintarRelato(g) {
-  const pasosR = relato(g);
+/* ── Intranet: lo de quien inició sesión (no la presentación pública) ──
+   Proveedores ve su empresa: postulación, validación, capacidad, procesos que le encajan, postulaciones
+   y contratos. Gobierno y Nación ven su bandeja: qué les toca, con su cifra y su botón. */
+const SEMAFORO_I = {
+  PASS: ["Habilitada", "ok"], SOFT_ALERT_AUDIT: ["Habilitada con aval", "alerta"],
+  HARD_BLOCK: ["Bloqueada", "malo"], PENDIENTE: ["En verificación", "pend"],
+};
+const SITUACION = {
+  EN_EVALUACION: ["En evaluación", "pend"], EN_AVAL: ["Esperando aval", "alerta"], NO_AVALADA: ["No avalada", "malo"],
+  ADJUDICADA: ["Adjudicada a usted", "ok"], ADJUDICADA_A_OTRA: ["Adjudicada a otra empresa", "tenue"],
+};
+const ESTADO_POST = { borrador: "Borrador sin enviar", enviada: "Enviada", en_revision: "En revisión", aprobada: "Aprobada", rechazada: "Rechazada" };
+
+function cabecera({ eyebrow, titulo, sub, estado, cifras }) {
+  const est = estado ? `<div class="i-estado i-${estado[1]}"><span>Estado</span><b>${esc(estado[0])}</b></div>` : "";
+  $("cabecera").innerHTML = `<div class="i-cab-fila"><div><p class="i-eyebrow">${esc(eyebrow)}</p>
+      <h1 class="i-titulo">${esc(titulo)}</h1><p class="i-sub">${sub}</p></div>${est}</div>
+    ${cifras ? `<div class="i-cifras">${cifras.map(([v, t, c]) => `<div class="${c || ""}"><b>${v}</b>${esc(t)}</div>`).join("")}</div>` : ""}`;
+}
+
+function panel(titulo, cuerpo, extra = "") {
+  return `<section class="i-panel"><div class="i-panel-cab"><h2>${esc(titulo)}</h2>${extra}</div>${cuerpo}</section>`;
+}
+
+function filaProceso(p, derecha) {
+  const lugar = [p.municipio_nombre, p.departamento].filter(Boolean).join(", ");
+  return `<li class="i-proc"><div class="i-proc-txt"><b>${esc(p.entidad || p.referencia || p.proyecto_id)}</b>
+      <span>${esc(corto(p.descripcion || "", 120))}</span>
+      <small>${esc(p.referencia || p.proyecto_id)}${lugar ? ` · ${esc(lugar)}` : ""}${p.precio_base ? ` · ${plata(p.precio_base)}` : ""}</small></div>${derecha}</li>`;
+}
+
+async function intranetProveedor() {
   const s = D.sesion;
-  const stepper = `<ol class="l-stepper" aria-label="Recorrido del módulo">${pasosR
-    .map((p, i) => `<li class="${p.est}"><a href="#paso-${i + 1}"><span class="l-nodo">${p.est === "listo" ? "✓" : i + 1}</span><span class="l-st-t">${esc(p.t)}</span><span class="l-st-e">${esc(p.estTxt || EST_R[p.est])}</span></a></li>`)
-    .join("")}</ol>`;
-  const bloques = pasosR
+  if (!s.empresa) {
+    cabecera({ eyebrow: "Intranet · Proveedores", titulo: "Registre su empresa", sub: `Sesión de ${esc(s.usuario || "")}. Su usuario aún no tiene una empresa postulada.` });
+    $("contenido").innerHTML = panel("Empiece por la postulación", `<p class="i-ayuda">Solo personas jurídicas con NIT colombiano. Con el RUT y el certificado de Cámara de Comercio se hace la debida diligencia una sola vez; después verá aquí los procesos que le encajan.</p>
+      <div class="i-acciones"><a class="l-btn" href="/postulacion">Postular mi empresa</a></div>`);
+    return;
+  }
+  const e = s.empresa;
+  const enviada = e.estado && e.estado !== "borrador";
+  const [pr, ej] = await Promise.allSettled([api("GET", "/api/macheo/yo/proyectos"), api("GET", "/api/ejecucion/yo")]);
+  const d = pr.status === "fulfilled" ? pr.value : null;
+  const x = ej.status === "fulfilled" ? ej.value : { contratos: [], postulaciones: [], cartera: null };
+  const v = d && d.validacion;
+  const f = v && v.financiero;
+  const tomables = d ? d.proyectos.filter((p) => !p.motivos.length && !p.postulado) : [];
+  const recomendados = tomables.filter((p) => p.recomendado || p.puntaje >= d.umbral);
+  const semaforo = v ? SEMAFORO_I[v.semaforo] || [v.semaforo, "pend"] : enviada ? SEMAFORO_I.PENDIENTE : ["Postulación sin enviar", "alerta"];
+  const c = v && v.camara;
+  cabecera({
+    eyebrow: "Intranet · Mi empresa",
+    titulo: e.razon_social,
+    sub: [x.nit ? `NIT <b>${esc(x.nit)}</b>` : "", c && c.estado_matricula ? `Matrícula ${esc(String(c.estado_matricula).toLowerCase())}${c.ultimo_ano_renovado ? ` (renovada ${esc(c.ultimo_ano_renovado)})` : ""}` : "", `Postulación: ${esc(ESTADO_POST[e.estado] || e.estado || "borrador")}`].filter(Boolean).join(" · "),
+    estado: semaforo,
+    cifras: [
+      [f && f.apto ? cifra(f.capacidad) : "—", f ? (f.apto ? "puede tomar procesos hasta" : "sin capacidad financiera") : "capacidad financiera", f && f.apto ? "ok" : f ? "malo" : ""],
+      [n0(recomendados.length), "procesos recomendados", recomendados.length ? "ok" : ""],
+      [n0(tomables.length), "procesos que puede tomar"],
+      [n0(x.postulaciones.length), "postulaciones"],
+      [n0(x.contratos.length), "contratos"],
+    ],
+  });
+
+  let siguiente;
+  if (!enviada) siguiente = ["Termine su postulación", "Le falta enviar la postulación para pasar la debida diligencia.", "/postulacion", "Continuar mi postulación"];
+  else if (!d) siguiente = ["Su empresa está en verificación", "Cuando termine la consulta de listas verá aquí los procesos que le encajan.", "/postulacion", "Ver el estado"];
+  else if (d.estado === "BLOQUEADO") siguiente = ["Su empresa no quedó habilitada", esc((v.hallazgos[0] || {}).mensaje || "Revise el resultado de la debida diligencia."), "/postulacion", "Ver el resultado"];
+  else if (recomendados.length) siguiente = [`Tiene ${n0(recomendados.length)} procesos recomendados`, "Están dentro de su capacidad y encajan con su actividad. Postúlese desde la lista.", "/postulacion", "Ver y postularme"];
+  else siguiente = ["Revise los procesos abiertos", "Hoy no hay procesos recomendados para su empresa; puede ver todos con su motivo.", "/postulacion", "Ver procesos"];
+  const banda = `<section class="i-siguiente"><div><span class="i-eyebrow">Siguiente paso</span><h2>${esc(siguiente[0])}</h2><p>${siguiente[1]}</p></div><a class="l-btn" href="${siguiente[2]}">${esc(siguiente[3])}</a></section>`;
+
+  const top = recomendados.slice(0, 6);
+  const listaTop = top.length
+    ? `<ol class="i-procs">${top.map((p) => filaProceso(p, `<span class="i-punt">${p.puntaje}</span>`)).join("")}</ol>`
+    : `<p class="i-ayuda">${d ? "Sin procesos recomendados por ahora." : "Se muestran cuando su empresa pase la verificación."}</p>`;
+  const posts = x.postulaciones.length
+    ? `<ol class="i-procs">${x.postulaciones.slice(0, 6).map((q) => {
+        const [t, k] = SITUACION[q.situacion] || [q.situacion, "pend"];
+        return filaProceso(q.proyecto, `<span class="i-chip i-${k}">${esc(t)}</span>`);
+      }).join("")}</ol>`
+    : '<p class="i-ayuda">Aún no se ha postulado a ningún proceso.</p>';
+  const contratos = x.contratos.length
+    ? `<ol class="i-procs">${x.contratos.slice(0, 4).map((k) => filaProceso({ ...k.proyecto, precio_base: k.valor }, `<span class="i-chip">${n0(k.pmo && k.pmo.pct_fisico)} % avance</span>`)).join("")}</ol>`
+    : '<p class="i-ayuda">Cuando gane un proceso, aquí verá el contrato, sus hitos y sus pagos.</p>';
+
+  const validacion = v ? `<div class="i-val">
+      <div><span>Cámara de Comercio</span><b>${c ? esc(String(c.estado_matricula || "sin estado").toLowerCase()) : "no encontrada"}</b><small>${c ? `${c.inscrito_proponente ? "Con RUP" : "Sin RUP"} · CIIU ${esc((c.ciiu || []).join(", ") || "—")}` : ""}</small></div>
+      <div><span>Listas restrictivas</span><b>${esc((SEMAFORO_I[v.semaforo] || [v.semaforo])[0])}</b><small>${v.hallazgos.length ? esc(v.hallazgos.length + " hallazgo(s)") : "sin hallazgos"}</small></div>
+      <div><span>Capacidad financiera</span><b>${f ? (f.apto ? cifra(f.capacidad) : "No apta") : "—"}</b><small>${f ? (f.apto ? `patrimonio ${cifra(f.patrimonio)}` : esc(f.motivo || "")) : ""}</small></div>
+      <div><span>SECOP II</span><b>${v.secop.contratos ? `${n0(v.secop.contratos)} contratos` : "Sin contratos"}</b><small>capacidad probada ${cifra(v.secop.capacidad)}</small></div>
+    </div>` : '<p class="i-ayuda">La validación aparece cuando termine la debida diligencia.</p>';
+
+  $("contenido").innerHTML = `${banda}
+    <div class="i-dos">
+      ${panel("Procesos recomendados para su empresa", listaTop, '<a class="i-ver" href="/postulacion">Ver todos →</a>')}
+      ${panel("Mis postulaciones", posts, '<a class="i-ver" href="/macheo?m=proveedores">Proyectos con Match →</a>')}
+    </div>
+    ${panel("Validación de mi empresa", validacion, '<a class="i-ver" href="/postulacion">Mi postulación →</a>')}
+    ${panel("Mis contratos", contratos, '<a class="i-ver" href="/portal">Ir a mis contratos →</a>')}`;
+}
+
+function intranetEntidad(g) {
+  const s = D.sesion;
+  const pasosR = relato(g);
+  const mio = s.admin || s.grupo === g;
+  const pendientes = pasosR.filter((p) => p.est !== "listo").length;
+  cabecera({
+    eyebrow: `Intranet · ${D.grupos[g].nombre}`,
+    titulo: g === "NACION" ? "Bandeja de la Nación" : "Bandeja de su territorio",
+    sub: `Sesión de <b>${esc(s.usuario || "")}</b> · ${notaSesion(g)}`,
+    estado: pendientes ? [`${pendientes} por atender`, "alerta"] : ["Al día", "ok"],
+    cifras: pasosR.map((p) => [p.cifra, p.t]),
+  });
+  const tareasH = pasosR
     .map((p, i) => {
-      const puede = !p.quien || s.admin || p.quien.includes(s.grupo);
-      const accion = puede
-        ? `<a class="l-btn" href="${p.href}">${esc(p.cta)}</a>`
-        : `<a class="l-btn sec" href="${p.href}">Ver</a><span class="l-lo-hace">Lo hace ${p.quien.map(chipG).join(" ")}</span>`;
-      return `<article class="l-relato aparece ${p.est}" id="paso-${i + 1}">
-        <div class="l-relato-txt"><span class="l-num">Paso 0${i + 1} · <span class="l-st-e">${esc(p.estTxt || EST_R[p.est])}</span></span>
-          <h3>${esc(p.t)}</h3><p>${esc(p.txt)}</p><div class="l-relato-acc">${accion}</div></div>
-        <div class="l-relato-dato"><b>${p.cifra}</b><span>${p.nota}</span></div>
-      </article>`;
+      const puede = !p.quien || mio || p.quien.includes(s.grupo);
+      return `<li class="i-tarea ${p.est}"><span class="i-n">${p.est === "listo" ? "✓" : i + 1}</span>
+        <div><b>${esc(p.t)}</b><span>${p.nota}</span></div>
+        <span class="i-chip i-${p.est === "listo" ? "ok" : "alerta"}">${esc(p.estTxt || EST_R[p.est])}</span>
+        <a class="l-btn ${puede ? "" : "sec"} chico" href="${p.href}">${esc(puede ? p.cta : "Ver")}</a></li>`;
     })
     .join("");
-  const empresa = g === "PROVEEDOR" && s.autenticado ? `<div class="l-empresa">${tarjetaEmpresa()}</div>` : "";
-  const detalle = { GOBIERNO: moduloGobierno, NACION: moduloNacion, PROVEEDOR: moduloProveedores }[g]();
-  return `<section class="l-sec l-sec-mod" id="recorrido"><div class="l-in">
-      <p class="l-tag">Su recorrido</p><h2 class="l-h2">Cuatro pasos, en orden.</h2>
-      ${stepper}${empresa}<div class="l-relatos">${bloques}</div></div></section>
-    <section class="l-sec l-detalle"><div class="l-in">
-      <p class="l-tag">En detalle</p>${detalle}</div></section>`;
+  const detalle = { GOBIERNO: moduloGobierno, NACION: moduloNacion }[g]();
+  $("contenido").innerHTML = `${panel("Lo que le toca", `<ol class="i-tareas">${tareasH}</ol>`)}<div class="i-detalle">${detalle}</div>`;
 }
 
-function ctasModulo(g) {
-  const s = D.sesion;
-  if (g === "PROVEEDOR") {
-    if (!s.autenticado) return `<a class="l-btn" href="/postulacion">Registrar mi empresa</a><a class="l-btn sec" href="/login">Ya tengo cuenta</a>`;
-    return `<a class="l-btn" href="/postulacion">${s.empresa ? "Mi postulación" : "Registrar mi empresa"}</a><a class="l-btn sec" href="/macheo?m=proveedores">Proyectos que me encajan</a>`;
-  }
-  const primero = relato(g)[0];
-  if (!s.autenticado) return `<a class="l-btn" href="/login">Ingresar</a><a class="l-btn sec" href="#recorrido">Ver cómo funciona</a>`;
-  return `<a class="l-btn" href="${primero.href}">${esc(primero.cta)}</a><a class="l-btn sec" href="#recorrido">Ver el recorrido</a>`;
-}
-
-function pintarModulo(clave) {
+async function pintarModulo(clave) {
   const g = GRUPO_DE[clave];
-  $("nota-mod").innerHTML = notaSesion(g);
-  if ($("ctas-mod")) $("ctas-mod").innerHTML = ctasModulo(g);
-  $("contenido").innerHTML = pintarRelato(g);
-  if (g === "PROVEEDOR") cargarEmpresa();
+  try {
+    if (g === "PROVEEDOR") await intranetProveedor();
+    else intranetEntidad(g);
+  } catch (e) {
+    $("contenido").innerHTML = `<div class="aviso pend"><h3>No se pudo cargar su información</h3><p>${esc(textoError(e))}</p></div>`;
+  }
   animarAlVer();
+  if (window.ForsetiMotion) window.ForsetiMotion.observe(document);
 }
 
 async function iniciar() {

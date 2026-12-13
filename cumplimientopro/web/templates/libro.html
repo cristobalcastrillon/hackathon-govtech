@@ -4,27 +4,42 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Actividad — Forseti</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213j">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213k">
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
+<link rel="stylesheet" href="/static/libro.css?v=20261213a">
+<script defer src="/static/transiciones.js?v=20261213a"></script>
+{% set _transiciones_cargadas = true %}
 </head>
-<body>
+<body class="lb-body">
 {% include "_nav.html" %}
 
-<main class="page">
-  <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
-  <p class="sub">Todos los movimientos de la emergencia, uno tras otro, como en un explorador de bloques: prioridades y topes, proyectos de SECOP II, validación de proveedores, reservas, recibido y giros. Cada movimiento queda encadenado al anterior con SHA-256 (técnicamente, un Libro mayor): nada se borra y cada cambio dice quién y cuándo. <span id="cadena"></span></p>
-
-  <section class="flujo" id="flujo" aria-label="Eventos por etapa del flujo"></section>
-
-  <h2>Los tres grupos <span class="muted" style="font-weight:400;font-size:12px">· clic para ver solo lo de un grupo</span></h2>
-  <section class="grupos" id="grupos" aria-label="Grupos"></section>
-
-  <section class="panel">
-    <h2>Necesidad de cada rubro frente a los procesos publicados en SECOP II</h2>
-    <p class="muted" style="margin-bottom:10px">La necesidad y el tope vienen del diagnóstico y del motor de cupos; los procesos, de SECOP II. Un rubro con mucha necesidad y pocos procesos publicados está atrasado en contratación. Haga clic en un rubro para ver sus procesos.</p>
-    <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado a procesos</th></tr></thead><tbody id="t-necesidad"></tbody></table></div>
+<main class="page lb">
+  <section class="lb-cab" data-reveal="fade-up">
+    <p class="lb-eyebrow">Actividad · registro encadenado con SHA-256</p>
+    <h1>{{ titulo }} <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
+    <p class="lb-sub">Cada movimiento de la emergencia, uno tras otro: nada se borra y cada cambio dice quién y cuándo. <span id="cadena"></span></p>
+    <section class="lb-cifras" id="flujo" aria-label="Eventos por etapa del flujo · clic para ver sus eventos"></section>
   </section>
 
+  <section class="lb-bloque" data-reveal="fade-up">
+    <div class="lb-bloque-cab"><h2>Los tres grupos</h2><span class="lb-tenue">clic para ver lo de un grupo</span></div>
+    <section class="grupos" id="grupos" aria-label="Grupos"></section>
+  </section>
+
+  <section class="lb-bloque lb-panel" data-reveal="fade-up">
+    <div class="lb-bloque-cab"><h2>Necesidad de cada rubro frente a los procesos publicados en SECOP II</h2></div>
+    <p class="lb-tenue lb-ayuda">La necesidad y el tope vienen del diagnóstico y del motor de cupos; los procesos, de SECOP II. Un rubro con mucha necesidad y pocos procesos publicados está atrasado en contratación. Haga clic en un rubro para ver sus procesos.</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado a procesos</th></tr></thead><tbody id="t-necesidad"></tbody></table></div>
+    <div class="lb-mas">
+      <button type="button" class="btn btn-sec" data-abrir="dlg-proyectos">Todos los procesos de SECOP II</button>
+      <button type="button" class="btn btn-sec" data-abrir="dlg-eventos">Cadena de eventos</button>
+      <button type="button" class="btn btn-sec" data-abrir="dlg-miembros" id="btn-miembros" hidden>Grupos y permisos</button>
+    </div>
+  </section>
+
+  <dialog class="lb-dlg" id="dlg-proyectos" aria-label="Procesos de SECOP II">
+    <form method="dialog" class="lb-dlg-cerrar"><button type="submit" aria-label="Cerrar">✕</button></form>
   <section class="panel">
     <div class="fila" style="justify-content:space-between">
       <h2 style="margin:0">Proyectos (procesos de SECOP II del sismo)</h2>
@@ -44,7 +59,9 @@
     <div class="tabla-wrap"><table><thead><tr><th>Proceso</th><th>Municipio</th><th class="n">Precio base</th><th>Rubro</th><th>Estado en SECOP</th><th class="n">Reservado</th></tr></thead><tbody id="t-proyectos"></tbody></table></div>
     <div class="mas"><button class="btn btn-sec" id="btn-mas" type="button" hidden>Ver más</button></div>
   </section>
-
+  </dialog>
+  <dialog class="lb-dlg" id="dlg-eventos" aria-label="Cadena de eventos">
+    <form method="dialog" class="lb-dlg-cerrar"><button type="submit" aria-label="Cerrar">✕</button></form>
   <section class="panel">
     <div class="fila" style="justify-content:space-between">
       <h2 style="margin:0">Cadena de eventos</h2>
@@ -57,6 +74,9 @@
     <p class="muted" id="conteo-eventos" style="margin:6px 0 10px"></p>
     <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
   </section>
+  </dialog>
+  <dialog class="lb-dlg" id="dlg-miembros" aria-label="Grupos y permisos">
+    <form method="dialog" class="lb-dlg-cerrar"><button type="submit" aria-label="Cerrar">✕</button></form>
   <section class="panel" id="panel-miembros" hidden>
     <h2>Grupos y permisos</h2>
     <p class="muted" style="margin-bottom:10px">Cada usuario es de un grupo y solo puede hacer lo de su grupo; sin grupo, solo consulta. Un administrador o la Nación ponen a cada quien en su grupo (a la Nación solo la cambia un administrador).</p>
@@ -70,10 +90,11 @@
       <div><h3>Qué puede hacer cada grupo</h3><div class="tabla-wrap"><table><thead><tr><th>Acción</th><th>Grupos</th></tr></thead><tbody id="t-permisos"></tbody></table></div></div>
     </div>
   </section>
+  </dialog>
 </main>
 
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213g"></script>
-<script src="/static/libro.js?v=20261213f"></script>
+<script src="/static/libro.js?v=20261213g"></script>
 </body>
 </html>

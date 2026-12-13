@@ -56,7 +56,28 @@
   }
 </style>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
-<link rel="stylesheet" href="/static/reporte-v2.css?v=20261213e">
+<link rel="stylesheet" href="/static/reporte-v2.css?v=20261213f">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213a" media="screen">
+<style>
+  @media screen {
+    .rv-veredicto, .rv-sujeto {
+      animation: rv-screen-in .38s cubic-bezier(.22, 1, .36, 1) both;
+    }
+    .rv-sujeto { animation-delay: 70ms; }
+    .rv-fuente { transition: border-color .2s cubic-bezier(.22, 1, .36, 1), background-color .2s ease; }
+    .rv-fuente:hover { border-color: var(--o-line-2); }
+    .rpt-action-btn { transition: background-color .2s cubic-bezier(.22, 1, .36, 1), border-color .2s ease, transform .15s cubic-bezier(.22, 1, .36, 1); }
+    .rpt-action-btn:active:not(:disabled) { transform: scale(.985); }
+    @keyframes rv-screen-in {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: none; }
+    }
+  }
+  @media (prefers-reduced-motion: reduce), print {
+    .rv-veredicto, .rv-sujeto { animation: none !important; opacity: 1 !important; transform: none !important; }
+    .rv-fuente, .rpt-action-btn { transition: none !important; }
+  }
+</style>
 </head>
 {% from "_logo.html" import isotipo %}<body class="reporte-body rv-body">
 {#- ══════════════════════════════════════════════════════════════════

@@ -1,0 +1,515 @@
+/* ── Forseti Motion & Editorial Colombia UI System ────────────────────
+   Sistema de transiciones suaves, scroll-reveal, parallax, banners
+   editoriales de Colombia y micro-interacciones sobre tema-oscuro.css.
+   Progresivo: sin JS (.js-motion ausente) todo es 100% visible.
+   Respeta prefers-reduced-motion y @media print. */
+
+:root {
+  --fm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fm-dur-fast: 180ms;
+  --fm-dur-med: 280ms;
+  --fm-dur-reveal: 620ms;
+  --fm-stagger-step: 65ms;
+  --fm-stagger-max: 420ms;
+}
+
+/* ── Transiciones nativas entre páginas (MPA View Transitions) ── */
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: var(--fm-ease);
+}
+
+/* ── Barra superior ultrafina de progreso de scroll ── */
+.forseti-scroll-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  z-index: 9999;
+  pointer-events: none;
+  transform-origin: left center;
+  transform: scaleX(var(--scroll-progress, 0));
+  background: linear-gradient(
+    90deg,
+    rgba(0, 229, 153, 0.55) 0%,
+    var(--o-accent, #00e599) 72%,
+    #7affd4 100%
+  );
+  box-shadow:
+    0 0 10px rgba(0, 229, 153, 0.5),
+    0 0 3px rgba(0, 229, 153, 0.75);
+  will-change: transform;
+}
+
+/* ── Barras de navegación glassmorphic + estado .nav-scrolled ── */
+.topbar,
+header.nav,
+.barra {
+  background: rgba(10, 10, 11, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition:
+    background-color 280ms var(--fm-ease),
+    border-color 280ms var(--fm-ease),
+    box-shadow 280ms var(--fm-ease);
+}
+
+.topbar .nav {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.topbar.nav-scrolled,
+header.nav.nav-scrolled,
+.nav.nav-scrolled:not(.topbar .nav),
+.barra.nav-scrolled {
+  background: rgba(10, 10, 11, 0.94) !important;
+  border-bottom-color: var(--o-line-2, #3a3d42);
+  box-shadow:
+    0 12px 32px -18px rgba(0, 0, 0, 0.92),
+    0 1px 0 0 rgba(0, 229, 153, 0.14);
+}
+
+.topbar .back,
+.topbar .cambiar,
+.topbar .enlace-salir {
+  transition:
+    background-color var(--fm-dur-fast) var(--fm-ease),
+    color var(--fm-dur-fast) var(--fm-ease),
+    border-color var(--fm-dur-fast) var(--fm-ease),
+    transform var(--fm-dur-fast) var(--fm-ease);
+}
+
+/* ── Scroll-reveal progresivo (solo oculto cuando html.js-motion está activo) ── */
+.js-motion [data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition:
+    opacity var(--fm-dur-reveal) var(--fm-ease),
+    transform var(--fm-dur-reveal) var(--fm-ease),
+    border-color 280ms var(--fm-ease),
+    box-shadow 320ms var(--fm-ease),
+    background-color 240ms var(--fm-ease);
+  transition-delay: min(calc(var(--stagger-i, 0) * var(--fm-stagger-step)), var(--fm-stagger-max));
+  will-change: opacity, transform;
+}
+
+.js-motion [data-reveal="fade-up"] {
+  transform: translate3d(0, 22px, 0);
+}
+
+.js-motion [data-reveal="fade-left"] {
+  transform: translate3d(-24px, 0, 0);
+}
+
+.js-motion [data-reveal="fade-right"] {
+  transform: translate3d(24px, 0, 0);
+}
+
+.js-motion [data-reveal="scale"] {
+  transform: scale(0.96);
+}
+
+.js-motion [data-reveal="fade"] {
+  transform: none;
+}
+
+.js-motion [data-reveal].is-visible {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+
+/* ── Escalonamiento progresivo ([data-stagger] > *) ── */
+[data-stagger] > * {
+  transition-delay: min(calc(var(--stagger-i, 0) * var(--fm-stagger-step)), var(--fm-stagger-max));
+}
+
+[data-stagger] > :nth-child(1) { --stagger-i: 0; }
+[data-stagger] > :nth-child(2) { --stagger-i: 1; }
+[data-stagger] > :nth-child(3) { --stagger-i: 2; }
+[data-stagger] > :nth-child(4) { --stagger-i: 3; }
+[data-stagger] > :nth-child(5) { --stagger-i: 4; }
+[data-stagger] > :nth-child(6) { --stagger-i: 5; }
+[data-stagger] > :nth-child(7) { --stagger-i: 6; }
+[data-stagger] > :nth-child(n+8) { --stagger-i: 7; }
+
+/* ── Banners editoriales fotográficos de Colombia ── */
+.colombia-banner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 148px;
+  padding: 22px 26px;
+  margin-bottom: 18px;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: calc(var(--o-radio, 6px) + 6px);
+  border: 1px solid var(--o-line, #26282c);
+  background: var(--o-panel, #0a0a0b);
+  transition:
+    border-color 320ms var(--fm-ease),
+    box-shadow 360ms var(--fm-ease);
+}
+
+.colombia-banner.compacto,
+.colombia-banner--compact {
+  min-height: 124px;
+  padding: 16px 22px;
+}
+
+.colombia-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(9, 10, 12, 0.92) 0%,
+    rgba(9, 10, 12, 0.74) 55%,
+    rgba(9, 10, 12, 0.45) 100%
+  );
+}
+
+.colombia-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(9, 10, 12, 0.12) 0%,
+    rgba(9, 10, 12, 0.45) 100%
+  );
+}
+
+.colombia-banner:hover {
+  border-color: rgba(0, 229, 153, 0.34);
+  box-shadow:
+    0 18px 40px -24px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(0, 229, 153, 0.12);
+}
+
+.colombia-banner-bg {
+  position: absolute;
+  top: -22%;
+  left: 0;
+  width: 100%;
+  height: 144%;
+  z-index: -2;
+  object-fit: cover;
+  object-position: center;
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+  user-select: none;
+  scale: 1;
+  transition:
+    scale 820ms var(--fm-ease),
+    filter 500ms var(--fm-ease);
+  will-change: transform, scale;
+}
+
+.colombia-banner:hover .colombia-banner-bg {
+  scale: 1.045;
+}
+
+.colombia-banner > :not(.colombia-banner-bg) {
+  position: relative;
+  z-index: 1;
+}
+
+.colombia-banner h1,
+.colombia-banner h2 {
+  color: var(--o-ink, #f4f4f5);
+  margin: 0;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+
+.colombia-banner p,
+.colombia-banner .sub {
+  color: rgba(244, 244, 245, 0.82);
+  margin: 0;
+  max-width: 68ch;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.5);
+}
+
+/* ── Cabecera fotográfica 16:9 para tarjetas ── */
+.colombia-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 150px;
+  max-height: 210px;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--o-panel, #0a0a0b);
+  border-bottom: 1px solid var(--o-line, #26282c);
+}
+
+.colombia-card-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: scale(1);
+  transition:
+    transform 680ms var(--fm-ease),
+    filter 460ms var(--fm-ease);
+  will-change: transform;
+}
+
+.colombia-card-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(9, 10, 12, 0.08) 0%,
+    rgba(9, 10, 12, 0.34) 55%,
+    rgba(9, 10, 12, 0.88) 100%
+  );
+}
+
+.colombia-card-media:hover img,
+.elevable:hover .colombia-card-media img,
+.card:hover .colombia-card-media img,
+.feat-card:hover .colombia-card-media img,
+a:hover .colombia-card-media img {
+  transform: scale(1.04);
+}
+
+/* ── Pie discreto de fotografía / ubicación ── */
+.colombia-credit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--o-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(244, 244, 245, 0.72);
+}
+
+.colombia-credit::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--o-accent, #00e599);
+  box-shadow: 0 0 8px rgba(0, 229, 153, 0.65);
+  flex: none;
+}
+
+.colombia-card-media .colombia-credit {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: rgba(9, 10, 12, 0.64);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+/* ── Transiciones de pasos de wizard ── */
+@keyframes forseti-paso-next {
+  from {
+    opacity: 0;
+    transform: translate3d(22px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes forseti-paso-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-22px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.paso-enter-next {
+  animation: forseti-paso-next var(--fm-dur-med) var(--fm-ease) both;
+}
+
+.paso-enter-prev {
+  animation: forseti-paso-prev var(--fm-dur-med) var(--fm-ease) both;
+}
+
+/* ── Micro-interacciones elegantes: tarjetas, botones y enlaces ── */
+.elevable {
+  transition:
+    transform 280ms var(--fm-ease),
+    border-color 280ms var(--fm-ease),
+    box-shadow 320ms var(--fm-ease),
+    background-color 240ms var(--fm-ease);
+}
+
+.elevable:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: rgba(0, 229, 153, 0.36);
+  box-shadow:
+    0 14px 34px -18px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(0, 229, 153, 0.16),
+    0 0 24px -12px rgba(0, 229, 153, 0.22);
+}
+
+.elevable:active {
+  transform: translate3d(0, -1px, 0) scale(0.992);
+}
+
+.js-motion [data-reveal].is-visible.elevable:hover {
+  transform: translate3d(0, -3px, 0);
+  transition-duration: 280ms;
+  transition-delay: 0ms;
+}
+
+.js-motion [data-reveal].is-visible.elevable:active {
+  transform: translate3d(0, -1px, 0) scale(0.992);
+  transition-duration: 150ms;
+  transition-delay: 0ms;
+}
+
+button:not(:disabled),
+.btn:not(:disabled),
+.btn-primary:not(:disabled),
+.btn-sec:not(:disabled),
+.nav-cta,
+.nav-cta-alt,
+.back,
+.tab-btn {
+  transition:
+    background-color 200ms var(--fm-ease),
+    color 200ms var(--fm-ease),
+    border-color 200ms var(--fm-ease),
+    box-shadow 220ms var(--fm-ease),
+    transform 150ms var(--fm-ease);
+}
+
+button:not(:disabled):active,
+.btn:not(:disabled):active,
+.btn-primary:not(:disabled):active,
+.btn-sec:not(:disabled):active,
+.nav-cta:active,
+.nav-cta-alt:active,
+.back:active,
+.tab-btn:active {
+  transform: scale(0.985);
+}
+
+[data-count] {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .colombia-banner {
+    min-height: 132px;
+    padding: 18px 18px;
+  }
+}
+
+/* ── Accesibilidad: respetar prefers-reduced-motion ── */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  .js-motion [data-reveal],
+  .js-motion [data-reveal="fade-up"],
+  .js-motion [data-reveal="fade-left"],
+  .js-motion [data-reveal="fade-right"],
+  .js-motion [data-reveal="scale"],
+  .js-motion [data-reveal="fade"] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+    transition-delay: 0ms !important;
+    will-change: auto !important;
+  }
+
+  [data-stagger] > * {
+    transition-delay: 0ms !important;
+  }
+
+  .paso-enter-next,
+  .paso-enter-prev {
+    animation: none !important;
+  }
+
+  .colombia-banner,
+  .colombia-banner-bg,
+  .colombia-card-media img,
+  .elevable,
+  button,
+  .btn,
+  .back {
+    transition: none !important;
+  }
+
+  .colombia-banner:hover .colombia-banner-bg,
+  .colombia-card-media:hover img,
+  .elevable:hover .colombia-card-media img,
+  .card:hover .colombia-card-media img,
+  .feat-card:hover .colombia-card-media img,
+  a:hover .colombia-card-media img {
+    transform: none !important;
+    scale: 1 !important;
+  }
+
+  .elevable:hover,
+  .elevable:active,
+  button:active,
+  .btn:active,
+  .back:active {
+    transform: none !important;
+  }
+}
+
+/* ── Impresión / PDF: sin barra y todo visible ── */
+@media print {
+  .forseti-scroll-bar {
+    display: none !important;
+  }
+
+  .js-motion [data-reveal],
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .colombia-banner {
+    break-inside: avoid;
+  }
+}

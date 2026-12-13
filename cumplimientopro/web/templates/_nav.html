@@ -1,6 +1,11 @@
 {% from "_logo.html" import isotipo %}{# Barra de un módulo (Proveedores, Gobierno territorial o Nación), con el diseño de la postulación.
    Recibe `modulo` (un elemento de inicio_web.MODULOS) y `activo` (la pestaña abierta). #}
 {% set s = nav_sesion() %}
+{% if not _transiciones_cargadas %}
+{% set _transiciones_cargadas = true %}
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
+<script defer src="/static/transiciones.js?v=20261213a"></script>
+{% endif %}
 <header class="topbar">
   <a class="brand" href="{{ modulo.inicio }}">{{ isotipo("iso-marca") }}Forseti<span>{{ modulo.nombre }}</span></a>
   <nav class="nav" aria-label="Pantallas del módulo {{ modulo.nombre }}">
@@ -9,12 +14,12 @@
     {% endfor %}
   </nav>
   <div class="sesion-nav">
-    <a class="cambiar" href="/" title="Volver a elegir el módulo">Cambiar de módulo</a>
+    {% if s.admin %}<a class="cambiar" href="/#acceso" title="Volver a elegir el módulo">Cambiar de módulo</a>{% endif %}
     {% if modulo.clave == 'proveedores' %}{% set menu_actual = 'match' if activo == 'macheo' else activo %}{% include "_menu_postulante.html" %}{% endif %}
     {% if s.autenticado %}
     <form method="POST" action="/logout" class="f-salir"><button type="submit" class="enlace-salir">Cerrar sesión</button></form>
     {% else %}
-    <a class="enlace-salir" href="/login">Ingresar</a>
+    <a class="enlace-salir" href="/login?modulo={{ modulo.clave }}">Ingresar</a>
     {% endif %}
   </div>
 </header>

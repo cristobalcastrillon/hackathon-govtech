@@ -115,10 +115,16 @@ function mostrarErroresCampos(campos) {
 const PASOS_EDITABLES = ['empresa', 'representantes', 'enviar'];
 
 function irA(paso, { historial = true } = {}) {
-  PASOS.forEach(p => { $(`#paso-${p}`).hidden = p !== paso; });
-  $('#cargando').hidden = true;
-  const idx = PASOS.indexOf(paso);
   const anterior = state.paso;
+  const prevIdx = anterior ? PASOS.indexOf(anterior) : -1;
+  const idx = PASOS.indexOf(paso);
+  PASOS.forEach(p => {
+    const sec = $(`#paso-${p}`);
+    if (!sec) return;
+    sec.classList.remove('paso-enter-next', 'paso-enter-prev');
+    sec.hidden = p !== paso;
+  });
+  $('#cargando').hidden = true;
   state.paso = paso;
   state.maxPaso = Math.max(state.maxPaso || 0, idx);
   const editable = state.estado === 'borrador';
@@ -153,8 +159,21 @@ function irA(paso, { historial = true } = {}) {
     const acepto = $('#acepto');
     if (btnEnviar && acepto) btnEnviar.disabled = !acepto.checked;
   }
+  const secActiva = $(`#paso-${paso}`);
+  const reducido = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (secActiva && prevIdx >= 0 && idx >= 0 && prevIdx !== idx && !reducido) {
+    const animClase = idx > prevIdx ? 'paso-enter-next' : 'paso-enter-prev';
+    void secActiva.offsetWidth;
+    secActiva.classList.add(animClase);
+    secActiva.addEventListener('animationend', () => {
+      secActiva.classList.remove('paso-enter-next', 'paso-enter-prev');
+    }, { once: true });
+  }
+  if (secActiva && window.ForsetiMotion && typeof window.ForsetiMotion.observe === 'function') {
+    window.ForsetiMotion.observe(secActiva);
+  }
   const primero = $(`#paso-${paso} input:not([readonly]), #paso-${paso} button`);
-  window.scrollTo({ top: 0 });
+  window.scrollTo({ top: 0, behavior: reducido ? 'auto' : 'smooth' });
   if (primero && editable) primero.focus({ preventScroll: true });
 }
 

@@ -1,14 +1,14 @@
 /* Proyectos del sismo dentro de la postulación (B2 · macheo, Daniel).
    Cuando la verificación termina, la empresa ve su validación (listas, Cámara de Comercio,
-   SECOP II, libro mayor), los grupos de proyectos (clustering) y TODOS los procesos abiertos
-   del libro, del que más le encaja al que menos, con el porqué y el botón para postularse.
+   SECOP II, libro mayor) y TODOS los procesos abiertos del libro, del que más le encaja al que
+   menos, en una rejilla a lo ancho con paginador numerado, con el porqué y el botón para postularse.
    No toca postulacion.js: crea su propia sección debajo de #paso-estado y se entera de que la
    verificación terminó porque postulacion.js muestra #btn-reporte («Ver reporte») solo en ese
    momento (también escucha el evento «postulacion:verificada», por si algún día se emite).
    Sin dependencias: la página de postulación no carga cupos_comun.js. */
 (() => {
   'use strict';
-  const POR_PAGINA = 40;
+  const POR_PAGINA = 12;
   const NOMBRE = { actividad: 'Actividad (CIIU)', experiencia: 'Experiencia SECOP', texto: 'Objeto social', cercania: 'Cercanía' };
   const pasoEstado = document.getElementById('paso-estado');
   const reporte = document.getElementById('btn-reporte');
@@ -21,9 +21,9 @@
 
   let datos = null;
   let pedido = 0;
-  let mostrados = POR_PAGINA;
+  let pagina = 1;
   // Por defecto solo lo que puede tomar: lo demás se ve desmarcando, cada uno con su motivo.
-  const filtro = { texto: '', grupo: '', segmento: '', solo: true };
+  const filtro = { texto: '', segmento: '', solo: true };
 
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const plata = (n) => (n === null || n === undefined || n === '' ? '—' : '$ ' + Math.round(Number(n)).toLocaleString('es-CO'));
@@ -77,7 +77,7 @@
       const d = await pedir('GET', '/api/macheo/yo/proyectos');
       if (yo !== pedido) return;
       datos = d;
-      mostrados = POR_PAGINA;
+      pagina = 1;
       pintar();
     } catch (e) {
       if (yo !== pedido) return;
@@ -159,42 +159,37 @@
       ${v.requiere_aval ? '<div class="pp-aviso">Su validación tiene alertas: puede postularse, pero cada postulación necesita el aval de un auditor.</div>' : ''}
       ${v.financiero && !v.financiero.apto ? `<div class="pp-aviso pp-mal">Con los datos financieros de la Cámara de Comercio no puede postularse a ningún proceso por ahora. ${esc(v.financiero.motivo || '')} Cuando renueve la matrícula con sus estados financieros al día, vuelva a enviar la postulación.</div>` : ''}
       ${bloqueValidacion(v)}
-      <h2>Segmento financiero <span class="pp-tenue">· tamaño del proceso por su precio base</span></h2>
-      <p class="pp-ayuda">Su capacidad financiera decide hasta qué tamaño puede postularse: el patrimonio debe ser al menos el ${Math.round(d.reglas_financieras.patrimonio_min_fraccion * 100)} % del precio base. Toque un segmento para ver solo esos.</p>
-      <div class="pp-segmentos" role="group" aria-label="Filtrar por segmento financiero"></div>
-      <h2>Grupos de proyectos <span class="pp-tenue">· clustering por tema</span></h2>
-      <p class="pp-ayuda">Los procesos se agrupan por tema (k-means sobre su descripción y su código UNSPSC). La afinidad es el promedio de sus 5 mejores puntajes en el grupo. Toque un grupo para ver solo esos.</p>
-      <div class="pp-grupos" role="group" aria-label="Filtrar por grupo"></div>
-      <div class="pp-filtros">
-        <input type="search" class="pp-buscar" placeholder="Buscar por entidad, municipio o palabra" aria-label="Buscar proceso">
-        <label class="pp-solo"><input type="checkbox"> Solo los que puedo tomar</label>
+      <div class="pp-cuerpo-lista">
+        <aside class="pp-lado" aria-label="Filtros">
+          <input type="search" class="pp-buscar" placeholder="Buscar entidad, municipio o palabra" aria-label="Buscar proceso">
+          <label class="pp-solo"><input type="checkbox"> Solo los que puedo tomar</label>
+          <h3>Segmento financiero</h3>
+          <p class="pp-ayuda">Tamaño del proceso por su precio base. Su patrimonio debe ser al menos el ${Math.round(d.reglas_financieras.patrimonio_min_fraccion * 100)} % del precio base.</p>
+          <div class="pp-segmentos" role="group" aria-label="Filtrar por segmento financiero"></div>
+        </aside>
+        <div class="pp-resultados">
+          <p class="pp-cuenta" aria-live="polite"></p>
+          <ol class="pp-lista"></ol>
+          <nav class="pp-paginador" aria-label="Páginas de resultados"></nav>
+        </div>
       </div>
-      <p class="pp-cuenta" aria-live="polite"></p>
-      <ol class="pp-lista"></ol>
-      <button type="button" class="btn secundario pp-mas" hidden></button>
       <p class="pp-pie">Puntaje 0–100 = ${Object.entries(d.pesos).map(([k, w]) => `${esc(NOMBRE[k] || k)} ${Math.round(w * 100)} %`).join(' + ')}. Desde ${d.umbral} se marca como recomendado. Capacidad financiera con los estados reportados a la Cámara de Comercio (indicadores del RUP): patrimonio positivo, endeudamiento de ${Math.round(d.reglas_financieras.endeudamiento_max * 100)} % o menos, sin pérdidas y patrimonio de al menos el ${Math.round(d.reglas_financieras.patrimonio_min_fraccion * 100)} % del precio base. Reglas ${esc(d.version_reglas)}.</p>`;
     const buscar = sec.querySelector('.pp-buscar');
     buscar.value = filtro.texto;
     buscar.oninput = () => {
       filtro.texto = buscar.value;
-      mostrados = POR_PAGINA;
+      pagina = 1;
       pintarLista();
     };
     const solo = sec.querySelector('.pp-solo input');
     solo.checked = filtro.solo;
     solo.onchange = () => {
       filtro.solo = solo.checked;
-      mostrados = POR_PAGINA;
+      pagina = 1;
       pintarLista();
     };
-    sec.querySelector('.pp-mas').onclick = () => {
-      mostrados += POR_PAGINA;
-      pintarLista();
-    };
-    if (filtro.grupo && !d.grupos.some((g) => g.grupo_id === filtro.grupo)) filtro.grupo = '';
     if (filtro.segmento && !d.segmentos.some((x) => x.id === filtro.segmento)) filtro.segmento = '';
     pintarSegmentos();
-    pintarGrupos();
     pintarLista();
   }
 
@@ -209,26 +204,8 @@
     caja.querySelectorAll('[data-s]').forEach((b) => {
       b.onclick = () => {
         filtro.segmento = filtro.segmento === b.dataset.s ? '' : b.dataset.s;
-        mostrados = POR_PAGINA;
+        pagina = 1;
         pintarSegmentos();
-        pintarLista();
-      };
-    });
-  }
-
-  function pintarGrupos() {
-    const caja = sec.querySelector('.pp-grupos');
-    caja.innerHTML = datos.grupos
-      .map((g) => `<button type="button" class="pp-grupo" data-g="${esc(g.grupo_id)}" aria-pressed="${filtro.grupo === g.grupo_id}">
-          <span class="pp-g-nombre">${esc(g.nombre)}</span>
-          <span class="pp-g-cifras"><b>${g.afinidad}</b> afinidad · ${plural(g.abiertos, 'proceso')}${g.recomendados ? ` · ${plural(g.recomendados, 'recomendado')}` : ''}</span>
-        </button>`)
-      .join('');
-    caja.querySelectorAll('[data-g]').forEach((b) => {
-      b.onclick = () => {
-        filtro.grupo = filtro.grupo === b.dataset.g ? '' : b.dataset.g;
-        mostrados = POR_PAGINA;
-        pintarGrupos();
         pintarLista();
       };
     });
@@ -237,8 +214,7 @@
   function filtrados() {
     const q = norm(filtro.texto).trim();
     return datos.proyectos.filter((p) =>
-      (!filtro.grupo || p.grupo_id === filtro.grupo)
-      && (!filtro.segmento || p.segmento === filtro.segmento)
+      (!filtro.segmento || p.segmento === filtro.segmento)
       && (!filtro.solo || (!p.motivos.length && !p.postulado))
       && (!q || norm([p.referencia, p.entidad, p.descripcion, p.municipio_nombre, p.departamento, p.familia_nombre].join(' ')).includes(q)));
   }
@@ -265,19 +241,57 @@
     </li>`;
   }
 
+  // Números de página: la primera, la última y dos a cada lado de la actual; «…» en los saltos.
+  function numeros(actual, total) {
+    const n = new Set([1, total]);
+    for (let i = actual - 2; i <= actual + 2; i++) if (i >= 1 && i <= total) n.add(i);
+    const orden = [...n].sort((a, b) => a - b);
+    const out = [];
+    orden.forEach((x, i) => {
+      if (i && x - orden[i - 1] > 1) out.push('…');
+      out.push(x);
+    });
+    return out;
+  }
+
+  function pintarPaginador(total) {
+    const nav = sec.querySelector('.pp-paginador');
+    const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+    if (paginas <= 1) {
+      nav.innerHTML = '';
+      return;
+    }
+    const boton = (n, txt, etiqueta, apagado) => {
+      const actual = !etiqueta && n === pagina;
+      return `<button type="button" class="pp-pag${actual ? ' pp-pag-activa' : ''}${etiqueta ? ' pp-pag-flecha' : ''}" data-p="${n}"${apagado ? ' disabled' : ''}${actual ? ' aria-current="page"' : ''} aria-label="${esc(etiqueta || `Página ${n}`)}">${txt}</button>`;
+    };
+    nav.innerHTML = boton(pagina - 1, '‹ Anterior', 'Página anterior', pagina === 1)
+      + numeros(pagina, paginas).map((x) => (x === '…' ? '<span class="pp-pag-salto" aria-hidden="true">…</span>' : boton(x, entero(x)))).join('')
+      + boton(pagina + 1, 'Siguiente ›', 'Página siguiente', pagina === paginas);
+    nav.querySelectorAll('[data-p]').forEach((b) => {
+      b.onclick = () => {
+        pagina = Number(b.dataset.p);
+        pintarLista();
+        const caja = sec.querySelector('.pp-resultados');
+        if (caja.getBoundingClientRect().top < 0) caja.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      };
+    });
+  }
+
   function pintarLista() {
     const lista = filtrados();
-    const vista = lista.slice(0, mostrados);
+    const paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
+    if (pagina > paginas) pagina = paginas;
+    const desde = (pagina - 1) * POR_PAGINA;
+    const vista = lista.slice(desde, desde + POR_PAGINA);
     const ol = sec.querySelector('.pp-lista');
     ol.innerHTML = vista.map(fila).join('') || `<li class="pp-vacio">${filtro.solo && !datos.proyectos.some((p) => !p.motivos.length && !p.postulado) ? 'Hoy no hay procesos que pueda tomar. Desmarque «Solo los que puedo tomar» para ver todos y el motivo de cada uno.' : 'Ningún proceso coincide con el filtro.'}</li>`;
-    const grupo = filtro.grupo ? datos.grupos.find((g) => g.grupo_id === filtro.grupo) : null;
     const seg = filtro.segmento ? datos.segmentos.find((x) => x.id === filtro.segmento) : null;
-    const partes = [grupo ? `del grupo «${grupo.nombre}»` : '', seg ? `del segmento «${seg.nombre.toLowerCase()}»` : '', filtro.solo ? 'que puede tomar' : ''].filter(Boolean);
-    sec.querySelector('.pp-cuenta').textContent = `${entero(vista.length)} de ${entero(lista.length)} procesos${partes.length ? ' ' + partes.join(', ') : ''}${lista.length !== datos.proyectos.length ? ` (hay ${entero(datos.proyectos.length)} en total${filtro.solo ? '; desmarque «Solo los que puedo tomar» para ver todos con su motivo' : ''})` : ''}.`;
-    const mas = sec.querySelector('.pp-mas');
-    const quedan = lista.length - vista.length;
-    mas.hidden = quedan <= 0;
-    mas.textContent = `Ver ${Math.min(POR_PAGINA, quedan)} más (quedan ${entero(quedan)})`;
+    const partes = [seg ? `del segmento «${seg.nombre.toLowerCase()}»` : '', filtro.solo ? 'que puede tomar' : ''].filter(Boolean);
+    sec.querySelector('.pp-cuenta').innerHTML = lista.length
+      ? `<b>${entero(desde + 1)}–${entero(desde + vista.length)}</b> de ${plural(lista.length, 'proceso')}${partes.length ? ' ' + esc(partes.join(', ')) : ''}${lista.length !== datos.proyectos.length ? ` <span class="pp-tenue">· ${entero(datos.proyectos.length)} en total</span>` : ''}`
+      : '';
+    pintarPaginador(lista.length);
     ol.querySelectorAll('.pp-fila').forEach((b) => {
       b.onclick = () => abrir(b.closest('.pp-item'));
     });
@@ -288,6 +302,7 @@
     const boton = li.querySelector('.pp-fila');
     const abierto = !det.hidden;
     det.hidden = abierto;
+    li.classList.toggle('pp-abierto', !abierto);
     boton.setAttribute('aria-expanded', String(!abierto));
     if (abierto || det.dataset.listo) return;
     det.innerHTML = '<p class="pp-tenue">Calculando el porqué…</p>';

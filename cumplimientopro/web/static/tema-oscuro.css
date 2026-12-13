@@ -26,6 +26,7 @@
   --o-bad: #f87171;  --o-bad-bg: rgba(248, 113, 113, .12);
   --o-info: #93c5fd; --o-info-bg: rgba(147, 197, 253, .12);
   --o-radio: 6px;
+  --o-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --o-fuente: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Ubuntu, sans-serif;
   --o-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
@@ -59,6 +60,7 @@
   --rpt-header-bg: var(--o-panel);
 }
 
+html { scroll-behavior: smooth; }
 html, body { background: var(--o-bg); }
 body {
   color: var(--o-ink);
@@ -82,7 +84,12 @@ hr { border-color: var(--o-line); }
   border-radius: 9999px;
   font-weight: 500;
   box-shadow: none;
-  transition: background-color .15s, color .15s, border-color .15s;
+  transition:
+    background-color .22s var(--o-ease),
+    color .22s var(--o-ease),
+    border-color .22s var(--o-ease),
+    box-shadow .22s var(--o-ease),
+    transform .16s var(--o-ease);
 }
 .btn-primary, .btn-yellow, .btn-send, .btn-ver-reporte, .btn-buy.primary,
 .btn-plan, .btn-comprar, .btn-planes, .btn-recarga, .nav-cta-alt,
@@ -111,8 +118,17 @@ hr { border-color: var(--o-line); }
   border: 1px solid var(--o-line);
   border-radius: var(--o-radio);
   box-shadow: none;
+  transition:
+    border-color .26s var(--o-ease),
+    background-color .26s var(--o-ease),
+    box-shadow .3s var(--o-ease),
+    transform .28s var(--o-ease);
 }
-.feat-card:hover, .plan-card:hover { border-color: var(--o-line-2); box-shadow: none; transform: none; }
+.feat-card:hover, .plan-card:hover {
+  border-color: var(--o-line-2);
+  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 229, 153, .12);
+  transform: none;
+}
 .plan-card.popular { border-color: var(--o-accent); }
 .modal-bg { background: rgba(0, 0, 0, .7); }
 
@@ -122,6 +138,10 @@ input, select, textarea {
   color: var(--o-ink);
   border: 1px solid var(--o-line-2);
   border-radius: var(--o-radio);
+  transition:
+    border-color .2s var(--o-ease),
+    box-shadow .2s var(--o-ease),
+    background-color .2s var(--o-ease);
 }
 input::placeholder, textarea::placeholder { color: var(--o-ink-3); }
 input:focus, select:focus, textarea:focus {
@@ -136,7 +156,7 @@ a:focus-visible, button:focus-visible {
 
 /* ── Tablas ── */
 th { background: var(--o-surface-2); color: var(--o-ink-2); border-color: var(--o-line); }
-td { border-color: var(--o-line); }
+td { border-color: var(--o-line); transition: background-color .16s var(--o-ease); }
 tr:hover td { background: var(--o-surface-2); }
 
 /* ── Etiquetas de sección: monoespaciada en mayúsculas con marca verde ── */
@@ -160,10 +180,23 @@ tr:hover td { background: var(--o-surface-2); }
 }
 
 /* ── Landing ── */
-.nav { background: rgba(0, 0, 0, .8); border-bottom: 1px solid var(--o-line); }
-.nav.scrolled { box-shadow: none; }
+.nav {
+  background: rgba(0, 0, 0, .78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--o-line);
+  transition:
+    background-color .28s var(--o-ease),
+    border-color .28s var(--o-ease),
+    box-shadow .28s var(--o-ease);
+}
+.nav.scrolled, .nav.nav-scrolled {
+  background: rgba(10, 10, 11, .94);
+  border-bottom-color: var(--o-line-2);
+  box-shadow: 0 10px 28px -16px rgba(0, 0, 0, .9);
+}
 .nav-name { color: var(--o-ink); }
-.nav-links a { color: var(--o-ink); }
+.nav-links a { color: var(--o-ink); transition: color .2s var(--o-ease); }
 .nav-links a:hover { color: var(--o-ink-2); background: transparent; }
 .hero {
   background: var(--o-bg);
@@ -198,7 +231,21 @@ tr:hover td { background: var(--o-surface-2); }
 /* ── App interna ── */
 .sidebar { background: var(--o-panel); border-right: 1px solid var(--o-line); }
 .tab-btn { border-radius: 9999px; }
-.topbar { background: var(--o-panel) !important; border-bottom: 1px solid var(--o-line); }
+.topbar {
+  background: rgba(10, 10, 11, .84) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--o-line);
+  transition:
+    background-color .28s var(--o-ease),
+    border-color .28s var(--o-ease),
+    box-shadow .28s var(--o-ease);
+}
+.topbar.nav-scrolled {
+  background: rgba(10, 10, 11, .95) !important;
+  border-bottom-color: var(--o-line-2);
+  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .92);
+}
 .topbar .logo, .rpt-header-right span, .rpt-rep-avatar { color: var(--o-accent); }
 #sub-plan-label { color: var(--o-accent); }
 
@@ -206,6 +253,7 @@ tr:hover td { background: var(--o-surface-2); }
 * { scrollbar-color: var(--o-line-2) transparent; }
 
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
   .hero-float-1, .hero-float-2, .hero-badge-dot { animation: none; }
 }
 
@@ -263,7 +311,7 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 .chip.g-NACION, .g-NACION { background: rgba(252, 211, 77, .12); color: #fcd34d; }
 .chip.g-PROVEEDOR, .g-PROVEEDOR { background: rgba(196, 181, 253, .12); color: #c4b5fd; }
 .chip.g-ADMIN, .g-ADMIN, .chip.g-NA, .g-NA { background: var(--o-surface-2); color: var(--o-ink-2); }
-.topbar .nav { background: transparent; border-bottom: 0; }
+.topbar .nav { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; box-shadow: none; }
 
 /* Isotipo de Forseti en las barras (macro isotipo de _logo.html) */
 .iso-marca { width: 1.15em; height: 1.15em; fill: var(--o-accent); vertical-align: -.2em; margin-right: .45em; flex: none; }
@@ -272,18 +320,23 @@ form button.btn:not(.btn-green):not(.btn-red):not(.btn-sm):hover { background: v
 /* Menú hamburguesa del postulante (_menu_postulante.html) */
 .menu-h { position: relative; }
 .menu-h > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 9999px; cursor: pointer;
-  border: 1px solid var(--o-line-2); color: var(--o-ink); font-size: 13.5px; font-weight: 500; user-select: none; }
+  border: 1px solid var(--o-line-2); color: var(--o-ink); font-size: 13.5px; font-weight: 500; user-select: none;
+  transition: background-color .2s var(--o-ease), border-color .2s var(--o-ease), transform .16s var(--o-ease); }
 .menu-h > summary::-webkit-details-marker { display: none; }
-.menu-h > summary:hover { background: var(--o-surface-2); }
+.menu-h > summary:hover { background: var(--o-surface-2); border-color: rgba(0, 229, 153, .35); }
+.menu-h > summary:active { transform: scale(.985); }
 .menu-h > summary:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; }
 .menu-h-ico { display: inline-flex; flex-direction: column; gap: 3px; width: 16px; }
-.menu-h-ico i { display: block; height: 2px; border-radius: 2px; background: currentColor; transition: transform .2s, opacity .2s; }
+.menu-h-ico i { display: block; height: 2px; border-radius: 2px; background: currentColor; transition: transform .22s var(--o-ease), opacity .22s var(--o-ease); }
 .menu-h[open] .menu-h-ico i:nth-child(1) { transform: translateY(5px) rotate(45deg); }
 .menu-h[open] .menu-h-ico i:nth-child(2) { opacity: 0; }
 .menu-h[open] .menu-h-ico i:nth-child(3) { transform: translateY(-5px) rotate(-45deg); }
 .menu-h-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 290px; padding: 6px; border-radius: 14px;
-  background: var(--o-panel); border: 1px solid var(--o-line-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); animation: menu-h-in .16s ease-out; }
-.menu-h-panel a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; color: var(--o-ink); text-decoration: none; }
+  background: rgba(10, 10, 11, .94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--o-line-2); box-shadow: 0 24px 60px rgba(0, 0, 0, .68), 0 0 0 1px rgba(0, 229, 153, .08);
+  animation: menu-h-in .2s var(--o-ease); }
+.menu-h-panel a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; color: var(--o-ink); text-decoration: none;
+  transition: background-color .18s var(--o-ease), transform .18s var(--o-ease); }
 .menu-h-panel a:hover, .menu-h-panel a:focus-visible { background: var(--o-surface-2); outline: none; }
 .menu-h-panel a[aria-current="page"] { background: rgba(0, 229, 153, .08); box-shadow: inset 0 0 0 1px rgba(0, 229, 153, .35); }
 .menu-h-panel svg { width: 20px; height: 20px; flex: none; margin-top: 1px; fill: none; stroke: var(--o-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

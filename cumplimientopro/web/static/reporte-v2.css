@@ -99,16 +99,31 @@
   .rv-sujeto { padding: 16px; }
 }
 
-@media print {
-  .rv-body, .rv-veredicto, .rv-sujeto, .rv-fuente, .rv .rpt-section { background: #fff !important; color: #111 !important; }
-  .rv { max-width: none; padding: 0; color: #111; }
-  .rv-fuente, .rv-sujeto, .rv-veredicto { break-inside: avoid; border-color: #ccc; }
-  .rv-fuente summary::after { display: none; }
-  .rv-cuerpo, #rpt-ai-summary, .rv-quien b, .rv-cifras b, .rv-sujeto h3 { color: #111 !important; }
-}
+
 
 .rv-limpio { flex: none; font-size: 12px; color: var(--o-accent); }
 .rv-limpio::before { content: "✓ "; }
 html.reporte-html:has(.rv-body), .rv-body { background: #000 !important; }
 .rv-analisis .rpt-executive-summary { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; white-space: pre-line; font-size: 15px; line-height: 1.65; color: var(--o-ink); }
 .rv-origen { margin-top: 8px !important; font-size: 12px; color: var(--o-ink-3); }
+
+/* Impresión / PDF: igual que en pantalla, con fondo negro. Sin margen de página (el navegador lo
+   pintaría en blanco): el aire lo pone el propio reporte. Hay que forzar los colores de fondo,
+   porque por defecto el navegador no imprime fondos. */
+@media print {
+  @page { size: A4; margin: 0; }
+  html, html.reporte-html, body, .rv-body, .reporte-body { background: #000 !important; color: var(--o-ink) !important; }
+  html, body, body * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  .rv { max-width: none; padding: 12mm 12mm 14mm; color: var(--o-ink); }
+  .rv-veredicto { background: radial-gradient(70% 120% at 100% 0%, var(--n-bg), transparent 70%), var(--o-panel) !important; }
+  .rv-sujeto, .rv .rpt-section { background: var(--o-panel) !important; }
+  .rv-fuente { background: var(--o-surface) !important; }
+  .rv-fuente, .rv-sujeto, .rv-veredicto { break-inside: avoid; }
+  .rv-fuente summary::after { display: none; }
+  .rv-cuerpo, #rpt-ai-summary, .rv-analisis .rpt-executive-summary { color: var(--o-ink-2) !important; }
+  .rv-quien b, .rv-cifras b, .rv-sujeto h3 { color: var(--o-ink) !important; }
+  .rv-cifras .ok b { color: var(--o-accent) !important; }
+  .rv-cifras .malo b { color: var(--o-bad) !important; }
+  .rv-cifras .alerta b { color: var(--o-warn) !important; }
+  .rv-nivel { color: var(--n) !important; }
+}

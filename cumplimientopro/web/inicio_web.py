@@ -1,8 +1,10 @@
 """Entrada a la aplicación y módulos por grupo: Gobierno territorial, Nación y Proveedores.
 
-`GET /` elige el módulo. Cada módulo tiene su página de inicio (`/gobierno`, `/nacion`,
-`/proveedores`), su barra y sus pestañas; las pantallas compartidas (`/cupos`, `/libro`,
-`/macheo`) se muestran dentro del módulo desde el que se abren.
+`GET /` es la página pública (de venta): qué es Forseti, cifras agregadas y el acceso de cada
+grupo. Cada módulo tiene su intranet (`/gobierno`, `/nacion`, `/proveedores`), que pide iniciar
+sesión: sin sesión lleva a `/login?modulo=...`. La intranet de Proveedores muestra la empresa del
+usuario; la de Gobierno y Nación, su bandeja de trabajo. Las pantallas compartidas (`/cupos`,
+`/libro`, `/macheo`) se muestran dentro del módulo desde el que se abren.
 
 `GET /api/inicio` es público a propósito: solo lleva cifras agregadas del presupuesto, los
 rubros, los procesos de SECOP II, los proveedores y el libro. Nunca correos, nombres de
@@ -31,7 +33,7 @@ MODULOS: dict[str, dict] = {
         "quienes": "Empresas (personas jurídicas) que quieren trabajar en la reconstrucción",
         "inicio": "/proveedores",
         "pestanas": [
-            ("inicio", "/proveedores", "Inicio"),
+            ("inicio", "/proveedores", "Mi empresa"),
             ("postulacion", "/postulacion", "Mi postulación"),
             ("macheo", "/macheo", "Proyectos con Match"),
             ("portal", "/portal", "Mis contratos"),
@@ -50,7 +52,7 @@ MODULOS: dict[str, dict] = {
         "quienes": "Alcaldías y gobernaciones",
         "inicio": "/gobierno",
         "pestanas": [
-            ("inicio", "/gobierno", "Inicio"),
+            ("inicio", "/gobierno", "Mi bandeja"),
             ("estado", "/estado", "Tablero del Estado"),
             ("cupos", "/cupos", "Necesidades y rubros"),
             ("libro", "/libro", "Procesos y actividad"),
@@ -69,7 +71,7 @@ MODULOS: dict[str, dict] = {
         "quienes": "UNGRD, Fondo Milagro y entidades nacionales",
         "inicio": "/nacion",
         "pestanas": [
-            ("inicio", "/nacion", "Inicio"),
+            ("inicio", "/nacion", "Mi bandeja"),
             ("estado", "/estado", "Tablero del Estado"),
             ("cupos", "/cupos", "Topes por rubro"),
             ("libro", "/libro", "Actividad"),
@@ -273,6 +275,8 @@ def agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio) -
 
     def _inicio_de(clave: str):
         def vista():
+            if usuario_actual() in ANONIMO:  # intranet: primero se inicia sesión en el portal del módulo
+                return redirect(f"/login?modulo={clave}")
             m = MODULOS[clave]
             return _recordar(
                 make_response(render_template("modulo.html", modulo=m, activo="inicio", titulo=m["nombre"])), clave
@@ -281,15 +285,21 @@ def agregar_rutas(bp, obtener, yo, usuario_actual, proveedor_actual, servicio) -
         vista.__name__ = f"modulo_{clave}"
         return vista
 
-    for clave, m in MODULOS.items():  # públicas, como /api/inicio: cifras agregadas
+    for clave, m in MODULOS.items():  # intranet de cada grupo (con sesión)
         bp.add_url_rule(m["inicio"], f"modulo_{clave}", _inicio_de(clave))
 
     @bp.route("/entrar")
     def entrar():
-        """Destino al iniciar sesión: el módulo del grupo; la empresa con la postulación sin enviar, a terminarla."""
+        """Destino al iniciar sesión: el módulo del grupo; la empresa con la postulación sin enviar, a terminarla.
+        `?modulo=` es el portal que se eligió en el login: vale para un administrador o para quien aún no
+        tiene grupo; quien tiene grupo entra siempre al suyo."""
         if usuario_actual() in ANONIMO:
             return redirect("/")
-        clave = DE_GRUPO.get(yo()["grupo"] or "")
+        q = yo()
+        pedido = request.args.get("modulo")
+        clave = DE_GRUPO.get(q["grupo"] or "")
+        if pedido in MODULOS and (q["admin"] or not clave):
+            clave = pedido
         if clave == "proveedores":
             post = proveedor_actual()
             if post and post.get("estado") in (None, "", "borrador"):

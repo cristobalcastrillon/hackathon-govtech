@@ -1,11 +1,15 @@
 {#- Menú hamburguesa del postulante: Proveedores, Mi postulación y Proyectos con Match. Sin JS obligatorio (details/summary). -#}
 {%- set _actual = menu_actual|default('') -%}
+{%- if not _transiciones_cargadas -%}
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213a">
+<script defer src="/static/transiciones.js?v=20261213a"></script>
+{%- endif -%}
 <details class="menu-h">
   <summary aria-label="Abrir menú"><span class="menu-h-ico" aria-hidden="true"><i></i><i></i><i></i></span><span class="menu-h-txt">Menú</span></summary>
   <nav class="menu-h-panel" aria-label="Menú del proveedor">
     <a href="/proveedores"{% if _actual == 'proveedores' %} aria-current="page"{% endif %}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 4l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
-      <span><b>Proveedores</b><small>Cómo funciona para su empresa</small></span></a>
+      <span><b>Mi empresa</b><small>Resumen de su empresa y sus procesos</small></span></a>
     <a href="/postulacion"{% if _actual == 'postulacion' %} aria-current="page"{% endif %}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h4"/></svg>
       <span><b>Mi postulación</b><small>Datos, documentos y estado</small></span></a>
