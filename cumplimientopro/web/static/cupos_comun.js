@@ -24,7 +24,15 @@ const NOMBRE_EVENTO = {
   PROYECTO_ACTUALIZADO: "Proyecto SECOP II actualizado",
   PROYECTO_RECLASIFICADO: "Proyecto reclasificado",
   PROYECTOS_SINCRONIZADOS: "Sincronización con SECOP II",
+  PROVEEDOR_EVALUADO: "Debida diligencia del proveedor",
+  PROVEEDOR_POSTULADO: "Postulación a un proyecto",
 };
+
+const NOMBRE_SEMAFORO = { PASS: "Habilitado", SOFT_ALERT_AUDIT: "Habilitado con aval", HARD_BLOCK: "Bloqueado", PENDIENTE: "Pendiente" };
+
+function chipSemaforo(s) {
+  return `<span class="chip s-${esc(s)}">${esc(NOMBRE_SEMAFORO[s] || s)}</span>`;
+}
 
 function esc(texto) {
   return String(texto ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -123,6 +131,10 @@ function resumenEvento(e) {
       return `${esc((p.fuente || {}).dataset || "archivo")} descargado ${esc(fecha((p.fuente || {}).descargado))} · ${NUM(0).format(p.en_archivo)} procesos: ${NUM(0).format(p.registrados)} nuevos, ${NUM(0).format(p.actualizados)} con cambios${p.ausentes ? `, ${NUM(0).format(p.ausentes)} ya no aparecen` : ""} <span class="hash">sha256 ${esc(String((p.fuente || {}).sha256_crudo || (p.fuente || {}).sha256 || "").slice(0, 10))}…</span>`;
     case "PROYECTO_RECLASIFICADO":
       return `${esc(p.proyecto_id)} · ${esc(p.antes || "sin rubro")} → ${esc(p.rubro_id || "sin rubro")} · ${esc(p.motivo)}`;
+    case "PROVEEDOR_EVALUADO":
+      return `${esc(p.razon_social)} (NIT ${esc(p.nit)}) · ${chipSemaforo(p.semaforo)}${p.riesgo ? " riesgo " + esc(p.riesgo.toLowerCase()) : ""}${p.hallazgos && p.hallazgos.length ? " · " + esc(p.hallazgos.map((h) => h.codigo).join(", ")) : ""} <span class="hash">evidencia ${esc(String(p.evidence_hash || "").slice(0, 10))}…</span>`;
+    case "PROVEEDOR_POSTULADO":
+      return `${esc(p.razon_social)} → ${esc(p.proyecto_id)} · puntaje ${esc(p.puntaje)}${p.requiere_aval ? ' · <span class="baja">requiere aval</span>' : ""}`;
     case "CIERRE_ASIGNACION":
       return `${esc(p.asignacion_id)} facturado ${plata(p.monto_final)}${p.remanente ? ` · ${plata(p.remanente)} vuelven al cupo (${esc(p.barrido)})` : ""}`;
     default:

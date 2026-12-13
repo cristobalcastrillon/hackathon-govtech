@@ -9,8 +9,8 @@
 | Dueño | daniel |
 | Rama(s) | `daniel/motor-cupos` (sale de `proveedores`) |
 | Bloque (AGENTS.md §2) | B2 |
-| Estado | 🟡 en progreso: motor, libro mayor (cupos + proyectos de SECOP II), API y pantallas `/cupos` y `/libro` listos dentro de la app de proveedores; faltan proveedores en el libro (B3), el router FastAPI y el paso a Postgres |
-| Última actualización | 2026-12-13 · `feat: tres grupos (Gobierno, Nación, Proveedores) con permisos y separación en el libro` |
+| Estado | 🟡 en progreso: motor, libro mayor (cupos + proyectos de SECOP II), API y pantallas `/cupos` y `/libro` listos dentro de la app de proveedores; macheo proveedor → proyecto (`/macheo`) con debida diligencia en el libro (`VENDOR_VET`); faltan el router FastAPI, el paso a Postgres y usar el adaptador de B3 cuando llegue a `main` |
+| Última actualización | 2026-12-13 · `feat: macheo proveedor → proyecto con debida diligencia, similitud explicable y grupos de proyectos` |
 
 ## Qué hace
 Reparte el presupuesto de la emergencia entre rubros y controla que ninguna compra pase el cupo de su rubro.
@@ -38,11 +38,26 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 - **Tres grupos con permisos** (decisión de Daniel, 2026-12-13):
   - **Gobierno territorial** (`GOBIERNO`): alcaldías y gobernaciones. Reporta necesidades y propone el rubro de sus proyectos.
   - **Nación** (`NACION`): UNGRD, Fondo Milagro y ministerios. Pone la plata, aprueba topes, verifica necesidades, reserva cupo, trae SECOP II y pone usuarios en Gobierno o Proveedores.
-  - **Proveedores** (`PROVEEDOR`): por ahora solo consultan. La postulación a proyectos es el siguiente paso.
+  - **Proveedores** (`PROVEEDOR`): pasan la debida diligencia, ven los proyectos que les encajan y se postulan. Una empresa con postulación en la app es Proveedor sin que nadie la asigne.
   - Sin grupo, el usuario solo consulta. Un administrador (`CUMPI_SUPERADMINS`) puede todo y es el único que pone o quita miembros de la Nación.
   - Cada evento que escribe un usuario con grupo lleva `payload.grupo_actor`. Los proyectos toman su grupo del orden de la entidad en SECOP II: 795 de Gobierno (territoriales y corporaciones autónomas) y 102 de la Nación.
   - `/libro` filtra proyectos y eventos por grupo. `/cupos` y `/libro` muestran el grupo del usuario y desactivan lo que no le toca; el servidor lo hace cumplir igual.
   - La tabla `cupos_grupos` guarda quién está en cada grupo, quién lo asignó y cuándo. Solo se agregan filas.
+
+- **Macheo proveedor → proyecto** (`backend/services/macheo.py`, pantalla `/macheo`, pedido de Daniel 2026-12-13):
+  1. **Compuertas (debida diligencia).** Sin consulta de listas terminada no se recomienda nada.
+     - `HARD_BLOCK`: coincidencia en lista vinculante (ONU, Procuraduría/SIRI, Contraloría; como el adaptador de B3, también si es solo por nombre), matrícula RUES no activa o sin renovar. B3 cuenta además `SECOP_CADUCIDAD` como vinculante, pero el dataset abierto de multas no trae caducidades: aquí las multas de SECOP son solo alerta.
+     - `SOFT_ALERT_AUDIT` (se recomienda, pero la postulación necesita aval): listas no vinculantes, multas en SECOP II, empresa matriculada a menos de 90 días del sismo, NIT sin registro en RUES.
+  2. **Reglas por proyecto:** abierto; precio base dentro de la capacidad probada (3 × su mayor contrato, mínimo $200 M); obras desde $1.000 M exigen RUP.
+  3. **Puntaje 0–100 explicable:** actividad 40 % + experiencia 25 % + objeto social 20 % + cercanía 15 %. Si falta un componente, su peso se reparte entre los demás y se dice. Se recomienda desde 50.
+     - Actividad: qué familias UNSPSC contratan en la práctica las empresas con su CIIU. Se aprende de contratos reales SECOP II × RUES (`scripts/aprender_afinidad_ciiu_unspsc.py`: 54.226 contratos 2024–2026 de los 5 departamentos, 38.786 con CIIU, 325 CIIU). Si un CIIU no está, se usa su grupo o su división, con descuento.
+     - Experiencia: los UNSPSC de sus propios contratos (clase, familia o segmento).
+     - Objeto social: TF-IDF de su objeto social y sus contratos frente a la descripción del proceso.
+     - Cercanía: mismo municipio o departamento (favorece al proveedor local).
+  4. **Grupos de proyectos:** k-means esférico sobre el texto y la familia UNSPSC (14 grupos, determinista). A cada empresa se le muestra en qué grupos encaja.
+  - En el libro: `PROVEEDOR_EVALUADO` (`VENDOR_VET`) cuando la diligencia termina, y de nuevo solo si el resultado cambia; lleva semáforo, riesgo, hallazgos, CIIU, capacidad, `evidence_hash` y versión de reglas. `PROVEEDOR_POSTULADO` (`VENDOR_VET`) guarda proyecto, puntaje y componentes.
+  - Sin datos personales: la consulta de listas trae representantes, pero solo la lee `debida_diligencia`, que devuelve listas, estados y un hash. A RUES y SECOP solo se les piden columnas de la empresa.
+  - Datos abiertos del NIT en vivo (`backend/services/proveedores_secop.py`), en caché 12 h. En `/libro`, el detalle de un proceso muestra los postulados y los proveedores que encajan (Gobierno y Nación).
 
 ## Interfaces que expone (lo que otros usan)
 | Tipo | Nombre | Formato / contrato | Estable |
@@ -52,6 +67,9 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 | clase | `backend.services.cupos_libro.Libro(ruta_db, ruta_base, ruta_demo=None, exigir_doble_validacion=False, ruta_proyectos=None)` | métodos abajo; errores `ErrorCupo` | no (falta esquema) |
 | método | `Libro.reservar({rubro_id \| proyecto_id, monto, descripcion, proveedor_nit?, municipio_divipola?}, usuario)` | **compuerta de cupo para B4**. Si no cabe: `HARD_BLOCK` (409) con `details.disponible/pedido/faltante`; con proyecto, también `details.precio_base/ya_reservado/exceso` | no |
 | constantes y métodos | `cupos_libro.GRUPOS`, `PERMISOS` (operación → grupos), `permisos_de(grupo, admin)`, `grupo_de_orden(orden)`; `Libro.grupo_de(email)`, `Libro.miembros()`, `Libro.asignar_grupo(email, grupo \| None, asignado_por)` | grupos `GOBIERNO`, `NACION`, `PROVEEDOR` | no |
+| funciones puras | `backend.services.macheo.debida_diligencia(consulta)`, `compuertas(diligencia, abiertos)`, `perfil(postulacion, abiertos, diligencia)`, `Modelo(proyectos, Afinidad)`, `puntuar`, `reglas_proyecto`, `recomendar`, `candidatos` | puntaje 0–100 con `componentes{actividad, experiencia, texto, cercania: {s, peso, detalle}}`; `VERSION_REGLAS = macheo-2026-12-13.1` | no |
+| funciones | `backend.services.proveedores_secop.datos_proveedor(nit)` | `{rues, contratos[], registro_secop, sanciones[], errores}` sin datos personales | no |
+| métodos | `Libro.evaluar_proveedor(evaluacion, usuario)` (no escribe si nada cambió), `Libro.postular({nit, proyecto_id, puntaje, componentes, version_reglas}, usuario)`, `Libro.proveedor(nit)` | `HARD_BLOCK` si el proveedor no está habilitado; `CONFLICT` si ya se postuló | no |
 | tabla | `cupos_grupos` (SQLite, misma base) | `email, grupo, asignado_por, creado`; la vigente es la última fila por correo | no |
 | métodos | `Libro.proyectos(filtros)`, `Libro.proyecto(id)`, `Libro.sincronizar_proyectos(usuario)`, `Libro.reclasificar_proyecto(id, {rubro_id, motivo}, usuario)` | proyecto = campos de `CAMPOS_PROYECTO` + `rubro_id`, `clasificacion`, `reservado` | no |
 | funciones puras | `backend.services.proyectos.clasificar(descripcion, unspsc)`, `relacion_sismo`, `es_contrato_personal`, `limpiar_descripcion` | `{rubro_id, confianza (ALTA/MEDIA), puntajes, evidencia, version_reglas}` | no |
@@ -59,15 +77,18 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 | método | `Libro.cerrar_reserva(asignacion_id, {monto_final}, usuario)` | el remanente vuelve al cupo del rubro (`AUTO_SWEEP`); `monto_final = 0` cancela | no |
 | método | `Libro.vista()` / `Libro.eventos(limite, libro, tipo, tipo_ledger, entidad, excluir)` / `Libro.verificar_cadena()` | vista con totales, rubros (vigente, propuesta y proyectos), actores, asignaciones, necesidades, recálculo sugerido y `ultima_operacion` | no |
 | tabla | `cupos_eventos` (SQLite, `CUPOS_DB_PATH`) | `libro, seq, creado, tipo, tipo_ledger, usuario, payload, prev_hash, hash` | no |
-| eventos | `tipo_ledger` ∈ `CAP_CHANGE`, `NEED_UPDATE`, `ALLOCATION` | vocabulario canónico §7. Los eventos de proyecto (`PROYECTO_REGISTRADO/ACTUALIZADO/RECLASIFICADO`) van como `NEED_UPDATE` | sí |
-| HTTP (Flask, app de proveedores) | `GET /cupos`, `GET /libro`, `GET /api/grupos/yo`, `GET /api/grupos`, `POST /api/grupos`, `GET /api/proyectos` (filtro `grupo`), `GET /api/proyectos/{id}`, `POST /api/proyectos/actualizar-secop` (502 `UPSTREAM` si datos.gov.co no responde), `POST /api/proyectos/sincronizar`, `POST /api/proyectos/{id}/clasificar`, `GET /api/caps`, `GET /api/caps/eventos` (filtros `tipo`, `tipo_ledger`, `entidad`, `excluir`), `POST /api/caps/recalculate`, `POST /api/caps/parametros`, `POST /api/caps/reservas`, `POST /api/caps/reservas/{id}/cerrar`, `POST /api/caps/libros`, `POST /api/actors/contributions`, `POST /api/actors/withdrawals`, `POST /api/needs`, `PATCH /api/needs/{id}/verify` | errores `{"error": {"code", "message", "details"}}`; dinero en pesos COP enteros (se aceptan como texto) | no |
+| eventos | `tipo_ledger` ∈ `CAP_CHANGE`, `NEED_UPDATE`, `ALLOCATION`, `VENDOR_VET` (`PROVEEDOR_EVALUADO`, `PROVEEDOR_POSTULADO`) | vocabulario canónico §7. Los eventos de proyecto (`PROYECTO_REGISTRADO/ACTUALIZADO/RECLASIFICADO`) van como `NEED_UPDATE` | sí |
+| HTTP (Flask, app de proveedores) | `GET /cupos`, `GET /libro`, `GET /macheo`, `GET /api/macheo/yo`, `POST /api/macheo/postular`, `GET /api/macheo/proveedores`, `GET /api/macheo/proveedor/{nit}`, `POST /api/macheo/proveedor/{nit}/evaluar`, `GET /api/macheo/proyecto/{id}`, `GET /api/grupos/yo`, `GET /api/grupos`, `POST /api/grupos`, `GET /api/proyectos` (filtro `grupo`), `GET /api/proyectos/{id}`, `POST /api/proyectos/actualizar-secop` (502 `UPSTREAM` si datos.gov.co no responde), `POST /api/proyectos/sincronizar`, `POST /api/proyectos/{id}/clasificar`, `GET /api/caps`, `GET /api/caps/eventos` (filtros `tipo`, `tipo_ledger`, `entidad`, `excluir`), `POST /api/caps/recalculate`, `POST /api/caps/parametros`, `POST /api/caps/reservas`, `POST /api/caps/reservas/{id}/cerrar`, `POST /api/caps/libros`, `POST /api/actors/contributions`, `POST /api/actors/withdrawals`, `POST /api/needs`, `PATCH /api/needs/{id}/verify` | errores `{"error": {"code", "message", "details"}}`; dinero en pesos COP enteros (se aceptan como texto) | no |
 
 ## Interfaces que consume (de otros componentes o externas)
 | De | Qué | Versión que asumo |
 |---|---|---|
 | Datos base (Daniel) | `data/diagnostico_actual_sismo_2026.json`: presupuesto, actores, rubros y variables difusas (en millones COP) | commit `e40e748` |
 | datos.gov.co | SECOP II Procesos `p6dx-8zbt` y DIVIPOLA `pqwj-3fi4`, solo al correr el script (la app trabaja sin internet sobre el archivo) | descarga 2026-12-12 |
-| App web CumplimientoPRO (`proveedores`) | `login_required`, `get_current_user()` (devuelve `(usuario: dict, empresa)`), `_es_superadmin(usuario)` con `CUMPI_SUPERADMINS` (administradores de los grupos y de los libros), verificación de origen en `/api/*` | `origin/proveedores` `d679612` |
+| datos.gov.co (macheo) | RUES `c82u-588k`, SECOP II Contratos `jbjy-vk9h`, Proveedores `qmzu-gj57` y Multas `it5q-hg94`, en vivo por NIT. Si una fuente falla, el macheo lo anota y sigue | consultas del 2026-12-13 |
+| App de postulación (`proveedores`) | `db.get_postulacion`, `db.listar_postulaciones` (NIT, razón social, objeto social, ciudad, estado, `job_id`) y `bus.get_job(job_id)` (`status`, `resultados[]` con `lista_id`, `estado`, `es_empresa`); `app.py` los pasa al blueprint | `origin/proveedores` `fb07c90` |
+| Adaptador de listas (B3, juan) | Criterio de vinculantes (ONU, SIRI, CONTRALORIA) de `restrictive_lists.py`; aún no está en `main`, así que `macheo` repite ese criterio sobre la consulta de la app | `origin/feat/vendors` `70aa371` |
+| App web CumplimientoPRO (`proveedores`) | `login_required`, `get_current_user()` (devuelve `(usuario: dict, empresa)`), `_es_superadmin(usuario)` con `CUMPI_SUPERADMINS` (administradores de los grupos y de los libros), verificación de origen en `/api/*` | `origin/proveedores` `fb07c90` |
 
 ## Configuración
 Variables (en `cumplimientopro/.env.example`), todas opcionales:
@@ -81,18 +102,26 @@ Variables (en `cumplimientopro/.env.example`), todas opcionales:
 | `CUPOS_PROYECTOS` | archivo de procesos de SECOP II (`0` = sin proyectos) | la última descarga de `CUPOS_SECOP_DESCARGA` si existe; si no, `data/demo/secop_procesos_sismo.json` |
 | `CUPOS_SECOP_DESCARGA` | dónde guarda el botón «Actualizar desde SECOP II» lo que baja | `web/cumpi-data/secop_procesos_sismo.json` |
 | `CUPOS_SECOP_DESDE` | fecha mínima de publicación de los procesos | `2026-08-10` |
+| `CUPOS_AFINIDAD` | tabla CIIU→UNSPSC del macheo | `data/demo/afinidad_ciiu_unspsc.json` |
+| `MACHEO_CACHE_HORAS` | horas que se reusan los datos abiertos de un NIT | `12` |
 
-El motor solo usa la librería estándar de Python (sin dependencias nuevas).
+El motor de cupos solo usa la librería estándar. El macheo usa `numpy` (ya está en el stack y en el entorno de la app); TF-IDF y k-means están escritos a mano, sin `scikit-learn`.
 
 ## Cómo probarlo
 ```bash
-~/.venvs/cumpli/bin/python -m pytest backend/tests -q   # 57 pruebas: motor, libro, proyectos, grupos, concurrencia y API
+~/.venvs/cumpli/bin/python -m pytest backend/tests -q   # 63 pruebas: motor, libro, proyectos, grupos, macheo, concurrencia y API
+~/.venvs/cumpli/bin/python scripts/aprender_afinidad_ciiu_unspsc.py   # (con internet, ~2 min) vuelve a aprender CIIU→UNSPSC
 ~/.venvs/cumpli/bin/python scripts/descargar_procesos_secop.py   # (con internet) vuelve a bajar los procesos de SECOP II
 ```
 En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupos** de la barra inferior del menú lateral. El libro mayor está en `/libro`, con enlace desde `/cupos`. En cada rubro de `/cupos`, el enlace «N procesos SECOP II» abre el libro filtrado por ese rubro. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
-- 2026-12-13 — Integrado `origin/proveedores` `d679612`: la app pasa a ser la postulación de proveedores (personas jurídicas), sin planes, wallet ni modo libre.
+- 2026-12-13 — **Macheo proveedor → proyecto.**
+  - Compuertas de debida diligencia, reglas de capacidad y RUP, puntaje explicable (actividad CIIU aprendida de SECOP II × RUES, experiencia, objeto social y cercanía) y 14 grupos de proyectos.
+  - Eventos `PROVEEDOR_EVALUADO` y `PROVEEDOR_POSTULADO` (`VENDOR_VET`). Permisos nuevos: `postular` (Proveedores) y `evaluar_proveedor` (Nación).
+  - Pantalla `/macheo`. En `/libro`, la etapa Proveedores cuenta sus eventos y el detalle de un proceso muestra los postulados y los candidatos.
+  - `crear_blueprint(..., proveedor_actual=, consulta_de=, postulaciones=, datos_abiertos=)`; `app.py` le pasa las postulaciones. 63 pruebas.
+- 2026-12-13 — Integrado `origin/proveedores` `fb07c90`: la app pasa a ser la postulación de proveedores (personas jurídicas), sin planes, wallet ni modo libre.
   - Abrir un libro nuevo y asignar grupos queda solo para administradores (`CUMPI_SUPERADMINS`).
   - El enlace «Cupos» de `index.html` desapareció con esa página. `/cupos` y `/libro` se abren por su dirección y se enlazan entre sí.
   - Sin sesión, la API responde 401 y las páginas mandan a `/login`.
@@ -122,9 +151,10 @@ En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupo
   - `POST /api/allocations` debe llamar a `Libro.reservar` antes de sus demás controles: el `HARD_BLOCK` de cupo va primero.
   - La factura final llama a `Libro.cerrar_reserva` para devolver el remanente.
 - **Ledger (B5):** el outbox puede leer `cupos_eventos` (ya trae `tipo_ledger` y hash SHA-256). Los montos van en pesos; pasarlos a centavos le toca a `blockchain_anchor.py`. Los eventos de proyecto pesan (~900 al abrir un libro): conviene anclar por lotes, por ejemplo una raíz de Merkle por bloque de eventos.
-- **App de postulación (`proveedores`, cristobal):** falta un enlace a `/libro` y `/cupos` desde `/admin`. Ese archivo es suyo: pedírselo.
-  - Las empresas que se postulan son los candidatos naturales al grupo `PROVEEDOR`. En el macheo conviene asignarlo al enviar la postulación y usar su NIT y su consulta de listas.
-- **Proveedores (B3, juan):** el siguiente paso del libro mayor es registrar la validación de cada proveedor como `VENDOR_VET`. Llevaría el hash de `restrictive_lists_result` (`evidence_hash`), el estado RUES y el riesgo `BAJO/MEDIO/ALTO`, sin nombres de personas. Sobre eso iría la elegibilidad proveedor → proyecto (CIIU y UNSPSC, capital para obra civil). Falta acordar la forma con juan; `feat/vendors` aún no tiene bitácora.
+- **App de postulación (`proveedores`, cristobal):** falta enlazar `/macheo` desde la pantalla de la postulación (la empresa ve ahí sus proyectos recomendados) y `/libro`, `/cupos` y `/macheo` desde `/admin`. Son archivos suyos: pedírselo.
+  - Ya resuelto de mi lado: una empresa con postulación cuenta como Proveedor, y el macheo usa su NIT, su objeto social, su ciudad y su consulta de listas.
+  - Le sirve: si la postulación pidiera el CIIU (hoy sale de RUES por NIT), cubriría empresas que RUES no trae.
+- **Proveedores (B3, juan):** el libro ya registra la debida diligencia como `VENDOR_VET` (`PROVEEDOR_EVALUADO`, con `evidence_hash`). Cuando `restrictive_lists.py` llegue a `main`, `macheo.debida_diligencia` debería leer su salida (`restrictive_lists_result`) en vez de repetir el criterio de vinculantes. Antes el plan era: Llevaría el hash de `restrictive_lists_result` (`evidence_hash`), el estado RUES y el riesgo `BAJO/MEDIO/ALTO`, sin nombres de personas. Sobre eso iría la elegibilidad proveedor → proyecto (CIIU y UNSPSC, capital para obra civil). Falta acordar la forma con juan; `feat/vendors` aún no tiene bitácora.
 - **Vocabulario (propuesta para AGENTS §7):** agregar «Grupo de usuario: `GOBIERNO`, `NACION`, `PROVEEDOR`». Hoy viven solo en `cupos_libro.GRUPOS`.
 - **Vocabulario (propuesta para AGENTS §7):** agregar un evento canónico `PROJECT_UPDATE` (o aceptar que los proyectos vayan como `NEED_UPDATE`, que es lo que se hace hoy). Si se agrega, solo cambia el mapa `TIPO_LEDGER`.
 - **Infra (B1):**
@@ -143,6 +173,9 @@ En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupo
 - [ ] Fuente real para urgencia, severidad y vulnerabilidad (hoy son semillas del diagnóstico).
 - [ ] Velocidad de ejecución por rubro como entrada del motor (hoy no está en los datos).
 - [ ] Prueba de estrés con más hilos (`scripts/stress_test_concurrency.py`).
-- [ ] Proveedores en el libro (`VENDOR_VET`) y elegibilidad proveedor → proyecto; después, la agrupación (clustering) de proyectos y proveedores.
+- [x] Proveedores en el libro (`VENDOR_VET`), elegibilidad proveedor → proyecto y grupos de proyectos (macheo).
+- [ ] Aval del auditor para las postulaciones `SOFT_ALERT_AUDIT` (hoy quedan marcadas `requiere_aval`, sin flujo de aprobación).
+- [ ] Validar los pesos del puntaje con casos reales y con la Nación; hoy son una propuesta (40/25/20/15, umbral 50).
+- [ ] Capital/patrimonio (no está en datos abiertos) para la regla de capacidad en obras grandes.
 - [ ] Afinar las reglas de rubro: 345 procesos quedan sin rubro, sobre todo apoyo logístico, estudios de vulnerabilidad, catastro y equipos de cómputo.
 - [ ] Descarga programada de SECOP II (hoy es con el botón de `/libro` o con el script).

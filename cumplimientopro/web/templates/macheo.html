@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proyectos para proveedores — CumplimientoPRO</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213d">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">CumplimientoPRO <span>Proyectos para proveedores</span></a>
+  <nav class="nav"><a class="back" href="/libro">Libro mayor</a><a class="back" href="/cupos">Cupos por rubro</a><a class="back" href="/">← Inicio</a></nav>
+</header>
+
+<main class="page">
+  <h1>Proyectos que le encajan <span id="b-grupo" class="badge" hidden></span></h1>
+  <p class="sub">Primero la debida diligencia (listas restrictivas, Cámara de Comercio y SECOP II); si la pasa, el sistema compara su actividad económica, su experiencia, su objeto social y su ubicación con cada proceso abierto del sismo. Cada recomendación dice por qué.</p>
+
+  <section class="panel" id="panel-proveedores" hidden>
+    <h2>Proveedores postulados</h2>
+    <p class="muted" style="margin-bottom:10px">Estado de cada empresa en el libro. «Ver» muestra lo que ve la empresa; «Re-evaluar» vuelve a consultar los datos abiertos y deja el resultado en el libro si cambió.</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Empresa</th><th>Postulación</th><th>Debida diligencia</th><th>Hallazgos</th><th class="n">Postulaciones</th><th></th></tr></thead><tbody id="t-proveedores"></tbody></table></div>
+  </section>
+
+  <div id="sin-acceso" class="aviso" hidden></div>
+
+  <div id="informe" hidden>
+    <h2 id="titulo-empresa"></h2>
+    <div class="det" style="margin-bottom:16px">
+      <section class="panel" style="margin:0">
+        <h2>1. Debida diligencia</h2>
+        <div id="dd"></div>
+      </section>
+      <section class="panel" style="margin:0">
+        <h2>2. Su perfil según datos abiertos</h2>
+        <div id="perfil"></div>
+      </section>
+    </div>
+
+    <section class="panel" id="panel-grupos">
+      <h2>3. Grupos de proyectos donde encaja <span class="muted" style="font-weight:400;font-size:12px">· los procesos se agrupan por tema (k-means sobre el texto y el código UNSPSC); clic para filtrar</span></h2>
+      <div class="grupos" id="grupos-m"></div>
+    </section>
+
+    <section class="panel">
+      <h2>4. Proyectos recomendados <span id="n-rec" class="muted" style="font-weight:400;font-size:12px"></span></h2>
+      <p class="muted" style="margin-bottom:10px" id="explica-puntaje"></p>
+      <div class="tabla-wrap"><table><thead><tr><th class="n">Puntaje</th><th>Proceso</th><th>Dónde</th><th>Familia UNSPSC</th><th class="n">Precio base</th><th></th></tr></thead><tbody id="t-recomendados"></tbody></table></div>
+    </section>
+
+    <section class="panel" id="panel-fuera" hidden>
+      <h2>Le encajan, pero hoy no puede tomarlos</h2>
+      <div class="tabla-wrap"><table><thead><tr><th class="n">Puntaje</th><th>Proceso</th><th>Por qué no</th><th class="n">Precio base</th></tr></thead><tbody id="t-fuera"></tbody></table></div>
+    </section>
+    <p class="muted" id="pie" style="font-size:12px"></p>
+  </div>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213d"></script>
+<script src="/static/macheo.js?v=20261213e"></script>
+</body>
+</html>

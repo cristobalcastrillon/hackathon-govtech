@@ -4,7 +4,7 @@
 const ETAPAS = [
   ["NEED_UPDATE", "Prioridades y proyectos", "necesidades, proyectos de SECOP II y su rubro"],
   ["CAP_CHANGE", "Topes por rubro", "aportes, propuesta difusa y ajustes"],
-  ["VENDOR_VET", "Proveedores", "listas, RUES y riesgo (bloque B3, pendiente)"],
+  ["VENDOR_VET", "Proveedores", "debida diligencia y postulaciones a proyectos"],
   ["ALLOCATION", "Reservas de cupo", "asignaciones a rubros y proyectos"],
   ["RECEIPT_GEE", "Recibido y satélite", "bloque B5, pendiente"],
   ["DISBURSEMENT", "Giros", "pendiente"],
@@ -235,13 +235,35 @@ function htmlDetalle(d) {
         <button class="btn btn-sec" type="submit" style="margin-top:8px" data-permiso="reclasificar_proyecto">Reclasificar</button>
       </form>
       ${d.asignaciones.length ? `<h3>Reservas</h3><ul style="margin-left:18px">${d.asignaciones.map((a) => `<li>${esc(a.asignacion_id)} · ${plata(a.monto)} · ${esc(a.estado)}</li>`).join("")}</ul>` : ""}
+      <div class="candidatos" hidden></div>
     </div>
   </div>`;
+}
+
+async function cargarCandidatos(caja, id) {
+  // Proveedores habilitados que encajan con el proyecto: solo para Gobierno, Nación y administradores.
+  if (!YO || !(YO.admin || YO.grupo === "NACION" || YO.grupo === "GOBIERNO")) return;
+  const div = caja.querySelector(".candidatos");
+  try {
+    const d = await api("GET", `/api/macheo/proyecto/${encodeURIComponent(id)}`);
+    const post = d.postulantes.map((x) => `<li><b>${esc(x.razon_social)}</b> · puntaje ${esc(x.puntaje)} <span class="muted">(evento ${esc(x.seq)})</span></li>`).join("");
+    const cand = d.candidatos
+      .slice(0, 8)
+      .map((x) => `<li>${chipSemaforo(x.requiere_aval ? "SOFT_ALERT_AUDIT" : "PASS")} <b>${esc(x.razon_social)}</b> · ${x.puntaje}${x.puntaje < d.umbral ? ' <span class="muted">(bajo el umbral)</span>' : ""}${x.motivos.length ? ` · <span class="baja">${esc(x.motivos[0].mensaje)}</span>` : ""}</li>`)
+      .join("");
+    div.innerHTML = `<h3>Postulados</h3>${post ? `<ul style="margin-left:18px">${post}</ul>` : '<p class="muted">Nadie se ha postulado.</p>'}
+      <h3>Proveedores que encajan</h3>${cand ? `<ul style="margin-left:18px">${cand}</ul>` : '<p class="muted">Ningún proveedor habilitado todavía.</p>'}
+      <p class="muted"><a href="/macheo">Ver proveedores</a></p>`;
+    div.hidden = false;
+  } catch (e) {
+    if (e.code !== "FORBIDDEN") aviso(textoError(e), "err");
+  }
 }
 
 function enlazarDetalle() {
   const caja = document.querySelector("#t-proyectos .det");
   if (!caja) return;
+  cargarCandidatos(caja, caja.dataset.proyecto);
   aplicarPermisos(caja);
   if (!caja.querySelector(".f-reservar input[name=monto]").disabled && !puede("reservar")) caja.querySelector(".f-reservar input[name=monto]").disabled = true;
   const id = caja.dataset.proyecto;

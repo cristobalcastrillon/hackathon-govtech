@@ -1,0 +1,398 @@
+"""Macheo proveedor → proyecto: compuertas, similitud, grupos, libro y API."""
+
+import functools
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from backend.services import macheo as mc
+from backend.services.cupos_libro import Libro
+
+RAIZ = Path(__file__).resolve().parents[2]
+M = 1_000_000
+
+AFINIDAD = {
+    "fuente": {"contratos": "prueba"},
+    "familias_total": {"7214": 100, "7211": 80, "9010": 60, "8011": 400, "5019": 50},
+    "ciiu": {
+        "4290": {"empresas": 9, "contratos": 120, "familias": {"7214": [70, 8], "7211": [30, 5], "8011": [20, 4]}},
+        "5619": {"empresas": 6, "contratos": 90, "familias": {"9010": [60, 6], "5019": [25, 3], "8011": [5, 2]}},
+    },
+    "nombres_familias": {"7214": "Servicios de construcción pesada", "9010": "Restaurantes y catering"},
+}
+
+
+def _proyecto(pid, descripcion, unspsc, precio=50 * M, abierto=True, tipo="Obra", muni="Pereira", depto="Risaralda"):
+    return {
+        "proyecto_id": pid,
+        "descripcion": descripcion,
+        "unspsc": unspsc,
+        "precio_base": precio,
+        "abierto": abierto,
+        "tipo_contrato": tipo,
+        "municipio_nombre": muni,
+        "departamento": depto,
+        "rubro_id": None,
+    }
+
+
+PROYECTOS = [
+    _proyecto("PRY1", "Construcción de muro de contención y vía terciaria afectada por el sismo", "72141100"),
+    _proyecto("PRY2", "Rehabilitación de puente vehicular y vía de acceso al casco urbano", "72141000"),
+    _proyecto("PRY3", "Reparación de vivienda y muro de contención en la vereda", "72111000"),
+    _proyecto(
+        "PRY4", "Suministro de alimentos y raciones calientes para albergues temporales", "90101600", tipo="Suministro"
+    ),
+    _proyecto(
+        "PRY5", "Servicio de alimentación y raciones para damnificados en albergues", "90101500", tipo="Suministro"
+    ),
+    _proyecto("PRY6", "Construcción de vía y puente cerrado", "72141100", abierto=False),
+    _proyecto("PRY7", "Construcción de vía principal y puente de gran luz", "72141100", precio=5_000 * M),
+]
+
+DD_LIMPIA = {
+    "status": "done",
+    "resultados": [
+        {"lista_id": "onu", "estado": "limpio", "es_empresa": True, "encontrados": 0},
+        {
+            "lista_id": "procuraduria",
+            "estado": "limpio",
+            "representante": "Ana Ficticia",
+            "representante_cedula": "1000000001",
+        },
+        {"lista_id": "contraloria", "estado": "limpio", "representante": "Ana Ficticia"},
+        {"lista_id": "pep", "estado": "limpio", "representante": "Ana Ficticia"},
+    ],
+}
+
+
+def _abiertos(
+    ciiu=("4290",), estado="ACTIVA", renovado=2026, matricula="2010-03-01", contratos=None, sanciones=(), rup=True
+):
+    return {
+        "nit": "900111222",
+        "consultado": "2026-12-13T01:00:00-05:00",
+        "errores": {},
+        "rues": {
+            "estado_matricula": estado,
+            "ultimo_ano_renovado": renovado,
+            "fecha_matricula": matricula,
+            "inscrito_proponente": rup,
+            "ciiu": list(ciiu),
+        },
+        "contratos": contratos
+        if contratos is not None
+        else [
+            {
+                "familia": "7214",
+                "unspsc": "72141100",
+                "valor": 300 * M,
+                "departamento": "Risaralda",
+                "objeto": "Construcción de vía y muro de contención",
+            },
+            {
+                "familia": "7214",
+                "unspsc": "72141000",
+                "valor": 200 * M,
+                "departamento": "Risaralda",
+                "objeto": "Mantenimiento de puente vehicular",
+            },
+        ],
+        "registro_secop": None,
+        "sanciones": list(sanciones),
+    }
+
+
+POST = {
+    "nit": "900111222",
+    "razon_social": "Constructora Prueba SAS",
+    "objeto_social": "Construcción de vías, puentes y obras civiles",
+    "ciudad": "Pereira",
+}
+
+
+def test_debida_diligencia_separa_vinculantes_y_no_guarda_personas():
+    dd = mc.debida_diligencia(DD_LIMPIA)
+    assert dd["estado"] == "TERMINADA" and not dd["vinculante_hit"] and not dd["no_vinculantes"]
+    assert "Ana" not in json.dumps(dd) and "1000000001" not in json.dumps(dd)
+    con_hit = {
+        "status": "done",
+        "resultados": DD_LIMPIA["resultados"]
+        + [{"lista_id": "onu", "estado": "coincidencia_nombre", "representante": "X"}],
+    }
+    assert mc.debida_diligencia(con_hit)["vinculante_hit"]
+    pep = {
+        "status": "done",
+        "resultados": [
+            {"lista_id": "pep", "estado": "coincidencia"},
+            {"lista_id": "contraloria", "estado": "no_consultada"},
+        ],
+    }
+    d = mc.debida_diligencia(pep)
+    assert d["no_vinculantes"] == ["pep:representante"] and d["vinculantes_sin_consultar"] == ["contraloria"]
+    assert mc.debida_diligencia({"status": "running"})["estado"] == "EN_CURSO"
+    assert mc.debida_diligencia(None)["estado"] == "SIN_CONSULTA"
+    assert (
+        mc.debida_diligencia(DD_LIMPIA)["evidence_hash"]
+        == dd["evidence_hash"]
+        != mc.debida_diligencia(con_hit)["evidence_hash"]
+    )
+
+
+def test_compuertas():
+    dd = mc.debida_diligencia(DD_LIMPIA)
+    hoy = date(2026, 12, 13)
+    assert mc.compuertas(dd, _abiertos(), hoy)["semaforo"] == "PASS"
+    assert mc.compuertas(dd, _abiertos(estado="CANCELADA"), hoy)["semaforo"] == "HARD_BLOCK"
+    assert mc.compuertas(dd, _abiertos(renovado=2023), hoy)["hallazgos"][0]["codigo"] == "RUES_SIN_RENOVAR"
+    nueva = mc.compuertas(dd, _abiertos(matricula="2026-09-01"), hoy)
+    assert nueva["semaforo"] == "SOFT_ALERT_AUDIT" and nueva["requiere_aval"] and nueva["habilitado"]
+    multas = mc.compuertas(dd, _abiertos(sanciones=[{"sancion": "Multa"}]), hoy)
+    assert multas["riesgo"] == "MEDIO"
+    pendiente = mc.compuertas(mc.debida_diligencia({"status": "running"}), _abiertos(), hoy)
+    assert pendiente["semaforo"] == "PENDIENTE" and not pendiente["habilitado"]
+    sin_rues = mc.compuertas(dd, dict(_abiertos(), rues=None), hoy)
+    assert sin_rues["hallazgos"][0]["codigo"] == "RUES_NO_ENCONTRADO" and sin_rues["habilitado"]
+
+
+def test_afinidad_aprendida_y_respaldo_por_grupo():
+    af = mc.Afinidad(AFINIDAD)
+    alta, generica = af.puntaje(["4290"], "7214"), af.puntaje(["4290"], "8011")
+    assert alta["s"] > 0.8 > generica["s"]  # 8011 es común a todos: poca especificidad
+    assert "veces_promedio" in alta and alta["nivel"] == "clase"
+    respaldo = af.puntaje(["4299"], "7214")
+    assert respaldo["nivel"] == "grupo" and respaldo["s"] < alta["s"]
+    assert af.puntaje(["5619"], "7214")["s"] == 0
+    assert af.puntaje([], "7214") is None
+
+
+def test_recomienda_lo_suyo_respeta_reglas_y_agrupa():
+    modelo = mc.Modelo([dict(p) for p in PROYECTOS], mc.Afinidad(AFINIDAD), k=2)
+    dd = mc.debida_diligencia(DD_LIMPIA)
+    abiertos = _abiertos(rup=False)
+    puerta = mc.compuertas(dd, abiertos, date(2026, 12, 13))
+    perfil = mc.perfil(POST, abiertos, dd, date(2026, 12, 13))
+    assert perfil["capacidad"] == 900 * M and perfil["ciiu_secciones"] == ["Construcción"]
+    rec = mc.recomendar(perfil, puerta, modelo)
+    ids = [r["proyecto_id"] for r in rec["recomendados"]]
+    assert ids[:2] == ["PRY1", "PRY2"] or set(ids[:2]) == {"PRY1", "PRY2"}
+    assert "PRY4" not in ids and "PRY5" not in ids and "PRY6" not in ids
+    fuera = {r["proyecto_id"]: [m["codigo"] for m in r["motivos"]] for r in rec["fuera_de_alcance"]}
+    assert fuera["PRY7"] == ["CAPACIDAD", "SIN_RUP"]
+    top = rec["recomendados"][0]["componentes"]
+    assert set(top) == {"actividad", "experiencia", "texto", "cercania"} and "CIIU 4290" in top["actividad"]["detalle"]
+    assert top["cercania"]["s"] == 1.0
+    # dos grupos: obras y alimentación
+    grupos = {g["grupo_id"]: g for g in modelo.grupos}
+    por_proyecto = {p["proyecto_id"]: p["_grupo"] for p in modelo.proyectos}
+    assert por_proyecto["PRY4"] == por_proyecto["PRY5"] != por_proyecto["PRY1"] == por_proyecto["PRY2"]
+    assert len(grupos) == 2 and rec["grupos"][0]["grupo_id"] == por_proyecto["PRY1"]
+    # sin historial ni CIIU: el puntaje se reparte entre texto y cercanía y lo dice
+    nuevo = mc.perfil(POST, dict(_abiertos(ciiu=(), contratos=[])), dd)
+    r = mc.puntuar(nuevo, modelo.proyectos[0], modelo, modelo.vector_texto(nuevo["texto"]))
+    assert r["sin_datos"] == ["actividad", "experiencia"]
+    # bloqueado: sin recomendaciones
+    bloqueado = mc.compuertas(dd, _abiertos(estado="CANCELADA"))
+    assert mc.recomendar(perfil, bloqueado, modelo)["recomendados"] == []
+
+
+# ── Libro ─────────────────────────────────────────────────────────────
+
+
+def _archivo_proyectos(tmp_path):
+    comun = {"relacion_sismo": "DIRECTA", "entidad_orden": "Territorial", "municipio_divipola": "66001"}
+    ruta = tmp_path / "procesos.json"
+    ruta.write_text(
+        json.dumps(
+            {"simulado": True, "fuente": {"dataset": "prueba"}, "proyectos": [{**comun, **p} for p in PROYECTOS]}
+        )
+    )
+    return ruta
+
+
+def _libro(tmp_path):
+    return Libro(
+        tmp_path / "cupos.db",
+        RAIZ / "data" / "diagnostico_actual_sismo_2026.json",
+        RAIZ / "data" / "demo" / "cupos_escenario_demo.json",
+        ruta_proyectos=_archivo_proyectos(tmp_path),
+    )
+
+
+EVAL = {
+    "nit": "900111222",
+    "razon_social": "Constructora Prueba SAS",
+    "semaforo": "PASS",
+    "riesgo": "BAJO",
+    "hallazgos": [],
+    "ciiu": ["4290"],
+    "inscrito_proponente": True,
+    "contratos_secop": 2,
+    "capacidad": 900 * M,
+    "evidence_hash": "a" * 64,
+    "version_reglas": mc.VERSION_REGLAS,
+}
+
+
+def test_libro_registra_evaluacion_solo_si_cambia_y_postulacion(tmp_path):
+    from backend.services.cupos_libro import ErrorCupo
+
+    libro = _libro(tmp_path)
+    libro.vista()
+    v = libro.evaluar_proveedor(EVAL, "sistema")
+    assert v["ultima_operacion"]["por_tipo"] == {"PROVEEDOR_EVALUADO": 1}
+    assert libro.evaluar_proveedor(EVAL, "sistema")["ultima_operacion"]["eventos"] == 0
+    assert libro.evaluar_proveedor({**EVAL, "capacidad": 1_200 * M}, "sistema")["ultima_operacion"]["eventos"] == 1
+    v = libro.postular(
+        {
+            "nit": "900111222",
+            "proyecto_id": "PRY1",
+            "puntaje": 88,
+            "componentes": {"actividad": 0.9},
+            "version_reglas": "x",
+        },
+        "empresa@ejemplo.com",
+    )
+    assert v["proveedores"] == {"evaluados": 1, "habilitados": 1, "por_semaforo": {"PASS": 1}, "postulaciones": 1}
+    with pytest.raises(ErrorCupo) as e:
+        libro.postular(
+            {"nit": "900111222", "proyecto_id": "PRY1", "puntaje": 88, "version_reglas": "x"}, "empresa@ejemplo.com"
+        )
+    assert e.value.code == "CONFLICT"
+    with pytest.raises(ErrorCupo) as e:
+        libro.postular(
+            {"nit": "900111222", "proyecto_id": "PRY6", "puntaje": 50, "version_reglas": "x"}, "empresa@ejemplo.com"
+        )
+    assert e.value.code == "VALIDATION"
+    libro.evaluar_proveedor(
+        {
+            **EVAL,
+            "semaforo": "HARD_BLOCK",
+            "riesgo": "ALTO",
+            "hallazgos": [{"codigo": "RUES_INACTIVA", "nivel": "HARD_BLOCK"}],
+        },
+        "sistema",
+    )
+    with pytest.raises(ErrorCupo) as e:
+        libro.postular(
+            {"nit": "900111222", "proyecto_id": "PRY2", "puntaje": 80, "version_reglas": "x"}, "empresa@ejemplo.com"
+        )
+    assert e.value.code == "HARD_BLOCK"
+    with pytest.raises(ErrorCupo):
+        libro.evaluar_proveedor({**EVAL, "nit": "12-34"}, "sistema")
+    eventos = libro.eventos(limite=50, entidad={"proveedor:900111222"})["eventos"]
+    assert {e["tipo_ledger"] for e in eventos} == {"VENDOR_VET"} and len(eventos) == 4
+    assert libro.estado()["proyectos"]["PRY1"]["postulantes"][0]["puntaje"] == 88
+    assert libro.verificar_cadena()["ok"]
+
+
+# ── API ───────────────────────────────────────────────────────────────
+
+
+def _cliente_macheo(tmp_path, monkeypatch):
+    flask = pytest.importorskip("flask")
+    sys.path.insert(0, str(RAIZ / "cumplimientopro" / "web"))
+    import cupos_web
+
+    ruta_af = tmp_path / "afinidad.json"
+    ruta_af.write_text(json.dumps(AFINIDAD))
+    monkeypatch.setenv("CUPOS_AFINIDAD", str(ruta_af))
+    sesion = {"usuario": None, "admin": False}
+    posts = {
+        "constructora@ejemplo.com": {**POST, "estado": "enviada", "job_id": "J1"},
+        "sancionada@ejemplo.com": {
+            "nit": "800999888",
+            "razon_social": "Sancionada SAS",
+            "objeto_social": "Obras civiles",
+            "ciudad": "Cali",
+            "estado": "enviada",
+            "job_id": "J2",
+        },
+    }
+    jobs = {
+        "J1": DD_LIMPIA,
+        "J2": {
+            "status": "done",
+            "resultados": [{"lista_id": "procuraduria", "estado": "coincidencia", "representante": "Persona Ficticia"}],
+        },
+    }
+    abiertos = {"900111222": _abiertos(), "800999888": dict(_abiertos(), nit="800999888")}
+    llamadas = []
+
+    def datos_abiertos(nit):
+        llamadas.append(nit)
+        return abiertos[nit]
+
+    def login_required(f):
+        @functools.wraps(f)
+        def envuelta(*a, **k):
+            if not sesion["usuario"]:
+                return flask.jsonify({"error": "No autenticado"}), 401
+            return f(*a, **k)
+
+        return envuelta
+
+    app = flask.Flask(__name__, template_folder=str(RAIZ / "cumplimientopro" / "web" / "templates"))
+    app.register_blueprint(
+        cupos_web.crear_blueprint(
+            login_required,
+            lambda: sesion["usuario"],
+            puede_reiniciar=lambda: sesion["admin"],
+            libro=_libro(tmp_path),
+            es_admin=lambda: sesion["admin"],
+            proveedor_actual=lambda: posts.get(sesion["usuario"]),
+            consulta_de=lambda job_id: jobs.get(job_id),
+            postulaciones=lambda: list(posts.values()),
+            datos_abiertos=datos_abiertos,
+        )
+    )
+    c = app.test_client()
+    c.sesion, c.llamadas = sesion, llamadas
+    return c
+
+
+def test_api_macheo(tmp_path, monkeypatch):
+    c = _cliente_macheo(tmp_path, monkeypatch)
+    c.sesion["usuario"] = "constructora@ejemplo.com"
+    assert c.get("/api/grupos/yo").get_json()["grupo"] == "PROVEEDOR"
+    r = c.get("/api/macheo/yo")
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["puerta"]["semaforo"] == "PASS" and d["libro"]["semaforo"] == "PASS"
+    assert [x["proyecto_id"] for x in d["recomendados"]][:2] in (["PRY1", "PRY2"], ["PRY2", "PRY1"])
+    assert "Ana" not in r.get_data(as_text=True) and "texto" not in d["perfil"]
+    c.get("/api/macheo/yo")
+    assert c.llamadas == ["900111222"]  # datos abiertos en caché
+    assert c.get("/api/caps").get_json()["proveedores"]["evaluados"] == 1  # la segunda vista no escribe
+
+    r = c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"})
+    assert r.status_code == 200 and r.get_json()["puntaje"] >= 50
+    assert c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"}).status_code == 409
+    r = c.post("/api/macheo/postular", json={"proyecto_id": "PRY7"})
+    assert r.status_code == 422 and r.get_json()["error"]["details"]["motivos"][0]["codigo"] == "CAPACIDAD"
+    assert c.get("/api/macheo/proveedores").status_code == 403
+    assert c.get("/api/macheo/proyecto/PRY1").status_code == 403
+    ev = c.get("/api/caps/eventos?entidad=proveedor:900111222").get_json()["eventos"]
+    assert ev[0]["tipo"] == "PROVEEDOR_POSTULADO" and ev[0]["payload"]["grupo_actor"] == "PROVEEDOR"
+
+    c.sesion["usuario"] = "sancionada@ejemplo.com"
+    d = c.get("/api/macheo/yo").get_json()
+    assert d["puerta"]["semaforo"] == "HARD_BLOCK" and d["recomendados"] == []
+    assert "Persona Ficticia" not in json.dumps(d)
+    r = c.post("/api/macheo/postular", json={"proyecto_id": "PRY2"})
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "HARD_BLOCK"
+
+    c.sesion.update(usuario="admin@ejemplo.gov.co", admin=True)
+    assert c.post("/api/grupos", json={"email": "ungrd@ejemplo.gov.co", "grupo": "NACION"}).status_code == 200
+    c.sesion.update(usuario="ungrd@ejemplo.gov.co", admin=False)
+    filas = {f["nit"]: f for f in c.get("/api/macheo/proveedores").get_json()["proveedores"]}
+    assert filas["900111222"]["postulaciones"] == 1 and filas["800999888"]["semaforo"] == "HARD_BLOCK"
+    d = c.get("/api/macheo/proyecto/PRY2").get_json()
+    assert [x["nit"] for x in d["candidatos"]] == ["900111222"]
+    assert c.get("/api/macheo/proyecto/PRY1").get_json()["postulantes"][0]["nit"] == "900111222"
+    r = c.post("/api/macheo/proveedor/900111222/evaluar")
+    assert r.status_code == 200 and c.llamadas.count("900111222") == 2  # forzó la consulta
+    assert c.get("/api/macheo/proveedor/123456789").status_code == 404

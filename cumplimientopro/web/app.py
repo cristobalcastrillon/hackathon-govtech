@@ -1494,9 +1494,45 @@ def _es_admin_cupos():
     return _es_superadmin(usuario)
 
 
+def _postulacion_para_macheo(post, nit, nombre):
+    # Solo datos de la empresa: el macheo no recibe contactos ni representantes.
+    datos = post.get("datos") or {}
+    return {
+        "nit": nit,
+        "razon_social": datos.get("razon_social") or nombre,
+        "objeto_social": datos.get("objeto_social"),
+        "ciudad": datos.get("ciudad"),
+        "estado": post.get("estado"),
+        "job_id": post.get("job_id"),
+        "enviada": post.get("enviada_at"),
+    }
+
+
+def _proveedor_cupos():
+    usuario, empresa = get_current_user()
+    if not usuario or not empresa or _es_superadmin(usuario):
+        return None
+    post = db.get_postulacion(empresa["id"])
+    return _postulacion_para_macheo(post, empresa.get("nit"), empresa.get("nombre")) if post else None
+
+
+def _consulta_cupos(job_id):
+    # La consulta trae representantes: solo la lee macheo.debida_diligencia, que no los devuelve.
+    job = bus.get_job(job_id) if job_id else None
+    return {"status": job.get("status"), "resultados": job.get("resultados") or []} if job else None
+
+
+def _postulaciones_cupos():
+    return [_postulacion_para_macheo(p, p.get("empresa_nit"), p.get("empresa_nombre"))
+            for p in db.listar_postulaciones()]
+
+
 if cupos_web is not None:
     app.register_blueprint(
-        cupos_web.crear_blueprint(login_required, _usuario_cupos, _es_admin_cupos, es_admin=_es_admin_cupos)
+        cupos_web.crear_blueprint(
+            login_required, _usuario_cupos, _es_admin_cupos, es_admin=_es_admin_cupos,
+            proveedor_actual=_proveedor_cupos, consulta_de=_consulta_cupos, postulaciones=_postulaciones_cupos,
+        )
     )
 
 

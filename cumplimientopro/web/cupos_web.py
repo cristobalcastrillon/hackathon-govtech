@@ -34,8 +34,10 @@ RAIZ_REPO = Path(__file__).resolve().parents[2]
 if str(RAIZ_REPO) not in sys.path:
     sys.path.insert(0, str(RAIZ_REPO))
 
+import macheo_web
+
 from backend.services import secop_procesos
-from backend.services.cupos_libro import GRUPOS, NACION, PERMISOS, ErrorCupo, Libro, permisos_de
+from backend.services.cupos_libro import GRUPOS, NACION, PERMISOS, PROVEEDOR, ErrorCupo, Libro, permisos_de
 
 _VERDADERO = ("1", "true", "si", "sí", "yes")
 
@@ -77,7 +79,15 @@ def _lista(valor: str | None) -> set[str]:
 
 
 def crear_blueprint(
-    login_required, usuario_actual, puede_reiniciar=lambda: True, libro=None, es_admin=lambda: False
+    login_required,
+    usuario_actual,
+    puede_reiniciar=lambda: True,
+    libro=None,
+    es_admin=lambda: False,
+    proveedor_actual=lambda: None,
+    consulta_de=lambda job_id: None,
+    postulaciones=list,
+    datos_abiertos=None,
 ) -> Blueprint:
     bp = Blueprint("cupos", __name__)
     cache = {"libro": libro}
@@ -93,6 +103,8 @@ def crear_blueprint(
     def yo() -> dict:
         email = usuario_actual()
         grupo = obtener().grupo_de(email)
+        if grupo is None and proveedor_actual():
+            grupo = PROVEEDOR  # la empresa que se postuló es proveedor sin que nadie la asigne
         admin = bool(es_admin())
         permisos = permisos_de(grupo, admin) | {"nuevo_libro": bool(puede_reiniciar())}
         return {"usuario": email, "grupo": grupo, "admin": admin, "permisos": permisos}
@@ -310,4 +322,18 @@ def crear_blueprint(
         exigir("verificar_necesidad")
         return jsonify(obtener().verificar_necesidad(necesidad_id, usuario_actual()))
 
+    macheo_web.agregar_rutas(
+        bp,
+        login_required,
+        obtener,
+        yo,
+        exigir,
+        cuerpo,
+        usuario_actual,
+        es_admin,
+        proveedor_actual,
+        consulta_de,
+        postulaciones,
+        macheo_web.Servicio(obtener, datos_abiertos),
+    )
     return bp

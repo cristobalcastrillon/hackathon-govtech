@@ -36,6 +36,7 @@ import re
 import sqlite3
 import threading
 import unicodedata
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import ClassVar
@@ -72,6 +73,9 @@ TIPO_LEDGER = {
     "PROYECTO_ACTUALIZADO": "NEED_UPDATE",
     "PROYECTO_RECLASIFICADO": "NEED_UPDATE",
     "PROYECTOS_SINCRONIZADOS": "NEED_UPDATE",
+    # Debida diligencia del proveedor y su postulación a un proyecto (macheo).
+    "PROVEEDOR_EVALUADO": "VENDOR_VET",
+    "PROVEEDOR_POSTULADO": "VENDOR_VET",
 }
 # Eventos que cambian la propuesta y justifican pedir una nueva aprobación
 MOTIVO_RECALCULO = {
@@ -97,7 +101,7 @@ GRUPOS = {
     PROVEEDOR: {
         "nombre": "Proveedores",
         "quienes": "Empresas que contratan con el Estado",
-        "hace": "Consultan proyectos; la postulación a proyectos llega en el siguiente paso",
+        "hace": "Pasan la debida diligencia, ven los proyectos que les encajan y se postulan",
     },
 }
 # Qué operación del libro puede hacer cada grupo. Lo que no está aquí lo hace solo un administrador.
@@ -114,6 +118,8 @@ PERMISOS: dict[str, set[str]] = {
     "sincronizar_proyectos": {NACION},
     "reclasificar_proyecto": {GOBIERNO, NACION},
     "asignar_grupo": {NACION},
+    "evaluar_proveedor": {NACION},
+    "postular": {PROVEEDOR},
 }
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,120}\.[^@\s]{2,}$")
 
@@ -142,6 +148,23 @@ CAMPOS_PROYECTO = (
 )  # fmt: skip
 CAMPOS_SEGUIMIENTO = tuple(c for c in CAMPOS_PROYECTO if c not in ("proyecto_id", "lat", "lon"))
 _ID_PROYECTO = re.compile(r"^[A-Za-z0-9._\-]{3,60}$")
+_NIT = re.compile(r"^\d{6,15}$")
+CAMPOS_EVALUACION = (
+    "nit",
+    "razon_social",
+    "semaforo",
+    "riesgo",
+    "habilitado",
+    "hallazgos",
+    "ciiu",
+    "inscrito_proponente",
+    "contratos_secop",
+    "capacidad",
+    "evidence_hash",
+    "version_reglas",
+)
+SEMAFOROS_PROVEEDOR = ("PASS", "SOFT_ALERT_AUDIT", "HARD_BLOCK", "PENDIENTE")
+RIESGOS_PROVEEDOR = ("BAJO", "MEDIO", "ALTO")
 
 
 class ErrorCupo(Exception):
@@ -358,6 +381,7 @@ def _estado_vacio() -> dict:
         "advertencias": [],
         "simulado": False,
         "proyectos": {},
+        "proveedores": {},
         "fuente_proyectos": None,
         "ultima_sincronizacion": None,
     }
@@ -514,6 +538,19 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
             "creado": ev["creado"],
             "seq": ev["seq"],
         }
+    elif tipo == "PROVEEDOR_EVALUADO":
+        anterior = estado["proveedores"].get(p["nit"], {})
+        estado["proveedores"][p["nit"]] = {
+            **{k: p[k] for k in CAMPOS_EVALUACION},
+            "evaluado": {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]},
+            "evaluaciones": anterior.get("evaluaciones", 0) + 1,
+            "postulaciones": anterior.get("postulaciones", []),
+        }
+    elif tipo == "PROVEEDOR_POSTULADO":
+        estado["proveedores"][p["nit"]]["postulaciones"].append(p["proyecto_id"])
+        estado["proyectos"][p["proyecto_id"]].setdefault("postulantes", []).append(
+            {"nit": p["nit"], "razon_social": p["razon_social"], "puntaje": p["puntaje"], "seq": ev["seq"]}
+        )
     else:
         raise ValueError(f"Tipo de evento desconocido: {tipo}")
 
@@ -536,6 +573,7 @@ def entidades_de(ev: dict, grupo_proyecto: dict[str, str | None] | None = None) 
         ("asignacion", "asignacion_id"),
         ("necesidad", "necesidad_id"),
         ("actor", "actor_id"),
+        ("proveedor", "nit"),
     )
     refs = {f"{nombre}:{p[campo]}" for nombre, campo in claves if p.get(campo)}
     if ev["tipo"] == "PROYECTO_RECLASIFICADO" and p.get("antes"):
@@ -790,6 +828,12 @@ def construir_vista(estado: dict) -> dict:
             "fuente": estado["fuente_proyectos"],
             "ultima_sincronizacion": estado["ultima_sincronizacion"],
             "por_grupo": por_grupo,
+        },
+        "proveedores": {
+            "evaluados": len(estado["proveedores"]),
+            "habilitados": sum(1 for x in estado["proveedores"].values() if x["habilitado"]),
+            "por_semaforo": dict(Counter(x["semaforo"] for x in estado["proveedores"].values())),
+            "postulaciones": sum(len(x["postulaciones"]) for x in estado["proveedores"].values()),
         },
         "rubros": rubros,
         "recalculo": {"sugerido": sugerido, "cambio_max_pp": max_cambio, "motivos": motivos},
@@ -1232,6 +1276,18 @@ class Libro:
     def reclasificar_proyecto(self, proyecto_id: str, datos: dict, usuario: str) -> dict:
         return self._transaccion("reclasificar_proyecto", {**datos, "proyecto_id": proyecto_id}, usuario)
 
+    def evaluar_proveedor(self, evaluacion: dict, usuario: str) -> dict:
+        """Registra la debida diligencia de un proveedor (VENDOR_VET). Si nada cambió desde la
+        última evaluación no escribe: el libro guarda cambios, no consultas repetidas."""
+        return self._transaccion("evaluar_proveedor", evaluacion, usuario)
+
+    def postular(self, postulacion: dict, usuario: str) -> dict:
+        """Postula un proveedor habilitado a un proyecto abierto, con el puntaje del macheo."""
+        return self._transaccion("postular", postulacion, usuario)
+
+    def proveedor(self, nit: str) -> dict | None:
+        return self.estado()["proveedores"].get(str(nit))
+
     def nuevo_libro(self, escenario: str, usuario: str) -> dict:
         if escenario not in ("base", "demo"):
             raise ErrorCupo("VALIDATION", "El escenario debe ser 'base' o 'demo'")
@@ -1558,6 +1614,69 @@ class Libro:
             for _, payload in eventos:
                 payload["simulado"] = True
         return eventos
+
+    def _op_evaluar_proveedor(self, estado, datos, usuario):
+        nit = str(datos.get("nit") or "")
+        if not _NIT.match(nit):
+            raise ErrorCupo("VALIDATION", "NIT inválido: solo dígitos, sin dígito de verificación")
+        if datos.get("semaforo") not in SEMAFOROS_PROVEEDOR:
+            raise ErrorCupo("VALIDATION", f"semaforo debe ser uno de {', '.join(SEMAFOROS_PROVEEDOR)}")
+        if datos.get("riesgo") not in (*RIESGOS_PROVEEDOR, None):
+            raise ErrorCupo("VALIDATION", "riesgo debe ser BAJO, MEDIO o ALTO")
+        payload = {
+            "nit": nit,
+            "razon_social": _texto(datos.get("razon_social"), "razon_social", minimo=1, maximo=160),
+            "semaforo": datos["semaforo"],
+            "riesgo": datos.get("riesgo"),
+            "habilitado": datos["semaforo"] in ("PASS", "SOFT_ALERT_AUDIT"),
+            "hallazgos": [
+                {"codigo": str(h["codigo"])[:40], "nivel": str(h["nivel"])[:20]} for h in datos.get("hallazgos") or []
+            ],
+            "ciiu": [str(c)[:4] for c in datos.get("ciiu") or []][:4],
+            "inscrito_proponente": bool(datos.get("inscrito_proponente")),
+            "contratos_secop": int(datos.get("contratos_secop") or 0),
+            "capacidad": int(datos.get("capacidad") or 0),
+            "evidence_hash": datos.get("evidence_hash"),
+            "version_reglas": _texto(datos.get("version_reglas"), "version_reglas", minimo=1, maximo=40),
+        }
+        if payload["evidence_hash"] is not None and not re.fullmatch(r"[0-9a-f]{64}", str(payload["evidence_hash"])):
+            raise ErrorCupo("VALIDATION", "evidence_hash debe ser SHA-256 en hex minúscula")
+        anterior = estado["proveedores"].get(nit)
+        if anterior and all(anterior[k] == payload[k] for k in CAMPOS_EVALUACION if k != "razon_social"):
+            return []
+        return [("PROVEEDOR_EVALUADO", payload)]
+
+    def _op_postular(self, estado, datos, usuario):
+        nit = str(datos.get("nit") or "")
+        prov = estado["proveedores"].get(nit)
+        if prov is None:
+            raise ErrorCupo("VALIDATION", "El proveedor no tiene debida diligencia registrada en el libro")
+        if not prov["habilitado"]:
+            raise ErrorCupo(
+                "HARD_BLOCK",
+                "El proveedor no está habilitado para postularse",
+                {"semaforo": prov["semaforo"], "hallazgos": prov["hallazgos"]},
+            )
+        proyecto = self._proyecto(estado, datos.get("proyecto_id"))
+        if not proyecto["abierto"]:
+            raise ErrorCupo("VALIDATION", "El proceso ya no recibe ofertas")
+        if proyecto["proyecto_id"] in prov["postulaciones"]:
+            raise ErrorCupo("CONFLICT", "Ya está postulado a este proyecto")
+        puntaje = int(datos.get("puntaje") or 0)
+        if not 0 <= puntaje <= 100:
+            raise ErrorCupo("VALIDATION", "puntaje debe estar entre 0 y 100")
+        payload = {
+            "nit": nit,
+            "razon_social": prov["razon_social"],
+            "proyecto_id": proyecto["proyecto_id"],
+            "puntaje": puntaje,
+            "componentes": {str(k)[:20]: round(float(v), 3) for k, v in (datos.get("componentes") or {}).items()},
+            "requiere_aval": prov["semaforo"] == "SOFT_ALERT_AUDIT",
+            "riesgo": prov["riesgo"],
+            "version_reglas": _texto(datos.get("version_reglas"), "version_reglas", minimo=1, maximo=40),
+            "grupo_actor": PROVEEDOR,
+        }
+        return [("PROVEEDOR_POSTULADO", payload)]
 
     def _op_reclasificar_proyecto(self, estado, datos, usuario):
         proyecto = self._proyecto(estado, datos.get("proyecto_id"))

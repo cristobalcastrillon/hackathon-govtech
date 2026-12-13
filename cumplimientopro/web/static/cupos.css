@@ -104,3 +104,9 @@ details summary{cursor:pointer;color:var(--azul);font-weight:600;font-size:13px}
 .grupo h3{font-size:14px;color:var(--azul);margin:6px 0 2px}
 .grupo .cifras{display:flex;gap:14px;margin-top:8px;font-size:12px;color:var(--gris)}
 .grupo .cifras b{display:block;font-size:17px;color:var(--azul)}
+.s-PASS{background:var(--verde-bg);color:var(--verde)}.s-SOFT_ALERT_AUDIT{background:var(--ambar-bg);color:var(--ambar)}
+.s-HARD_BLOCK{background:var(--rojo-bg);color:var(--rojo)}.s-PENDIENTE{background:#f3f4f6;color:var(--gris)}
+.r-BAJO{background:var(--verde-bg);color:var(--verde)}.r-MEDIO{background:var(--ambar-bg);color:var(--ambar)}.r-ALTO{background:var(--rojo-bg);color:var(--rojo)}
+.puntaje{display:flex;align-items:center;gap:8px;justify-content:flex-end;min-width:120px}.puntaje b{font-size:16px;color:var(--azul);min-width:26px;text-align:right}
+.barra-p{display:flex;width:80px;height:8px;background:#eef1f5;border-radius:4px;overflow:hidden}.barra-p span{display:block;height:100%}
+.porque{margin:4px 0 0 18px;font-size:12.5px;line-height:1.55}.det-fila td{background:#f8fafc}
