@@ -11,7 +11,7 @@ const NOMBRE_SEMAFORO_M = {
   HARD_BLOCK: "Bloqueado",
   PENDIENTE: "Pendiente de verificación",
 };
-const NOMBRE_HALLAZGO = {
+const NOMBRE_HALLAZGO_M = {
   DD_PENDIENTE: "Debida diligencia pendiente",
   DD_INCOMPLETA: "Debida diligencia incompleta",
   DD_ERROR: "Error en debida diligencia",
@@ -40,7 +40,7 @@ function chipEstadoMacheo(s) {
 }
 
 function etiquetaHallazgo(codigo) {
-  if (NOMBRE_HALLAZGO[codigo]) return NOMBRE_HALLAZGO[codigo];
+  if (NOMBRE_HALLAZGO_M[codigo]) return NOMBRE_HALLAZGO_M[codigo];
   return String(codigo || "").replaceAll("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 }
 
