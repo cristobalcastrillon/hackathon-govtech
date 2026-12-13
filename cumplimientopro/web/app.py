@@ -2026,8 +2026,16 @@ def _puede_reiniciar_cupos():
     return MODO_LIBRE or (usuario or {}).get("email", "").lower() in SUPERADMIN_EMAILS
 
 
+def _es_admin_cupos():
+    # Administrador real (CUMPI_SUPERADMINS): asigna grupos. El modo libre no lo da.
+    usuario, _ = get_current_user()
+    return (usuario or {}).get("email", "").lower() in SUPERADMIN_EMAILS
+
+
 if cupos_web is not None:
-    app.register_blueprint(cupos_web.crear_blueprint(login_required, _usuario_cupos, _puede_reiniciar_cupos))
+    app.register_blueprint(
+        cupos_web.crear_blueprint(login_required, _usuario_cupos, _puede_reiniciar_cupos, es_admin=_es_admin_cupos)
+    )
 
 
 # ── Inicio ─────────────────────────────────────────────────────────

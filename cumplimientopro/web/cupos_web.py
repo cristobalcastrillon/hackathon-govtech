@@ -1,8 +1,13 @@
 """Pantallas y API del motor de cupos y del libro mayor (bloque B2 de RECON-GUARD).
 
 La lógica vive en `backend/services` (budget_engine y cupos_libro), en la raíz del
-repositorio; aquí solo hay rutas delgadas. La app le pasa su decorador de login y una
-función que devuelve el correo del usuario actual, que queda en cada evento del libro.
+repositorio; aquí solo hay rutas delgadas. La app le pasa su decorador de login, una
+función que devuelve el correo del usuario actual (queda en cada evento del libro) y otra
+que dice si es administrador.
+
+Grupos: cada usuario es de GOBIERNO, NACION o PROVEEDOR (los asigna un administrador o la
+Nación) y solo puede hacer lo que `PERMISOS` le da a su grupo; sin grupo, solo consulta.
+Los administradores pueden todo.
 
 Variables de entorno (todas opcionales):
     CUPOS_DB_PATH            base SQLite del libro (por defecto web/cumpi-data/cupos.db)
@@ -30,7 +35,7 @@ if str(RAIZ_REPO) not in sys.path:
     sys.path.insert(0, str(RAIZ_REPO))
 
 from backend.services import secop_procesos
-from backend.services.cupos_libro import ErrorCupo, Libro
+from backend.services.cupos_libro import GRUPOS, NACION, PERMISOS, ErrorCupo, Libro, permisos_de
 
 _VERDADERO = ("1", "true", "si", "sí", "yes")
 
@@ -71,7 +76,9 @@ def _lista(valor: str | None) -> set[str]:
     return {x.strip() for x in (valor or "").split(",") if x.strip()}
 
 
-def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True, libro=None) -> Blueprint:
+def crear_blueprint(
+    login_required, usuario_actual, puede_reiniciar=lambda: True, libro=None, es_admin=lambda: False
+) -> Blueprint:
     bp = Blueprint("cupos", __name__)
     cache = {"libro": libro}
     candado = threading.Lock()
@@ -82,6 +89,25 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
             if cache["libro"] is None:
                 cache["libro"] = libro_desde_entorno()
             return cache["libro"]
+
+    def yo() -> dict:
+        email = usuario_actual()
+        grupo = obtener().grupo_de(email)
+        admin = bool(es_admin())
+        permisos = permisos_de(grupo, admin) | {"nuevo_libro": bool(puede_reiniciar())}
+        return {"usuario": email, "grupo": grupo, "admin": admin, "permisos": permisos}
+
+    def exigir(operacion: str) -> None:
+        quien = yo()
+        if quien["permisos"].get(operacion):
+            return
+        duenos = " o ".join(GRUPOS[g]["nombre"] for g in sorted(PERMISOS.get(operacion, ())))
+        actual = GRUPOS[quien["grupo"]]["nombre"] if quien["grupo"] else "ningún grupo"
+        raise ErrorCupo(
+            "FORBIDDEN",
+            f"Esta acción es de {duenos or 'un administrador'}; usted está en {actual}",
+            {"operacion": operacion, "grupo": quien["grupo"], "grupos_permitidos": sorted(PERMISOS.get(operacion, ()))},
+        )
 
     def cuerpo() -> dict:
         datos = request.get_json(silent=True)
@@ -127,6 +153,7 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
                 tipo_ledger=a.get("tipo_ledger") or None,
                 entidad=_lista(a.get("entidad")),
                 excluir=_lista(a.get("excluir")),
+                grupo=a.get("grupo") or None,
             )
         )
 
@@ -145,6 +172,7 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
                 departamento=a.get("departamento") or None,
                 municipio=a.get("municipio") or None,
                 relacion=a.get("relacion") or None,
+                grupo=a.get("grupo") or None,
                 abierto=None if not abierto else abierto in _VERDADERO,
                 texto=(a.get("q") or "").strip()[:100] or None,
                 limite=limite,
@@ -160,12 +188,14 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
     @bp.route("/api/proyectos/sincronizar", methods=["POST"])
     @login_required
     def sincronizar_proyectos():
+        exigir("sincronizar_proyectos")
         return jsonify(obtener().sincronizar_proyectos(usuario_actual()))
 
     @bp.route("/api/proyectos/actualizar-secop", methods=["POST"])
     @login_required
     def actualizar_desde_secop():
         """Baja de datos.gov.co los procesos del sismo y registra en el libro lo nuevo o cambiado."""
+        exigir("sincronizar_proyectos")
         if not descargando.acquire(blocking=False):
             raise ErrorCupo("CONFLICT", "Ya hay una descarga de SECOP II en curso; espere a que termine")
         try:
@@ -184,13 +214,46 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
     @bp.route("/api/proyectos/<proyecto_id>/clasificar", methods=["POST"])
     @login_required
     def clasificar_proyecto(proyecto_id):
+        exigir("reclasificar_proyecto")
         return jsonify(obtener().reclasificar_proyecto(proyecto_id, cuerpo(), usuario_actual()))
+
+    @bp.route("/api/grupos/yo")
+    @login_required
+    def mi_grupo():
+        return jsonify({**yo(), "grupos": GRUPOS})
+
+    @bp.route("/api/grupos")
+    @login_required
+    def ver_grupos():
+        exigir("asignar_grupo")
+        return jsonify(
+            {
+                "grupos": GRUPOS,
+                "miembros": obtener().miembros(),
+                "permisos": {k: sorted(v) for k, v in PERMISOS.items()},
+            }
+        )
+
+    @bp.route("/api/grupos", methods=["POST"])
+    @login_required
+    def asignar_grupo():
+        exigir("asignar_grupo")
+        datos = cuerpo()
+        grupo = datos.get("grupo") or None
+        quien = yo()
+        libro_ = obtener()
+        if not quien["admin"] and NACION in (grupo, libro_.grupo_de(datos.get("email"))):
+            raise ErrorCupo("FORBIDDEN", "Solo un administrador pone o quita miembros de la Nación")
+        return jsonify(
+            {"grupos": GRUPOS, "miembros": libro_.asignar_grupo(datos.get("email"), grupo, quien["usuario"])}
+        )
 
     @bp.route("/api/caps/recalculate", methods=["POST"])
     @login_required
     def recalcular():
         datos = cuerpo()
         modo = str(datos.get("modo", "FUZZY_AUTO")).upper()
+        exigir("fijar_manual" if modo == "MANUAL_OVERRIDE" else "aprobar_propuesta")
         if modo == "FUZZY_AUTO":
             return jsonify(obtener().aprobar_propuesta(datos, usuario_actual()))
         if modo == "MANUAL_OVERRIDE":
@@ -200,16 +263,19 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
     @bp.route("/api/caps/parametros", methods=["POST"])
     @login_required
     def parametros():
+        exigir("fijar_parametros")
         return jsonify(obtener().fijar_parametros(cuerpo(), usuario_actual()))
 
     @bp.route("/api/caps/reservas", methods=["POST"])
     @login_required
     def reservar():
+        exigir("reservar")
         return jsonify(obtener().reservar(cuerpo(), usuario_actual()))
 
     @bp.route("/api/caps/reservas/<asignacion_id>/cerrar", methods=["POST"])
     @login_required
     def cerrar_reserva(asignacion_id):
+        exigir("cerrar_reserva")
         return jsonify(obtener().cerrar_reserva(asignacion_id, cuerpo(), usuario_actual()))
 
     @bp.route("/api/caps/libros", methods=["POST"])
@@ -223,21 +289,25 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
     @bp.route("/api/actors/contributions", methods=["POST"])
     @login_required
     def aportar():
+        exigir("aportar")
         return jsonify(obtener().aportar(cuerpo(), usuario_actual()))
 
     @bp.route("/api/actors/withdrawals", methods=["POST"])
     @login_required
     def retirar():
+        exigir("retirar")
         return jsonify(obtener().retirar(cuerpo(), usuario_actual()))
 
     @bp.route("/api/needs", methods=["POST"])
     @login_required
     def registrar_necesidad():
+        exigir("registrar_necesidad")
         return jsonify(obtener().registrar_necesidad(cuerpo(), usuario_actual()))
 
     @bp.route("/api/needs/<necesidad_id>/verify", methods=["PATCH", "POST"])
     @login_required
     def verificar_necesidad(necesidad_id):
+        exigir("verificar_necesidad")
         return jsonify(obtener().verificar_necesidad(necesidad_id, usuario_actual()))
 
     return bp

@@ -24,9 +24,9 @@ def cliente(tmp_path):
     return _cliente(tmp_path)
 
 
-def _cliente(tmp_path, ruta_proyectos=None):
+def _cliente(tmp_path, ruta_proyectos=None, admin=True):
     app = flask.Flask(__name__, template_folder=str(WEB / "templates"))
-    sesion = {"usuario": None}
+    sesion = {"usuario": None, "admin": admin}
 
     def login_required(f):
         @functools.wraps(f)
@@ -43,7 +43,15 @@ def _cliente(tmp_path, ruta_proyectos=None):
         RAIZ / "data" / "demo" / "cupos_escenario_demo.json",
         ruta_proyectos=ruta_proyectos,
     )
-    app.register_blueprint(cupos_web.crear_blueprint(login_required, lambda: sesion["usuario"], libro=libro))
+    app.register_blueprint(
+        cupos_web.crear_blueprint(
+            login_required,
+            lambda: sesion["usuario"],
+            puede_reiniciar=lambda: sesion["admin"],
+            libro=libro,
+            es_admin=lambda: sesion["admin"],
+        )
+    )
     c = app.test_client()
     c.sesion = sesion
     return c
@@ -208,3 +216,78 @@ def test_actualizar_desde_secop_baja_y_sincroniza(tmp_path, monkeypatch):
     r = c.post("/api/proyectos/actualizar-secop")
     assert r.status_code == 502 and r.get_json()["error"]["code"] == "UPSTREAM"
     assert c.get("/api/caps").get_json()["version"] == v["version"]
+
+
+def test_grupos_separan_quien_puede_hacer_que(tmp_path):
+    import json
+
+    ruta = tmp_path / "procesos.json"
+    comun = {"relacion_sismo": "DIRECTA", "abierto": True, "precio_base": 100 * M}
+    proyectos = [
+        {**comun, "proyecto_id": "CO1.REQ.30", "entidad_orden": "Territorial", "municipio_divipola": "66001",
+         "descripcion": "Reparación de aulas de la sede educativa afectada por el sismo"},
+        {**comun, "proyecto_id": "CO1.REQ.31", "entidad_orden": "Nacional", "municipio_divipola": "11001",
+         "descripcion": "Reparación del hospital nacional afectado por el sismo"},
+    ]  # fmt: skip
+    ruta.write_text(json.dumps({"simulado": True, "fuente": {"dataset": "prueba"}, "proyectos": proyectos}))
+    c = _cliente(tmp_path, ruta, admin=False)
+    ALC, UNGRD, PROV = "alcaldia@ejemplo.gov.co", "ungrd@ejemplo.gov.co", "proveedor@ejemplo.com"
+
+    # sin grupo: solo consulta
+    c.sesion["usuario"] = ALC
+    yo = c.get("/api/grupos/yo").get_json()
+    assert yo["grupo"] is None and not any(v for v in yo["permisos"].values())
+    assert c.get("/api/proyectos").status_code == 200
+    r = c.post("/api/needs", json={"rubro_id": "AGUA_SANEAMIENTO", "monto": str(M), "descripcion": "Acueducto"})
+    assert r.status_code == 403 and r.get_json()["error"]["code"] == "FORBIDDEN"
+    assert c.post("/api/grupos", json={"email": ALC, "grupo": "NACION"}).status_code == 403
+
+    # un administrador arma los grupos
+    c.sesion.update(usuario="admin@ejemplo.gov.co", admin=True)
+    assert c.post("/api/grupos", json={"email": UNGRD, "grupo": "NACION"}).status_code == 200
+    assert c.post("/api/grupos", json={"email": "no-es-correo", "grupo": "NACION"}).status_code == 422
+    assert c.post("/api/grupos", json={"email": ALC, "grupo": "OTRO"}).status_code == 422
+    c.sesion["admin"] = False
+
+    # la Nación agrega gobierno y proveedores, pero no más Nación
+    c.sesion["usuario"] = UNGRD
+    assert c.post("/api/grupos", json={"email": ALC, "grupo": "GOBIERNO"}).status_code == 200
+    assert c.post("/api/grupos", json={"email": PROV, "grupo": "PROVEEDOR"}).status_code == 200
+    assert c.post("/api/grupos", json={"email": PROV, "grupo": "NACION"}).status_code == 403
+    miembros = {m["email"]: m["grupo"] for m in c.get("/api/grupos").get_json()["miembros"]}
+    assert miembros == {UNGRD: "NACION", ALC: "GOBIERNO", PROV: "PROVEEDOR"}
+
+    # gobierno registra necesidades y reclasifica; no aprueba topes ni reserva
+    c.sesion["usuario"] = ALC
+    r = c.post("/api/needs", json={"rubro_id": "AGUA_SANEAMIENTO", "monto": str(M), "descripcion": "Acueducto veredal"})
+    assert r.status_code == 200
+    assert c.post("/api/caps/recalculate", json={"modo": "FUZZY_AUTO", "motivo": "Probar"}).status_code == 403
+    r = c.post("/api/caps/reservas", json={"proyecto_id": "CO1.REQ.30", "monto": str(M)})
+    assert r.status_code == 403 and "Nación" in r.get_json()["error"]["message"]
+    assert c.post("/api/needs/N-0001/verify").status_code == 403
+
+    # proveedor: solo consulta
+    c.sesion["usuario"] = PROV
+    assert c.get("/api/proyectos?grupo=GOBIERNO").get_json()["total"] == 1
+    assert (
+        c.post("/api/proyectos/CO1.REQ.30/clasificar", json={"rubro_id": "SALUD", "motivo": "x" * 6}).status_code == 403
+    )
+
+    # nación verifica y reserva
+    c.sesion["usuario"] = UNGRD
+    assert c.post("/api/needs/N-0001/verify").status_code == 200
+    assert c.post("/api/caps/reservas", json={"proyecto_id": "CO1.REQ.31", "monto": str(M)}).status_code == 200
+
+    # el libro separa por grupo: quién lo hizo y de quién es el proyecto
+    gob = c.get("/api/caps/eventos?entidad=grupo:GOBIERNO").get_json()
+    assert {e["tipo"] for e in gob["eventos"]} == {"PROYECTO_REGISTRADO", "NECESIDAD_REGISTRADA"}
+    nac = c.get("/api/caps/eventos?entidad=grupo:NACION").get_json()
+    assert {"NECESIDAD_VERIFICADA", "ASIGNACION", "PROYECTO_REGISTRADO"} <= {e["tipo"] for e in nac["eventos"]}
+    assert nac["conteo_por_grupo"]["PROVEEDOR"] == 0
+    v = c.get("/api/caps").get_json()
+    assert v["proyectos"]["por_grupo"]["GOBIERNO"]["n"] == 1 and v["proyectos"]["por_grupo"]["NACION"]["reservado"] == M
+
+    # quitar a alguien del grupo lo deja en solo consulta
+    assert c.post("/api/grupos", json={"email": ALC, "grupo": None}).status_code == 200
+    c.sesion["usuario"] = ALC
+    assert c.get("/api/grupos/yo").get_json()["grupo"] is None

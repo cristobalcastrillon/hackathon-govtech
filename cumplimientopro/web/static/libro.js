@@ -10,6 +10,20 @@ const ETAPAS = [
   ["DISBURSEMENT", "Giros", "pendiente"],
 ];
 const NOMBRE_RUBRO = {};
+const NOMBRE_ACCION = {
+  aportar: "Registrar aportes",
+  retirar: "Registrar retiros",
+  aprobar_propuesta: "Aprobar la propuesta difusa de topes",
+  fijar_manual: "Ajustar topes a mano",
+  fijar_parametros: "Cambiar parámetros del motor",
+  registrar_necesidad: "Reportar necesidades",
+  verificar_necesidad: "Verificar necesidades",
+  reservar: "Reservar cupo",
+  cerrar_reserva: "Cerrar reservas",
+  sincronizar_proyectos: "Traer proyectos de SECOP II",
+  reclasificar_proyecto: "Reclasificar el rubro de un proyecto",
+  asignar_grupo: "Poner usuarios en grupos",
+};
 const P = { desde: 0, limite: 50, filas: [], total: 0, abierto: null, detalle: {} };
 
 function pctConf(c) {
@@ -23,6 +37,7 @@ async function cargarResumen() {
   $("b-libro").textContent = `Libro ${v.libro} · versión ${v.version}`;
   $("b-sim").hidden = !v.simulado;
   v.rubros.forEach((r) => (NOMBRE_RUBRO[r.rubro_id] = r.nombre));
+  pintarGrupos(v);
   const f = v.proyectos.fuente;
   $("fuente-proyectos").innerHTML = f
     ? `${v.proyectos.n} procesos · precio base ${plata(v.proyectos.precio_base)} · ${v.proyectos.sin_clasificar} sin rubro automático. ` +
@@ -59,9 +74,41 @@ function pintarNecesidad(v) {
   });
 }
 
+let VISTA_GRUPOS = null;
+
+function pintarGrupos(v, conteoEventos) {
+  if (v) VISTA_GRUPOS = v.proyectos.por_grupo;
+  if (conteoEventos) pintarGrupos.eventos = conteoEventos;
+  const pg = VISTA_GRUPOS || {};
+  const ev = pintarGrupos.eventos || {};
+  const actual = $("fp-grupo").value;
+  $("grupos").innerHTML = Object.entries(NOMBRE_GRUPO)
+    .map(([g, nombre]) => {
+      const def = ((YO && YO.grupos) || {})[g] || {};
+      const p = pg[g] || { n: 0, precio_base: 0, reservado: 0 };
+      return `<button type="button" class="grupo${actual === g || $("fe-grupo").value === g ? " activo" : ""}" data-grupo="${g}">
+        ${chipGrupo(g)}${YO && YO.grupo === g ? ' <span class="muted">· su grupo</span>' : ""}
+        <h3>${esc(def.quienes || nombre)}</h3><div class="muted">${esc(def.hace || "")}</div>
+        <div class="cifras"><span><b>${NUM(0).format(p.n)}</b>proyectos</span><span><b>${plata(p.precio_base)}</b>precio base</span><span><b>${NUM(0).format(ev[g] || 0)}</b>eventos</span></div>
+      </button>`;
+    })
+    .join("");
+  document.querySelectorAll("#grupos [data-grupo]").forEach((b) => {
+    b.onclick = conAviso(async () => {
+      const g = b.dataset.grupo;
+      const quitar = $("fe-grupo").value === g;
+      $("fe-grupo").value = quitar ? "" : g;
+      $("fp-grupo").value = quitar || g === "PROVEEDOR" ? "" : g;
+      pintarGrupos();
+      await Promise.all([cargarProyectos(), cargarEventos()]);
+    });
+  });
+}
+
 async function cargarFlujo() {
   const d = await api("GET", "/api/caps/eventos?limite=1");
   $("cadena").innerHTML = chipCadena(d.verificacion);
+  pintarGrupos(null, d.conteo_por_grupo);
   const c = d.conteo_por_ledger || {};
   $("flujo").innerHTML = ETAPAS.map(
     ([codigo, nombre, nota]) => `<div class="paso${c[codigo] ? "" : " vacio"}"><div class="lbl">${esc(nombre)}</div>
@@ -74,7 +121,7 @@ async function cargarFlujo() {
 /* ── Proyectos ──────────────────────────────────────────────────── */
 function filtrosProyectos() {
   const q = new URLSearchParams();
-  const val = { rubro: $("fp-rubro").value, departamento: $("fp-depto").value, relacion: $("fp-relacion").value, q: $("fp-q").value.trim() };
+  const val = { rubro: $("fp-rubro").value, departamento: $("fp-depto").value, grupo: $("fp-grupo").value, relacion: $("fp-relacion").value, q: $("fp-q").value.trim() };
   Object.entries(val).forEach(([k, x]) => x && q.set(k, x));
   if ($("fp-abiertos").checked) q.set("abierto", "1");
   return q;
@@ -113,7 +160,7 @@ function pintarProyectos() {
   for (const p of P.filas) {
     const abierto = P.abierto === p.proyecto_id;
     filas.push(`<tr class="rubro" data-id="${esc(p.proyecto_id)}" tabindex="0" aria-expanded="${abierto}">
-      <td><b>${esc(p.referencia || p.proyecto_id)}</b><div class="muted">${esc(p.entidad)}</div><div class="muted">${esc(p.descripcion.slice(0, 140))}${p.descripcion.length > 140 ? "…" : ""}</div></td>
+      <td><b>${esc(p.referencia || p.proyecto_id)}</b> ${chipGrupo(p.grupo)}<div class="muted">${esc(p.entidad)}</div><div class="muted">${esc(p.descripcion.slice(0, 140))}${p.descripcion.length > 140 ? "…" : ""}</div></td>
       <td>${esc(p.municipio_nombre || p.ciudad || "—")}<div class="muted">${esc(p.departamento || "")}${p.municipio_divipola ? " · " + esc(p.municipio_divipola) : ""}${p.ubicacion_segun === "descripcion" ? " · según la descripción" : ""}</div></td>
       <td class="n">${plata(p.precio_base)}</td>
       <td>${p.rubro_id ? `<span class="chip R-${esc(p.rubro_id)}">${esc(NOMBRE_RUBRO[p.rubro_id] || p.rubro_id)}</span>` : '<span class="chip R-NA">Sin rubro</span>'}
@@ -178,14 +225,14 @@ function htmlDetalle(d) {
       <form class="f-reservar">
         <p class="muted" style="margin-bottom:6px">Rubro ${esc(NOMBRE_RUBRO[p.rubro_id] || "—")} · ${libre === null ? "el proceso no publica precio base" : "falta reservar " + plata(libre) + " del precio base"}</p>
         <label>Monto (millones de COP)</label><input name="monto" inputmode="decimal" required placeholder="p. ej. 1500" ${p.rubro_id ? "" : "disabled"}>
-        <button class="btn" type="submit" style="margin-top:8px" ${p.rubro_id ? "" : "disabled"}>Reservar</button>
+        <button class="btn" type="submit" style="margin-top:8px" data-permiso="reservar" ${p.rubro_id ? "" : "disabled"}>Reservar</button>
         ${p.rubro_id ? "" : '<p class="muted">Asigne un rubro antes de reservar.</p>'}
       </form>
       <h3>Reclasificar</h3>
       <form class="f-clasificar">
         <label>Rubro</label><select name="rubro_id"><option value="">Sin rubro</option>${opciones}</select>
         <label>Motivo</label><input name="motivo" maxlength="500" required minlength="5" placeholder="Por qué va en ese rubro">
-        <button class="btn btn-sec" type="submit" style="margin-top:8px">Reclasificar</button>
+        <button class="btn btn-sec" type="submit" style="margin-top:8px" data-permiso="reclasificar_proyecto">Reclasificar</button>
       </form>
       ${d.asignaciones.length ? `<h3>Reservas</h3><ul style="margin-left:18px">${d.asignaciones.map((a) => `<li>${esc(a.asignacion_id)} · ${plata(a.monto)} · ${esc(a.estado)}</li>`).join("")}</ul>` : ""}
     </div>
@@ -195,6 +242,8 @@ function htmlDetalle(d) {
 function enlazarDetalle() {
   const caja = document.querySelector("#t-proyectos .det");
   if (!caja) return;
+  aplicarPermisos(caja);
+  if (!caja.querySelector(".f-reservar input[name=monto]").disabled && !puede("reservar")) caja.querySelector(".f-reservar input[name=monto]").disabled = true;
   const id = caja.dataset.proyecto;
   caja.querySelector(".f-reservar").onsubmit = async (ev) => {
     ev.preventDefault();
@@ -226,17 +275,45 @@ async function refrescar(id) {
   await Promise.all([sigue ? abrirProyecto(id, true) : Promise.resolve((P.abierto = null), pintarProyectos()), cargarFlujo(), cargarEventos(), cargarResumen()]);
 }
 
+/* ── Grupos y permisos (administrador o Nación) ─────────────────── */
+async function cargarMiembros() {
+  if (!puede("asignar_grupo") || !YO) return;
+  $("panel-miembros").hidden = false;
+  const d = await api("GET", "/api/grupos");
+  pintarMiembros(d.miembros);
+  $("t-permisos").innerHTML = Object.entries(d.permisos)
+    .map(([op, grupos]) => `<tr><td>${esc(NOMBRE_ACCION[op] || op)}</td><td>${grupos.map(chipGrupo).join(" ")}</td></tr>`)
+    .join("");
+}
+
+function pintarMiembros(miembros) {
+  $("t-miembros").innerHTML =
+    miembros
+      .map((m) => `<tr><td>${esc(m.email)}</td><td>${chipGrupo(m.grupo)}</td><td class="muted">${esc(m.asignado_por)}<div>${esc(fecha(m.creado))}</div></td>
+        <td><button class="btn btn-sec btn-pq" type="button" data-quitar="${esc(m.email)}">Quitar</button></td></tr>`)
+      .join("") || '<tr><td colspan="4" class="muted">Nadie tiene grupo todavía: todos solo consultan.</td></tr>';
+  document.querySelectorAll("[data-quitar]").forEach((b) => {
+    b.onclick = conAviso(async () => {
+      if (!confirm(`¿Quitar a ${b.dataset.quitar} de su grupo? Quedará solo para consulta.`)) return;
+      const d = await api("POST", "/api/grupos", { email: b.dataset.quitar, grupo: null });
+      pintarMiembros(d.miembros);
+      aviso(`${b.dataset.quitar} quedó sin grupo`);
+    });
+  });
+}
+
 /* ── Eventos ────────────────────────────────────────────────────── */
 async function cargarEventos() {
   const q = new URLSearchParams({ limite: 100 });
   if ($("fe-ledger").value) q.set("tipo_ledger", $("fe-ledger").value);
+  if ($("fe-grupo").value) q.set("grupo", $("fe-grupo").value);
   if ($("fe-entidad").value.trim()) q.set("entidad", $("fe-entidad").value.trim());
   const d = await api("GET", "/api/caps/eventos?" + q);
   $("conteo-eventos").textContent = `${NUM(0).format(d.total_filtrado)} eventos con este filtro · mostrando los ${d.eventos.length} más recientes`;
   $("t-eventos").innerHTML = d.eventos
     .map((e) => `<tr><td class="n">${e.seq}</td><td style="white-space:nowrap">${esc(fecha(e.creado))}</td>
       <td>${esc(NOMBRE_EVENTO[e.tipo] || e.tipo)}${e.payload && e.payload.simulado ? ' <span class="chip e-BLOCKED_CAP">simulado</span>' : ""}</td>
-      <td><span class="muted">${esc(e.tipo_ledger)}</span></td><td>${esc(e.usuario)}</td><td>${resumenEvento(e)}</td>
+      <td><span class="muted">${esc(e.tipo_ledger)}</span></td><td>${esc(e.usuario)}${e.payload && e.payload.grupo_actor ? "<div>" + chipGrupo(e.payload.grupo_actor) + "</div>" : ""}</td><td>${resumenEvento(e)}</td>
       <td class="hash" title="${esc(e.hash)}">${esc(e.hash.slice(0, 12))}…</td></tr>`)
     .join("");
 }
@@ -258,6 +335,18 @@ async function iniciar() {
   $("btn-mas").onclick = conAviso(() => cargarProyectos(true));
   $("f-eventos").addEventListener("submit", (ev) => (ev.preventDefault(), conAviso(cargarEventos)()));
   $("fe-ledger").addEventListener("change", conAviso(cargarEventos));
+  $("fe-grupo").addEventListener("change", conAviso(async () => (pintarGrupos(), await cargarEventos())));
+  $("fp-grupo").addEventListener("change", () => pintarGrupos());
+  $("f-miembro").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    conAviso(async () => {
+      const email = $("mb-email").value.trim();
+      const d = await api("POST", "/api/grupos", { email, grupo: $("mb-grupo").value });
+      pintarMiembros(d.miembros);
+      $("mb-email").value = "";
+      aviso(`${email} quedó en ${NOMBRE_GRUPO[$("mb-grupo").value]}`);
+    })();
+  });
   $("fe-entidad").addEventListener("change", conAviso(cargarEventos));
   const sincronizar = (url, boton, texto) =>
     conAviso(async () => {
@@ -281,6 +370,8 @@ async function iniciar() {
   $("btn-sincronizar").onclick = sincronizar("/api/proyectos/sincronizar", "btn-sincronizar", "Leyendo…");
 
   const rubro = new URLSearchParams(location.search).get("rubro");
+  await cargarYo().catch((e) => aviso(textoError(e), "err"));
+  cargarMiembros().catch((e) => aviso(textoError(e), "err"));
   await cargarResumen();
   if (rubro) {
     $("fp-rubro").add(new Option(NOMBRE_RUBRO[rubro] || rubro, rubro));

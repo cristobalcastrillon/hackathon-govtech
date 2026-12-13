@@ -47,7 +47,7 @@ function pintar() {
       <ul>${rc.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
       <p class="muted" style="margin-bottom:8px">Las compras nunca recalculan los topes. Solo cambian cuando usted aprueba (queda registrado con su usuario y el motivo).</p>
       <div class="fila"><input id="ap-prop-motivo" maxlength="500" placeholder="Motivo de la aprobación" style="max-width:420px">
-      <button class="btn btn-am" id="btn-aprobar" type="button">Aprobar propuesta</button></div>`;
+      <button class="btn btn-am" id="btn-aprobar" type="button" data-permiso="aprobar_propuesta">Aprobar propuesta</button></div>`;
     $("btn-aprobar").onclick = () => {
       const motivo = $("ap-prop-motivo").value.trim();
       if (motivo.length < 5) return aviso("Escriba el motivo de la aprobación (mínimo 5 caracteres)", "err");
@@ -64,6 +64,7 @@ function pintar() {
   pintarAsignaciones();
   pintarNecesidades();
   $("advertencias").innerHTML = (v.advertencias || []).map((a) => `<li>${esc(a)}</li>`).join("");
+  aplicarPermisos();
 }
 
 function pintarRubros() {
@@ -191,7 +192,7 @@ function pintarAsignaciones() {
     .map((a) => {
       const estado = a.estado === "RESERVED" ? "Reservada" : a.estado === "CLOSED" ? `Cerrada en ${plata(a.monto_final)}` : "Cancelada";
       const rem = a.remanente ? `<div class="sube" style="font-size:11px">${plata(a.remanente)} volvieron al cupo</div>` : "";
-      const boton = a.estado === "RESERVED" ? `<button class="btn btn-sec btn-pq" data-cerrar="${esc(a.asignacion_id)}" data-monto="${a.monto}">Cerrar</button>` : "";
+      const boton = a.estado === "RESERVED" ? `<button class="btn btn-sec btn-pq" data-permiso="cerrar_reserva" data-cerrar="${esc(a.asignacion_id)}" data-monto="${a.monto}">Cerrar</button>` : "";
       return `<tr><td>${esc(a.asignacion_id)}${a.simulado ? ' <span class="chip e-BLOCKED_CAP">simulada</span>' : ""}</td><td>${esc(a.rubro_id)}</td><td class="n">${plata(a.monto)}</td>
         <td>${esc(a.descripcion)}${a.proveedor_nit ? `<div class="muted">NIT ${esc(a.proveedor_nit)}</div>` : ""}</td><td>${esc(a.municipio_divipola || "—")}</td><td>${estado}${rem}</td><td>${boton}</td></tr>`;
     })
@@ -221,7 +222,7 @@ function pintarNecesidades() {
   }
   $("l-necesidades").innerHTML = `<div class="lista-nec">${lista
     .map((n) => {
-      const estado = n.estado === "PENDIENTE" ? `<button class="btn btn-am btn-pq" data-verificar="${esc(n.necesidad_id)}">Verificar (UNGRD)</button>` : `<span class="chip e-ACTIVE">Verificada</span>`;
+      const estado = n.estado === "PENDIENTE" ? `<button class="btn btn-am btn-pq" data-permiso="verificar_necesidad" data-verificar="${esc(n.necesidad_id)}">Verificar (UNGRD)</button>` : `<span class="chip e-ACTIVE">Verificada</span>`;
       const misma = n.verificacion && n.verificacion.misma_persona ? '<div class="baja" style="font-size:11px">La verificó la misma persona que la registró</div>' : "";
       return `<div class="nec"><div><b>${esc(n.necesidad_id)}</b> · ${esc(n.rubro_id)} · <b>${plata(n.monto)}</b>${n.municipio_divipola ? ` · ${esc(n.municipio_divipola)}` : ""}<div class="muted">${esc(n.descripcion)}</div>${misma}</div><div>${estado}</div></div>`;
     })
@@ -330,6 +331,7 @@ function iniciar() {
     };
   });
 
+  cargarYo().catch((e) => aviso(textoError(e), "err"));
   api("GET", "/api/caps")
     .then((v) => {
       VISTA = v;

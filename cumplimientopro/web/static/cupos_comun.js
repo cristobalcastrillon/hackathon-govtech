@@ -144,3 +144,38 @@ function chipCadena(ver) {
     ? `<span class="chip e-ACTIVE">Cadena íntegra · ${ver.eventos} eventos</span>`
     : `<span class="chip e-FROZEN_DEFICIT">Cadena alterada en el evento ${esc(ver.falla_en.seq)} del libro ${esc(ver.falla_en.libro)}</span>`;
 }
+
+/* ── Grupos: Gobierno territorial, Nación y Proveedores ────────────── */
+const NOMBRE_GRUPO = { GOBIERNO: "Gobierno territorial", NACION: "Nación", PROVEEDOR: "Proveedores" };
+let YO = null;
+
+function chipGrupo(g) {
+  return g ? `<span class="chip g-${esc(g)}">${esc(NOMBRE_GRUPO[g] || g)}</span>` : "";
+}
+
+/* Mientras no se sepa el grupo, no se bloquea nada: el servidor decide igual. */
+function puede(operacion) {
+  return !YO || !!YO.permisos[operacion];
+}
+
+function aplicarPermisos(raiz = document) {
+  raiz.querySelectorAll("[data-permiso]").forEach((el) => {
+    const ok = puede(el.dataset.permiso);
+    el.disabled = !ok;
+    el.classList.toggle("sin-permiso", !ok);
+    if (!ok) el.title = `Su grupo (${YO.grupo ? NOMBRE_GRUPO[YO.grupo] : "ninguno"}) no puede hacer esto`;
+  });
+}
+
+async function cargarYo() {
+  YO = await api("GET", "/api/grupos/yo");
+  const b = $("b-grupo");
+  if (b) {
+    b.textContent = YO.grupo ? NOMBRE_GRUPO[YO.grupo] : YO.admin ? "Administrador" : "Sin grupo: solo consulta";
+    b.className = "badge g-" + (YO.grupo || (YO.admin ? "ADMIN" : "NA"));
+    b.title = YO.grupo ? (YO.grupos[YO.grupo] || {}).hace || "" : "Pida a un administrador o a la Nación que lo ponga en un grupo";
+    b.hidden = false;
+  }
+  aplicarPermisos();
+  return YO;
+}

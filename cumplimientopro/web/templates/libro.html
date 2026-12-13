@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Libro mayor — CumplimientoPRO</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213a">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213c">
 </head>
 <body>
 <header class="topbar">
@@ -13,10 +13,13 @@
 </header>
 
 <main class="page">
-  <h1>Libro mayor de la emergencia <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span></h1>
+  <h1>Libro mayor de la emergencia <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
   <p class="sub">Un solo registro encadenado con SHA-256 para todo el flujo: prioridades y topes, proyectos de SECOP II, validación de proveedores, reservas, recibido y giros. Nada se borra: cada cambio es un evento nuevo con quién y cuándo. <span id="cadena"></span></p>
 
   <section class="flujo" id="flujo" aria-label="Eventos por etapa del flujo"></section>
+
+  <h2>Los tres grupos <span class="muted" style="font-weight:400;font-size:12px">· clic para ver solo lo de un grupo</span></h2>
+  <section class="grupos" id="grupos" aria-label="Grupos"></section>
 
   <section class="panel">
     <h2>Necesidad de cada rubro frente a los procesos publicados en SECOP II</h2>
@@ -27,13 +30,14 @@
   <section class="panel">
     <div class="fila" style="justify-content:space-between">
       <h2 style="margin:0">Proyectos (procesos de SECOP II del sismo)</h2>
-      <div class="fila"><button class="btn" id="btn-secop" type="button">Actualizar desde SECOP II</button>
-        <button class="btn btn-sec" id="btn-sincronizar" type="button" title="Sin internet: vuelve a leer la última copia guardada">Releer copia guardada</button></div>
+      <div class="fila"><button class="btn" id="btn-secop" type="button" data-permiso="sincronizar_proyectos">Actualizar desde SECOP II</button>
+        <button class="btn btn-sec" id="btn-sincronizar" type="button" data-permiso="sincronizar_proyectos" title="Sin internet: vuelve a leer la última copia guardada">Releer copia guardada</button></div>
     </div>
     <p class="muted" id="fuente-proyectos" style="margin:6px 0 10px"></p>
     <form class="filtros" id="f-proyectos" autocomplete="off">
       <div><label for="fp-rubro">Rubro</label><select id="fp-rubro"><option value="">Todos</option></select></div>
       <div><label for="fp-depto">Departamento</label><select id="fp-depto"><option value="">Todos</option></select></div>
+      <div><label for="fp-grupo">Grupo</label><select id="fp-grupo"><option value="">Todos</option><option value="GOBIERNO">Gobierno territorial</option><option value="NACION">Nación</option></select></div>
       <div><label for="fp-relacion">Relación con el sismo</label><select id="fp-relacion"><option value="">Todas</option><option value="DIRECTA">Directa (lo nombra)</option><option value="PROBABLE">Probable (calamidad en zona afectada)</option></select></div>
       <div style="flex:1;min-width:220px"><label for="fp-q">Buscar</label><input id="fp-q" maxlength="100" placeholder="Entidad, municipio, referencia o palabra"></div>
       <label class="chk"><input type="checkbox" id="fp-abiertos"> Solo abiertos</label>
@@ -47,6 +51,7 @@
     <div class="fila" style="justify-content:space-between">
       <h2 style="margin:0">Cadena de eventos</h2>
       <form class="filtros" id="f-eventos" style="margin:0">
+        <div><label for="fe-grupo">Grupo</label><select id="fe-grupo"><option value="">Todos</option><option value="GOBIERNO">Gobierno territorial</option><option value="NACION">Nación</option><option value="PROVEEDOR">Proveedores</option></select></div>
         <div><label for="fe-ledger">Etapa (evento del ledger)</label><select id="fe-ledger"><option value="">Todas</option></select></div>
         <div><label for="fe-entidad">Entidad</label><input id="fe-entidad" maxlength="80" placeholder="proyecto:CO1.REQ.… o rubro:SALUD"></div>
       </form>
@@ -54,10 +59,23 @@
     <p class="muted" id="conteo-eventos" style="margin:6px 0 10px"></p>
     <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
   </section>
+  <section class="panel" id="panel-miembros" hidden>
+    <h2>Grupos y permisos</h2>
+    <p class="muted" style="margin-bottom:10px">Cada usuario es de un grupo y solo puede hacer lo de su grupo; sin grupo, solo consulta. Un administrador o la Nación ponen a cada quien en su grupo (a la Nación solo la cambia un administrador).</p>
+    <form class="filtros" id="f-miembro" autocomplete="off">
+      <div style="flex:1;min-width:240px"><label for="mb-email">Correo con el que entra a la plataforma</label><input id="mb-email" type="email" required maxlength="190" placeholder="persona@entidad.gov.co"></div>
+      <div><label for="mb-grupo">Grupo</label><select id="mb-grupo"><option value="GOBIERNO">Gobierno territorial</option><option value="NACION">Nación</option><option value="PROVEEDOR">Proveedores</option></select></div>
+      <div><button class="btn" type="submit">Asignar</button></div>
+    </form>
+    <div class="det" style="margin-top:10px">
+      <div><h3>Miembros</h3><div class="tabla-wrap"><table><thead><tr><th>Correo</th><th>Grupo</th><th>Asignado por</th><th></th></tr></thead><tbody id="t-miembros"></tbody></table></div></div>
+      <div><h3>Qué puede hacer cada grupo</h3><div class="tabla-wrap"><table><thead><tr><th>Acción</th><th>Grupos</th></tr></thead><tbody id="t-permisos"></tbody></table></div></div>
+    </div>
+  </section>
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213b"></script>
-<script src="/static/libro.js?v=20261213b"></script>
+<script src="/static/cupos_comun.js?v=20261213c"></script>
+<script src="/static/libro.js?v=20261213c"></script>
 </body>
 </html>

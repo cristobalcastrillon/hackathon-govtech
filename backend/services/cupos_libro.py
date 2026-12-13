@@ -17,7 +17,13 @@ rubro y la versión de las reglas; si cambia en SECOP (fase, adjudicación, valo
 un PROYECTO_ACTUALIZADO con lo que cambió. Una reserva puede apuntar a un proyecto: toma
 su rubro y municipio, y no puede pasar el precio base del proceso.
 
-Almacenamiento: SQLite (tabla `cupos_eventos`). Es el mismo modelo de eventos que
+Grupos: GOBIERNO (alcaldías y gobernaciones), NACION (UNGRD, Fondo Milagro, ministerios) y
+PROVEEDOR. Cada usuario pertenece a uno (tabla `cupos_grupos`, con historia) y cada evento que
+escribe lleva `grupo_actor`. Los proyectos toman su grupo del orden de la entidad en SECOP II
+(Nacional → NACION; Territorial o Corporación Autónoma → GOBIERNO). `PERMISOS` dice qué
+operación puede hacer cada grupo; la capa web lo hace cumplir.
+
+Almacenamiento: SQLite (tablas `cupos_eventos` y `cupos_grupos`). Es el mismo modelo de eventos que
 `outbox_events` de la guía, para pasarlo a PostgreSQL sin cambiar la lógica.
 """
 
@@ -74,6 +80,57 @@ MOTIVO_RECALCULO = {
     "NECESIDAD_VERIFICADA": "Cambió una necesidad verificada",
     "PARAMETROS": "Cambiaron los parámetros del motor",
 }
+
+# Los tres grupos de la plataforma (propuesta para el vocabulario canónico de AGENTS §7).
+GOBIERNO, NACION, PROVEEDOR = "GOBIERNO", "NACION", "PROVEEDOR"
+GRUPOS = {
+    GOBIERNO: {
+        "nombre": "Gobierno territorial",
+        "quienes": "Alcaldías y gobernaciones",
+        "hace": "Publica proyectos, reporta necesidades y propone el rubro de sus proyectos",
+    },
+    NACION: {
+        "nombre": "Nación",
+        "quienes": "UNGRD, Fondo Milagro y ministerios",
+        "hace": "Pone la plata, aprueba topes, verifica necesidades, reserva cupo y trae SECOP II",
+    },
+    PROVEEDOR: {
+        "nombre": "Proveedores",
+        "quienes": "Empresas que contratan con el Estado",
+        "hace": "Consultan proyectos; la postulación a proyectos llega en el siguiente paso",
+    },
+}
+# Qué operación del libro puede hacer cada grupo. Lo que no está aquí lo hace solo un administrador.
+PERMISOS: dict[str, set[str]] = {
+    "aportar": {NACION},
+    "retirar": {NACION},
+    "aprobar_propuesta": {NACION},
+    "fijar_manual": {NACION},
+    "fijar_parametros": {NACION},
+    "registrar_necesidad": {GOBIERNO, NACION},
+    "verificar_necesidad": {NACION},
+    "reservar": {NACION},
+    "cerrar_reserva": {NACION},
+    "sincronizar_proyectos": {NACION},
+    "reclasificar_proyecto": {GOBIERNO, NACION},
+    "asignar_grupo": {NACION},
+}
+_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,120}\.[^@\s]{2,}$")
+
+
+def grupo_de_orden(orden: str | None) -> str | None:
+    """Grupo de una entidad según el orden que publica SECOP II."""
+    o = pr.normalizar(orden)
+    if o == "NACIONAL":
+        return NACION
+    if o in ("TERRITORIAL", "CORPORACION AUTONOMA"):
+        return GOBIERNO
+    return None
+
+
+def permisos_de(grupo: str | None, admin: bool = False) -> dict[str, bool]:
+    return {op: admin or (grupo in grupos) for op, grupos in PERMISOS.items()} | {"nuevo_libro": admin}
+
 
 # Campos de un proyecto que se guardan, y los que se siguen para registrar cambios.
 CAMPOS_PROYECTO = (
@@ -422,6 +479,7 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
     elif tipo == "PROYECTO_REGISTRADO":
         estado["proyectos"][p["proyecto_id"]] = {
             **p["proyecto"],
+            "grupo": grupo_de_orden(p["proyecto"].get("entidad_orden")),
             "clasificacion": p["clasificacion"],
             "rubro_id": p["clasificacion"]["rubro_id"],
             "reclasificado": None,
@@ -466,8 +524,11 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
     estado["hash"] = ev["hash"]
 
 
-def entidades_de(ev: dict) -> set[str]:
-    """Entidades que toca un evento ("rubro:SALUD", "proyecto:CO1.REQ.1"…), para su historia."""
+def entidades_de(ev: dict, grupo_proyecto: dict[str, str | None] | None = None) -> set[str]:
+    """Entidades que toca un evento ("rubro:SALUD", "proyecto:CO1.REQ.1", "grupo:NACION"…), para su historia.
+
+    El grupo de un evento es el de quien lo escribió (`grupo_actor`) y el del proyecto que toca.
+    """
     p = ev["payload"]
     claves = (
         ("rubro", "rubro_id"),
@@ -481,6 +542,12 @@ def entidades_de(ev: dict) -> set[str]:
         refs.add(f"rubro:{p['antes']}")
     if (p.get("clasificacion") or {}).get("rubro_id"):
         refs.add(f"rubro:{p['clasificacion']['rubro_id']}")
+    grupos = {p.get("grupo_actor")}
+    if ev["tipo"] == "PROYECTO_REGISTRADO":
+        grupos.add(grupo_de_orden(p["proyecto"].get("entidad_orden")))
+    elif p.get("proyecto_id") and grupo_proyecto:
+        grupos.add(grupo_proyecto.get(p["proyecto_id"]))
+    refs |= {f"grupo:{g}" for g in grupos if g}
     return refs
 
 
@@ -608,6 +675,13 @@ def construir_vista(estado: dict) -> dict:
         x["precio_base"] += proy["precio_base"]
         x["reservado"] += reservado_proyecto.get(proy["proyecto_id"], 0)
     vacio = {"n": 0, "abiertos": 0, "precio_base": 0, "reservado": 0}
+    por_grupo = {g: {"n": 0, "precio_base": 0, "reservado": 0} for g in GRUPOS}
+    for proy in estado["proyectos"].values():
+        if proy.get("grupo") in por_grupo:
+            x = por_grupo[proy["grupo"]]
+            x["n"] += 1
+            x["precio_base"] += proy["precio_base"]
+            x["reservado"] += reservado_proyecto.get(proy["proyecto_id"], 0)
 
     rubros = []
     max_cambio = 0.0
@@ -715,6 +789,7 @@ def construir_vista(estado: dict) -> dict:
             "con_reserva": len(reservado_proyecto),
             "fuente": estado["fuente_proyectos"],
             "ultima_sincronizacion": estado["ultima_sincronizacion"],
+            "por_grupo": por_grupo,
         },
         "rubros": rubros,
         "recalculo": {"sugerido": sugerido, "cambio_max_pp": max_cambio, "motivos": motivos},
@@ -752,7 +827,16 @@ CREATE TABLE IF NOT EXISTS cupos_eventos (
     prev_hash   TEXT    NOT NULL,
     hash        TEXT    NOT NULL UNIQUE,
     UNIQUE (libro, seq)
-)
+);
+-- Quién pertenece a qué grupo. Solo se agregan filas: la vigente es la última por correo.
+CREATE TABLE IF NOT EXISTS cupos_grupos (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    email        TEXT    NOT NULL,
+    grupo        TEXT,
+    asignado_por TEXT    NOT NULL,
+    creado       TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cupos_grupos_email ON cupos_grupos (email, id);
 """
 
 
@@ -775,8 +859,9 @@ class Libro:
         self.exigir_doble_validacion = exigir_doble_validacion
         self._candado = threading.RLock()
         self.ruta_db.parent.mkdir(parents=True, exist_ok=True)
+        self._grupo_actual: str | None = None
         with self._conectar() as conn:
-            conn.execute(_ESQUEMA)
+            conn.executescript(_ESQUEMA)
 
     # -- infraestructura
     def _conectar(self) -> sqlite3.Connection:
@@ -805,6 +890,8 @@ class Libro:
         return fila["hash"] if fila else HASH_CERO
 
     def _escribir(self, conn, estado: dict, libro: int, tipo: str, payload: dict, usuario: str) -> dict:
+        if self._grupo_actual and "grupo_actor" not in payload:
+            payload["grupo_actor"] = self._grupo_actual
         ev = {
             "libro": libro,
             "seq": estado["seq"] + 1 if estado["libro"] == libro else 1,
@@ -847,10 +934,11 @@ class Libro:
                 raise ErrorCupo("NOT_FOUND", "No hay escenario de demostración configurado")
             guion = json.loads(self.ruta_demo.read_text(encoding="utf-8"))
             for paso in guion["operaciones"]:
-                datos = {k: v for k, v in paso.items() if k not in ("op", "usuario")}
+                datos = {k: v for k, v in paso.items() if k not in ("op", "usuario", "grupo")}
                 quien = paso.get("usuario", "escenario-demo")
                 for tipo, payload in self._preparar(paso["op"], estado, datos, quien):
                     payload["simulado"] = True
+                    payload["grupo_actor"] = paso.get("grupo", NACION)
                     self._escribir(conn, estado, libro, tipo, payload, quien)
         return estado
 
@@ -859,6 +947,7 @@ class Libro:
         with self._candado, self._conectar() as conn:
             self._escritos = []
             conn.execute("BEGIN IMMEDIATE")
+            self._grupo_actual = self._grupo_en(conn, usuario)
             try:
                 if operacion == "nuevo_libro":
                     estado = self._abrir_libro(conn, usuario, datos.get("escenario", "base"))
@@ -870,6 +959,8 @@ class Libro:
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
+            finally:
+                self._grupo_actual = None
             # Si el libro se abrió en esta misma llamada, lo que trajo al abrirse (p. ej. los proyectos)
             # también se escribió ahora; solo se omite el evento de apertura.
             escritos = [t for t in self._escritos if t != "ESTADO_INICIAL"]
@@ -914,6 +1005,7 @@ class Libro:
         tipo_ledger: str | None = None,
         entidad: str | set[str] | None = None,
         excluir: set[str] | None = None,
+        grupo: str | None = None,
     ) -> dict:
         """Eventos del libro, del más reciente al más antiguo, con filtros opcionales.
 
@@ -926,18 +1018,29 @@ class Libro:
         with self._conectar() as conn:
             libro = libro or self._libro_actual(conn)
             filas = conn.execute("SELECT * FROM cupos_eventos WHERE libro = ? ORDER BY seq DESC", (libro,)).fetchall()
+        todos = [self._fila_a_evento(f) for f in filas]
+        grupo_proyecto = {
+            e["payload"]["proyecto_id"]: grupo_de_orden(e["payload"]["proyecto"].get("entidad_orden"))
+            for e in todos
+            if e["tipo"] == "PROYECTO_REGISTRADO"
+        }
         eventos, total = [], 0
         por_tipo: dict[str, int] = {}
         por_ledger: dict[str, int] = {}
-        for f in filas:
-            ev = self._fila_a_evento(f)
+        por_grupo: dict[str, int] = dict.fromkeys(GRUPOS, 0)
+        for ev in todos:
+            refs = entidades_de(ev, grupo_proyecto)
+            for g in GRUPOS:
+                por_grupo[g] += f"grupo:{g}" in refs
             por_tipo[ev["tipo"]] = por_tipo.get(ev["tipo"], 0) + 1
             por_ledger[ev["tipo_ledger"]] = por_ledger.get(ev["tipo_ledger"], 0) + 1
             if (tipo and ev["tipo"] != tipo) or (tipo_ledger and ev["tipo_ledger"] != tipo_ledger):
                 continue
             if ev["tipo"] in excluir:
                 continue
-            if entidades and not (entidades & entidades_de(ev)):
+            if entidades and not (entidades & refs):
+                continue
+            if grupo and f"grupo:{grupo}" not in refs:
                 continue
             total += 1
             if len(eventos) < limite:
@@ -950,6 +1053,7 @@ class Libro:
             "total_filtrado": total,
             "conteo_por_tipo": por_tipo,
             "conteo_por_ledger": por_ledger,
+            "conteo_por_grupo": por_grupo,
             "verificacion": self.verificar_cadena(),
         }
 
@@ -959,6 +1063,7 @@ class Libro:
         departamento: str | None = None,
         municipio: str | None = None,
         relacion: str | None = None,
+        grupo: str | None = None,
         abierto: bool | None = None,
         texto: str | None = None,
         limite: int = 100,
@@ -969,13 +1074,17 @@ class Libro:
         reservado = _reservado_por_proyecto(estado)
         buscado = pr.normalizar(texto) if texto else ""
         todos = sorted(estado["proyectos"].values(), key=lambda p: (-p["precio_base"], p["proyecto_id"]))
-        facetas = {"rubros": {}, "departamentos": {}}
+        facetas = {"rubros": {}, "departamentos": {}, "grupos": {}}
         elegidos = []
         for p in todos:
             clave_rubro = p["rubro_id"] or "SIN_CLASIFICAR"
             facetas["rubros"][clave_rubro] = facetas["rubros"].get(clave_rubro, 0) + 1
             depto = p["departamento"] or "No Definido"
             facetas["departamentos"][depto] = facetas["departamentos"].get(depto, 0) + 1
+            clave_grupo = p.get("grupo") or "SIN_GRUPO"
+            facetas["grupos"][clave_grupo] = facetas["grupos"].get(clave_grupo, 0) + 1
+            if grupo and clave_grupo != grupo:
+                continue
             if rubro and clave_rubro != rubro:
                 continue
             if departamento and depto != departamento:
@@ -997,6 +1106,7 @@ class Libro:
             {
                 **{k: p[k] for k in CAMPOS_PROYECTO if k not in ("lat", "lon")},
                 "rubro_id": p["rubro_id"],
+                "grupo": p.get("grupo"),
                 "confianza": p["clasificacion"]["confianza"],
                 "reclasificado": bool(p["reclasificado"]),
                 "reservado": reservado.get(p["proyecto_id"], 0),
@@ -1073,6 +1183,43 @@ class Libro:
 
     def fijar_parametros(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("fijar_parametros", datos, usuario)
+
+    # -- grupos
+    @staticmethod
+    def _grupo_en(conn, email: str | None) -> str | None:
+        fila = conn.execute(
+            "SELECT grupo FROM cupos_grupos WHERE email = ? ORDER BY id DESC LIMIT 1", (str(email or "").lower(),)
+        ).fetchone()
+        return fila["grupo"] if fila else None
+
+    def grupo_de(self, email: str | None) -> str | None:
+        with self._conectar() as conn:
+            return self._grupo_en(conn, email)
+
+    def miembros(self) -> list[dict]:
+        """Miembros vigentes de cada grupo (el último cambio por correo; los retirados no salen)."""
+        with self._conectar() as conn:
+            filas = conn.execute(
+                "SELECT g.email, g.grupo, g.asignado_por, g.creado FROM cupos_grupos g"
+                " JOIN (SELECT email, MAX(id) AS id FROM cupos_grupos GROUP BY email) u ON u.id = g.id"
+                " WHERE g.grupo IS NOT NULL ORDER BY g.grupo, g.email"
+            ).fetchall()
+        return [dict(f) for f in filas]
+
+    def asignar_grupo(self, email: str, grupo: str | None, asignado_por: str) -> list[dict]:
+        """Pone (o quita, con grupo None) a un usuario en un grupo. Queda la historia en la tabla."""
+        email = str(email or "").strip().lower()
+        if not _EMAIL.match(email):
+            raise ErrorCupo("VALIDATION", "Correo inválido")
+        if grupo is not None and grupo not in GRUPOS:
+            raise ErrorCupo("VALIDATION", f"Grupo inválido: {grupo}", {"grupos": list(GRUPOS)})
+        asignado_por = _texto(asignado_por, "usuario", minimo=1, maximo=120)
+        with self._candado, self._conectar() as conn:
+            conn.execute(
+                "INSERT INTO cupos_grupos (email, grupo, asignado_por, creado) VALUES (?, ?, ?, ?)",
+                (email, grupo, asignado_por, _ahora()),
+            )
+        return self.miembros()
 
     def sincronizar_proyectos(self, usuario: str, ruta: str | Path | None = None) -> dict:
         """Registra lo nuevo o cambiado del archivo de proyectos. Con `ruta`, ese archivo pasa a ser

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cupos por rubro — CumplimientoPRO</title>
-<link rel="stylesheet" href="/static/cupos.css?v=20261213a">
+<link rel="stylesheet" href="/static/cupos.css?v=20261213c">
 </head>
 <body>
 <header class="topbar">
@@ -13,7 +13,7 @@
 </header>
 
 <main class="page">
-  <h1>Cupos por rubro <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span></h1>
+  <h1>Cupos por rubro <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span><span id="b-grupo" class="badge" hidden></span></h1>
   <p class="sub" id="subtitulo">Cargando…</p>
 
   <section class="cards" id="tarjetas" aria-label="Totales"></section>
@@ -64,7 +64,7 @@
         <label for="ap-monto">Monto en millones de pesos</label>
         <input id="ap-monto" inputmode="decimal" placeholder="Ej. 2000000 = 2 billones" required>
         <div id="ap-motivo-wrap" hidden><label for="ap-motivo">Motivo del retiro</label><input id="ap-motivo" maxlength="500"></div>
-        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Registrar</button>
+        <div class="fila" style="margin-top:12px"><button data-permiso="aportar" class="btn" type="submit">Registrar</button>
           <span class="muted">Los topes se ajustan con los % vigentes; la propuesta nueva espera aprobación.</span></div>
       </form>
     </section>
@@ -81,7 +81,7 @@
           <div><label for="rs-nit">NIT del proveedor (opcional)</label><input id="rs-nit" inputmode="numeric" placeholder="900123456"></div>
           <div><label for="rs-mpio">Municipio DIVIPOLA (opcional)</label><input id="rs-mpio" inputmode="numeric" maxlength="5" placeholder="27001"></div>
         </div>
-        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Reservar</button>
+        <div class="fila" style="margin-top:12px"><button data-permiso="reservar" class="btn" type="submit">Reservar</button>
           <span class="muted" id="rs-ayuda">Si supera el disponible, el sistema la bloquea antes de comprometer plata.</span></div>
       </form>
     </section>
@@ -97,7 +97,7 @@
           <div><label for="nd-mpio">Municipio DIVIPOLA (opcional)</label><input id="nd-mpio" inputmode="numeric" maxlength="5"></div>
           <div><label for="nd-desc">Descripción</label><input id="nd-desc" maxlength="300" required placeholder="Ej. 80 viviendas más en El Cairo"></div>
         </div>
-        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Registrar como pendiente</button>
+        <div class="fila" style="margin-top:12px"><button data-permiso="registrar_necesidad" class="btn" type="submit">Registrar como pendiente</button>
           <span class="muted">Solo cuenta cuando la UNGRD la verifica.</span></div>
       </form>
       <div id="l-necesidades" style="margin-top:12px"></div>
@@ -116,7 +116,7 @@
         <p class="muted" style="margin-top:8px"><b>Piso</b>: % mínimo del total garantizado al rubro (útil para P1 humanitarios como salud y agua). <b>Fase</b>: % de la necesidad que se busca cubrir en este horizonte (100 = toda).</p>
         <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Piso % total</th><th class="n">Fase %</th></tr></thead><tbody id="t-parametros"></tbody></table></div>
         <label for="pm-motivo">Motivo del cambio</label><input id="pm-motivo" maxlength="500" required placeholder="Ej. Proteger salud y agua en la fase humanitaria">
-        <div class="fila" style="margin-top:12px"><button class="btn" type="submit">Guardar parámetros</button>
+        <div class="fila" style="margin-top:12px"><button data-permiso="fijar_parametros" class="btn" type="submit">Guardar parámetros</button>
           <span class="muted">Cambia solo la propuesta, no los topes vigentes.</span></div>
       </form>
     </section>
@@ -128,7 +128,7 @@
         <div class="pcts" id="manual-pcts" style="margin-top:10px"></div>
         <div class="suma" id="manual-suma"></div>
         <label for="mn-motivo">Motivo</label><input id="mn-motivo" maxlength="500" required placeholder="Ej. Acta del comité fiduciario n.º 12">
-        <div class="fila" style="margin-top:12px"><button class="btn btn-sec" type="submit">Aplicar ajuste manual</button>
+        <div class="fila" style="margin-top:12px"><button data-permiso="fijar_manual" class="btn btn-sec" type="submit">Aplicar ajuste manual</button>
           <span class="muted">Si un rubro queda por debajo de lo obligado pasa a FROZEN_DEFICIT; los contratos firmados no se tocan.</span></div>
       </form>
     </section>
@@ -153,8 +153,8 @@
     <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
     <details style="margin-top:14px"><summary>Abrir un libro nuevo</summary>
       <p class="muted" style="margin:8px 0">El libro actual no se borra: queda guardado y encadenado. El escenario demo agrega operaciones <b>simuladas</b> sobre los datos reales.</p>
-      <div class="fila"><button class="btn btn-sec" type="button" data-libro="base">Libro nuevo con los datos base</button>
-        <button class="btn btn-am" type="button" data-libro="demo">Libro nuevo con el escenario demo</button></div>
+      <div class="fila"><button class="btn btn-sec" type="button" data-libro="base" data-permiso="nuevo_libro">Libro nuevo con los datos base</button>
+        <button class="btn btn-am" type="button" data-libro="demo" data-permiso="nuevo_libro">Libro nuevo con el escenario demo</button></div>
     </details>
   </section>
 
@@ -164,7 +164,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213b"></script>
-<script src="/static/cupos.js?v=20261213a"></script>
+<script src="/static/cupos_comun.js?v=20261213c"></script>
+<script src="/static/cupos.js?v=20261213c"></script>
 </body>
 </html>

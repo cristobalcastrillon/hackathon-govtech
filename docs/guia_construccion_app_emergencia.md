@@ -280,6 +280,8 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
   * `POST /api/proyectos/actualizar-secop`: baja de datos.gov.co los procesos del sismo y registra en el libro lo nuevo o cambiado, más un evento con el hash de lo descargado.
   * `POST /api/proyectos/sincronizar`: lo mismo sin internet, releyendo la última copia guardada.
   * `POST /api/proyectos/{id}/clasificar`: reclasificación manual de rubro, con motivo.
+  * `GET /api/grupos/yo`, `GET /api/grupos` y `POST /api/grupos`: grupo del usuario (GOBIERNO, NACION o PROVEEDOR), miembros y asignación. Cada ruta de escritura exige el grupo que dice `PERMISOS`; sin grupo, solo consulta (403 `FORBIDDEN`).
+  * `GET /api/proyectos?grupo=` y `GET /api/caps/eventos?grupo=`: separar por grupo.
   * `POST /api/caps/reservas` acepta `proyecto_id`: toma rubro y municipio del proceso y bloquea si se pasa del precio base.
 * `POST /api/docs/extract` — Extractor IA de RUT o Factura PDF/XML.
 * `POST /api/vendors/validate` — Ejecuta tu app de restrictivas + RUES real (`c82u-588k`) + RUB simulado + SECOP II $\to$ devuelve riesgo y cupo máximo del proveedor.

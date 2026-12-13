@@ -209,3 +209,32 @@ def test_sincronizar_con_otro_archivo_lo_deja_vigente(tmp_path, archivo):
     v = libro.sincronizar_proyectos(U, ruta=archivo)  # el libro se abre en esta misma llamada
     assert v["ultima_operacion"]["por_tipo"] == {"PROYECTO_REGISTRADO": 3, "PROYECTOS_SINCRONIZADOS": 1}
     assert libro.nuevo_libro("base", U)["proyectos"]["n"] == 3
+
+
+def test_grupos_en_el_libro(libro):
+    from backend.services.cupos_libro import GOBIERNO, NACION, grupo_de_orden
+
+    assert grupo_de_orden("Nacional") == NACION and grupo_de_orden("Territorial") == GOBIERNO
+    assert grupo_de_orden("Corporación Autónoma") == GOBIERNO and grupo_de_orden(None) is None
+    libro.asignar_grupo("UNGRD@ejemplo.gov.co", NACION, "admin")
+    assert libro.grupo_de("ungrd@ejemplo.gov.co") == NACION
+    v = libro.aportar(
+        {"actor_nombre": "Donante", "tipo_actor": "PRIVADO", "tipo_aporte": "GENERAL", "monto": M},
+        "ungrd@ejemplo.gov.co",
+    )
+    ev = libro.eventos(limite=1)["eventos"][0]
+    assert ev["tipo"] == "APORTE" and ev["payload"]["grupo_actor"] == NACION and v["version"] == ev["seq"]
+    # sin grupo no se marca nada
+    libro.aportar({"actor_nombre": "Donante", "tipo_actor": "PRIVADO", "tipo_aporte": "GENERAL", "monto": M}, U)
+    assert "grupo_actor" not in libro.eventos(limite=1)["eventos"][0]["payload"]
+    # el escenario demo marca quién hace cada paso
+    libro.nuevo_libro("demo", U)
+    pasos = [
+        e
+        for e in libro.eventos(limite=300)["eventos"]
+        if e["payload"].get("simulado") and e["tipo"] != "PROYECTO_REGISTRADO"
+    ]
+    por_tipo = {e["tipo"]: e["payload"].get("grupo_actor") for e in pasos}
+    assert por_tipo["NECESIDAD_REGISTRADA"] == GOBIERNO and por_tipo["NECESIDAD_VERIFICADA"] == NACION
+    assert por_tipo["ASIGNACION"] == NACION
+    assert libro.verificar_cadena()["ok"]
