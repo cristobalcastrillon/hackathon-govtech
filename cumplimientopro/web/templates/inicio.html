@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Inicio — CumplimientoPRO · Control previo del gasto del sismo</title>
+<title>Forseti · Control previo del gasto de la emergencia</title>
 <link rel="stylesheet" href="/static/cupos.css?v=20261213f">
-<link rel="stylesheet" href="/static/inicio.css?v=20261213g">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213h">
 </head>
 <body class="inicio">
 {% set activo = "inicio" %}{% set seccion = "Control previo del gasto" %}{% include "_nav.html" %}
@@ -13,9 +13,9 @@
 <section class="hero">
   <div class="hero-in">
     <div>
-      <div class="eyebrow">Sismo del 10 de agosto de 2026 · Recursos de la emergencia</div>
-      <h1>Cada peso de la emergencia, del aporte al proyecto, en un solo libro.</h1>
-      <p>Alcaldías y gobernaciones, la Nación y los proveedores trabajan sobre la misma cadena: prioridades, topes por rubro, procesos de SECOP II, debida diligencia y postulaciones. Nada se borra; todo se puede verificar.</p>
+      <div class="eyebrow">Sismo del 10 de agosto de 2026</div>
+      <h1>Cada peso de la emergencia llega a donde se necesita.</h1>
+      <p>Forseti revisa el gasto <b>antes</b> de pagar: prioriza lo urgente, verifica a quién se contrata y deja cada decisión en un registro que nadie puede alterar.</p>
       <div class="hero-acciones" id="hero-sesion"><a class="btn-hero" href="/login">Ingresar</a><a class="btn-hero sec" href="/postulacion">Postular mi empresa</a></div>
     </div>
     <aside class="libro-vivo" id="libro-vivo" aria-live="polite">
@@ -27,16 +27,22 @@
 </section>
 
 <main class="page">
-  <section>
-    <h2 class="titulo">¿Cómo desea ver la información?</h2>
-    <p class="sub">Elija una vista. Las tres miran el mismo libro, cada una desde el lugar de quien la usa. Lo que cada grupo puede hacer lo controla el servidor.</p>
-    <div class="roles" id="roles" role="tablist" aria-label="Vistas por rol"></div>
+  <section class="valor" aria-label="Qué hace Forseti">
+    <div class="pilar"><b>Prioriza</b><span>La plata va primero a lo más urgente, con topes por rubro.</span></div>
+    <div class="pilar"><b>Verifica</b><span>Solo contratan empresas que pasan listas, RUES y capacidad.</span></div>
+    <div class="pilar"><b>Rinde cuentas</b><span>Cada paso queda registrado y cualquiera puede comprobarlo.</span></div>
   </section>
 
   <section class="bloque-flujo">
-    <h2 class="titulo">Cómo va el flujo <span class="muted" id="flujo-nota"></span></h2>
+    <h2 class="titulo">Cómo funciona <span class="muted" id="flujo-nota"></span></h2>
     <ol class="flujo" id="flujo"></ol>
     <div class="riel" id="riel"></div>
+  </section>
+
+  <section class="bloque-roles">
+    <h2 class="titulo">Entre según su rol</h2>
+    <p class="sub">Los tres ven los mismos datos; cada uno puede actuar en lo suyo.</p>
+    <div class="roles" id="roles" role="tablist" aria-label="Vistas por rol"></div>
   </section>
 
   <section id="vista" class="vista" hidden></section>
@@ -45,6 +51,6 @@
 
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213f"></script>
-<script src="/static/inicio.js?v=20261213g"></script>
+<script src="/static/inicio.js?v=20261213h"></script>
 </body>
 </html>

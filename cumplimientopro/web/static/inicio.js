@@ -74,17 +74,17 @@ function pintarHeroe() {
   const tot = Object.values(L.por_ledger).reduce((a, b) => a + b, 0) || 1;
   const tipos = Object.entries(L.por_ledger).sort((a, b) => b[1] - a[1]);
   $("libro-vivo").innerHTML = `
-    <div class="lv-cab"><span class="pulso${L.cadena_ok ? "" : " mal"}"></span> Libro mayor en vivo · ${L.cadena_ok ? "cadena íntegra" : "cadena rota"}</div>
-    <div class="lv-num">${n0(L.eventos)} <small>eventos encadenados con SHA-256</small></div>
+    <div class="lv-cab"><span class="pulso${L.cadena_ok ? "" : " mal"}"></span> Registro en vivo · ${L.cadena_ok ? "cadena íntegra" : "cadena rota"}</div>
+    <div class="lv-num">${n0(L.eventos)} <small>decisiones registradas, imposibles de alterar</small></div>
     <div class="lv-hash">cabeza ${esc(L.hash_cabeza)}… · último evento ${esc(hace(L.ultimo_evento))}</div>
     <div class="lv-tipos">${tipos.map(([t, n]) => `<span style="width:${Math.max(1.5, (100 * n) / tot)}%;background:${COLOR_LEDGER[t] || "#94a3b8"}" title="${esc(t)}: ${n0(n)}"></span>`).join("")}</div>
     <div class="lv-ley">${tipos.map(([t, n]) => `<span><i style="background:${COLOR_LEDGER[t] || "#94a3b8"}"></i>${esc(NOMBRE_LEDGER[t] || t)} ${n0(n)}</span>`).join("")}</div>`;
   const P = D.presupuesto;
   $("hero-kpis").innerHTML = [
-    [cifra(P.total), `para la emergencia, de ${P.actores} aportantes`],
-    [cifra(P.necesidad), `de necesidad; comprometido ${pct(P.cobertura_pct)}`],
-    [n0(D.proyectos.n), `procesos de SECOP II del sismo · ${n0(D.proyectos.abiertos)} abiertos`],
-    [n0(D.proveedores.evaluados), `empresas con debida diligencia · ${n0(D.proveedores.postulaciones)} postulaciones`],
+    [cifra(P.total), "recursos de la emergencia"],
+    [cifra(P.necesidad), "de necesidad reportada"],
+    [n0(D.proyectos.n), "proyectos en SECOP II"],
+    [n0(D.proveedores.evaluados), "empresas verificadas"],
   ]
     .map(([b, t]) => `<div class="hk"><b>${b}</b><span>${esc(t)}</span></div>`)
     .join("");
@@ -134,42 +134,43 @@ function elegir(g, desplazar) {
 
 /* ── Flujo ─────────────────────────────────────────────────────── */
 function etapas() {
-  const P = D.presupuesto, R = D.proyectos, V = D.proveedores, N = D.necesidades;
-  const p1 = D.rubros.filter((r) => r.banda === "P1").length;
-  const sinc = R.ultima_sincronizacion;
+  const P = D.presupuesto, R = D.proyectos, V = D.proveedores;
+  const peor = (...e) => (e.includes("marcha") ? "marcha" : "listo");
   return [
-    { n: 1, t: "Aportes", q: ["NACION"], href: "/cupos", est: P.total > 0 ? "listo" : "marcha", dato: `${cifra(P.total)} de ${P.actores} aportantes` },
-    { n: 2, t: "Necesidades", q: ["GOBIERNO", "NACION"], href: "/cupos", est: N.pendientes ? "marcha" : "listo", dato: `${D.rubros.length} rubros · ${cifra(P.necesidad)}${N.total ? ` · ${n0(N.pendientes)} por verificar` : ""}` },
-    { n: 3, t: "Topes por rubro", q: ["NACION"], href: "/cupos", est: D.recalculo.sugerido ? "marcha" : "listo", estTxt: D.recalculo.sugerido ? "Recálculo sugerido" : null, dato: `${p1} rubros en prioridad P1 · motor difuso` },
-    { n: 4, t: "Procesos SECOP II", q: ["GOBIERNO", "NACION"], href: "/libro", est: R.n ? "listo" : "marcha", dato: `${n0(R.n)} procesos · ${n0(R.abiertos)} abiertos${sinc ? ` · sincronizado ${hace(sinc.creado)}` : ""}` },
-    { n: 5, t: "Debida diligencia", q: ["PROVEEDOR", "NACION"], href: "/macheo", est: V.evaluados ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas", dato: `${n0(V.evaluados)} empresas · ${n0(V.habilitados)} habilitadas` },
-    { n: 6, t: "Macheo y postulación", q: ["PROVEEDOR", "GOBIERNO"], href: "/macheo", est: V.postulaciones ? "listo" : "marcha", dato: `${D.grupos_proyectos.length} grupos de proyectos · ${n0(V.postulaciones)} postulaciones` },
-    { n: 7, t: "Reserva de cupo", q: ["NACION"], href: "/cupos", est: D.reservas.n ? "listo" : "marcha", dato: `${n0(D.reservas.n)} reservas · ${cifra(D.reservas.monto)}` },
-    { n: 8, t: "Factura, recibido y satélite", q: [], href: null, est: "proximo", dato: "Siguientes bloques: precios, factura DIAN, Dynamic World y blockchain" },
+    { n: 1, t: "Priorizar", d: "Aportes, necesidades y topes por rubro", q: ["NACION", "GOBIERNO"], href: "/cupos",
+      est: peor(P.total > 0 ? "listo" : "marcha", D.recalculo.sugerido ? "marcha" : "listo"), estTxt: D.recalculo.sugerido ? "Recálculo sugerido" : null,
+      dato: `${cifra(P.total)} en ${D.rubros.length} rubros` },
+    { n: 2, t: "Publicar proyectos", d: "Procesos del sismo en SECOP II", q: ["GOBIERNO", "NACION"], href: "/libro",
+      est: R.n ? "listo" : "marcha", dato: `${n0(R.n)} procesos · ${n0(R.abiertos)} abiertos` },
+    { n: 3, t: "Verificar proveedores", d: "Debida diligencia y proyectos que les encajan", q: ["PROVEEDOR", "NACION"], href: "/macheo",
+      est: V.evaluados ? "listo" : "marcha", estTxt: V.evaluados ? null : "Esperando empresas",
+      dato: `${n0(V.evaluados)} empresas · ${n0(V.postulaciones)} postulaciones` },
+    { n: 4, t: "Reservar y pagar", d: "Cupo reservado; factura y entrega verificadas", q: ["NACION"], href: "/cupos",
+      est: D.reservas.n ? "listo" : "marcha", dato: `${n0(D.reservas.n)} reservas · ${cifra(D.reservas.monto)}` },
   ];
 }
 
 function pintarFlujo() {
-  const EST = { listo: "Listo", marcha: "En marcha", proximo: "Próximo bloque" };
+  const EST = { listo: "Listo", marcha: "En marcha" };
   const lista = etapas();
   const f = $("flujo");
   f.className = "flujo" + (VISTA ? ` filtrado v-${VISTA}` : "");
   f.innerHTML = lista
     .map((e) => {
       const dentro = `<div class="nodo">${e.est === "listo" ? "✓" : e.n}</div>
-        <div class="txt"><h4>${e.n}. ${esc(e.t)}</h4>
-        <div class="quien">${e.q.map(chipGrupoCorto).join("")}</div>
+        <div class="txt"><h4>${esc(e.t)}</h4>
+        <div class="desc">${esc(e.d)}</div>
         <div class="dato">${esc(e.dato)}</div>
-        <div class="est">${esc(e.estTxt || EST[e.est])}</div></div>`;
-      return `<li class="paso-f ${e.est}${VISTA && e.q.includes(VISTA) ? " mio" : ""}">${e.href ? `<a href="${e.href}">${dentro}</a>` : `<div>${dentro}</div>`}</li>`;
+        <div class="quien">${e.q.map(chipGrupoCorto).join("")}<span class="est">${esc(e.estTxt || EST[e.est])}</span></div></div>`;
+      return `<li class="paso-f ${e.est}${VISTA && e.q.includes(VISTA) ? " mio" : ""}"><a href="${e.href}">${dentro}</a></li>`;
     })
     .join("");
   const listos = lista.filter((e) => e.est === "listo").length;
-  $("flujo-nota").textContent = `· ${listos} de ${lista.length} etapas andando${VISTA ? " · resaltadas las de " + D.grupos[VISTA].nombre.toLowerCase() : ""}`;
+  $("flujo-nota").textContent = `· ${listos} de ${lista.length} pasos andando`;
   const L = D.libro;
-  $("riel").innerHTML = `${ICO_ACCION.escudo}<span>Cada etapa deja un evento en el <b>libro mayor</b>: ${n0(L.eventos)} eventos, cada uno con el hash del anterior.</span>
-    <span>Cadena: <span class="${L.cadena_ok ? "ok" : "mal"}">${L.cadena_ok ? "íntegra ✓" : "rota ✗"}</span></span><span>cabeza <code>${esc(L.hash_cabeza)}…</code></span>
-    <a href="/libro" style="color:var(--amarillo);font-weight:700;margin-left:auto">Abrir el libro →</a>`;
+  $("riel").innerHTML = `${ICO_ACCION.escudo}<span>Todo queda en el <b>libro mayor</b>: ${n0(L.eventos)} registros encadenados.</span>
+    <span>Cadena <span class="${L.cadena_ok ? "ok" : "mal"}">${L.cadena_ok ? "íntegra ✓" : "rota ✗"}</span></span>
+    <a href="/libro" style="color:var(--amarillo);font-weight:700;margin-left:auto">Comprobarlo →</a>`;
 }
 
 /* ── Piezas de las vistas ──────────────────────────────────────── */
@@ -351,7 +352,7 @@ function pintarVista() {
   if (!VISTA) {
     v.hidden = false;
     v.className = "elige";
-    v.innerHTML = "Elija arriba cómo quiere ver la información: como Gobierno territorial, como Nación o como Proveedor.";
+    v.innerHTML = "Elija arriba su rol para ver sus cifras y lo que puede hacer.";
     return;
   }
   v.hidden = false;

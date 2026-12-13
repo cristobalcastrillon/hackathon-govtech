@@ -54,7 +54,7 @@
 
 /* Flujo */
 .bloque-flujo{margin-top:26px}
-.flujo{list-style:none;display:grid;grid-template-columns:repeat(8,1fr);margin-top:14px;background:#fff;border-radius:18px;padding:22px 14px 18px;box-shadow:0 1px 4px rgba(15,23,42,.07)}
+.flujo{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px;background:#fff;border-radius:18px;padding:22px 14px 18px;box-shadow:0 1px 4px rgba(15,23,42,.07)}
 .paso-f{position:relative;padding:0 8px;transition:opacity .2s}
 .paso-f::after{content:"";position:absolute;top:17px;left:50px;right:-6px;height:3px;border-radius:2px;background:var(--brd)}
 .paso-f:last-child::after{display:none}
@@ -145,7 +145,7 @@
 .btn-c.sec{background:#fff;color:var(--c);border:1px solid var(--c)}
 .elige{border:2px dashed var(--brd);border-radius:18px;padding:26px;text-align:center;color:var(--gris);margin-top:26px}
 .pie{font-size:12px;margin-top:18px}
-@media (max-width:1100px){.flujo{grid-template-columns:repeat(4,1fr);row-gap:22px}.paso-f:nth-child(4)::after{display:none}}
+@media (max-width:1100px){.flujo{grid-template-columns:repeat(2,1fr);row-gap:22px}.paso-f:nth-child(2)::after{display:none}}
 @media (max-width:900px){
   .hero-in{grid-template-columns:1fr}.hero h1{font-size:25px}.hero-kpis{grid-template-columns:repeat(2,1fr)}
   .roles{grid-template-columns:1fr}.rol p{min-height:0}.dos{grid-template-columns:1fr}.pasos3{grid-template-columns:1fr}
@@ -158,3 +158,18 @@
   .kpis-v{grid-template-columns:repeat(2,1fr)}.kv .v{font-size:19px}.kv{padding:10px 12px}
   .barras .fb{grid-template-columns:100px 1fr 64px}
 }
+
+/* Propuesta de valor y flujo en 4 pasos */
+.valor{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:8px}
+.pilar{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 4px rgba(15,23,42,.07);border-top:3px solid var(--amarillo)}
+.pilar b{display:block;font-size:16px;color:var(--tinta);margin-bottom:4px}
+.pilar span{font-size:13.5px;color:#475569;line-height:1.45}
+.flujo{padding:24px 18px 20px}
+.paso-f{padding:0 14px}
+.paso-f h4{font-size:15px;margin-top:12px}
+.paso-f .desc{font-size:12.5px;color:#64748b;margin-bottom:6px;line-height:1.35}
+.paso-f .dato{font-weight:600}
+.paso-f .quien{margin:8px 0 0;align-items:center}
+.paso-f .quien .est{margin:0 0 0 4px}
+@media (max-width:900px){.valor{grid-template-columns:1fr}.paso-f:nth-child(2)::after{display:block}}
+.bloque-roles{margin-top:30px}

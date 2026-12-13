@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Reporte Due Diligence — {{ nombre }} — CumplimientoPRO</title>
+<title>Reporte Due Diligence — {{ nombre }} — Forseti</title>
 <link rel="stylesheet" href="/static/style.css?v=20261009a">
 <link rel="stylesheet" href="/static/reporte.css?v=20261009a">
 {%- set _rid = (reporte_id|default('')|string)|replace('"', '')|replace('\\', '') %}
 <style>
   @page {
-    @bottom-left { content: "CumplimientoPRO{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: #425466; }
+    @bottom-left { content: "Forseti{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: #425466; }
   }
 </style>
 <link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
@@ -195,7 +195,7 @@
     <div class="rpt-header-left">
       <div class="rpt-logo">
         <div>
-          <div class="rpt-logo-name">CumplimientoPRO</div>
+          <div class="rpt-logo-name">Forseti</div>
           <div class="rpt-logo-sub">Reporte de debida diligencia</div>
         </div>
       </div>
@@ -713,10 +713,10 @@
   <footer class="rpt-footer">
     <div class="rpt-footer-left">
       <div class="rpt-footer-brand">
-        <span>CumplimientoPRO</span>
+        <span>Forseti</span>
       </div>
       <div class="rpt-footer-disclaimer">
-        Este reporte fue generado autom&aacute;ticamente por CumplimientoPRO a partir de las fuentes indicadas. La informaci&oacute;n presentada es de car&aacute;cter informativo
+        Este reporte fue generado autom&aacute;ticamente por Forseti a partir de las fuentes indicadas. La informaci&oacute;n presentada es de car&aacute;cter informativo
         y debe analizarse de acuerdo con el apetito de riesgo y los procedimientos SARLAFT/SAGRILAFT de la compa&ntilde;&iacute;a.
       </div>
     </div>

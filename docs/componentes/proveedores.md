@@ -43,10 +43,12 @@ pip install -r backend/requirements.txt && python -m pytest backend/tests/test_r
 ```
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — rama `juan/forseti-landing` (sale de `daniel/motor-cupos`): el producto pasa a llamarse **Forseti** en toda la app web (títulos, barra, login, postulación, admin, reporte y docstrings; no cambian carpetas, variables `CUMPI_*` ni rutas). La landing `/` se simplifica: mensaje centrado en la propuesta de valor, tres pilares (Prioriza, Verifica, Rinde cuentas) y el flujo pasa de 8 etapas a 4 pasos (Priorizar, Publicar proyectos, Verificar proveedores, Reservar y pagar). Solo texto y estilo: `/api/inicio` no cambia.
 - 2026-12-12 — rama `juan/cumplimientopro-estilo-stripe` (sale de `proveedores`): tema visual inspirado en Stripe para la app web de CumplimientoPRO. Nuevo `cumplimientopro/web/static/tema-stripe.css` enlazado en las 9 plantillas, y paleta azul/amarillo cambiada a navy/morado en `style.css`, `reporte.css`, `app.js` y plantillas. Solo estilo: no cambia rutas, lógica ni contratos.
 - `70aa371` 2026-12-12 — adaptador con modos `demo` y `cumplimientopro`, fixtures y pruebas.
 
 ## Coordinación pendiente
+- Con **Motor de cupos** (daniel, `daniel/motor-cupos`): `juan/forseti-landing` cambia su `inicio.html`, `inicio.js`, `inicio.css`, `_nav.html` y el nombre en las plantillas de `cumplimientopro/web/`. Falta su visto bueno. El cambio de nombre también toca archivos de `proveedores` (login, postulación, admin, reporte).
 - Con **Núcleo CumplimientoPRO** (daniel, `proveedores`): la rama `juan/cumplimientopro-estilo-stripe` cambia archivos de `cumplimientopro/web/` que son suyos. Falta su visto bueno antes de integrarla. Si Daniel sigue tocando esos CSS o plantillas, habrá conflictos de colores al hacer rebase.
 - Con **Núcleo CumplimientoPRO** (daniel, `nucleo-sin-interfaz`): el núcleo reemplaza la app web como librería (`cumplimiento.consultar` / `consultar_empresa`). Sus resultados identifican la lista con `fuente`, no con `lista_id`: el adaptador actual los dejaría todos como `no_consultada`. Falta decidir si se agrega un modo `nucleo` y quién lo hace.
 - Con **Núcleo CumplimientoPRO**: `consultar_empresa` cubre empresa + representantes (resuelve el hueco de Contraloría con NIT).

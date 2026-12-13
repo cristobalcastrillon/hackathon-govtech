@@ -1,6 +1,6 @@
 {# Barra común de las pantallas del flujo. Antes de incluirla: {% set activo = "inicio|cupos|libro|macheo" %} y {% set seccion = "…" %} #}
 <header class="topbar">
-  <a class="brand" href="/"><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>CumplimientoPRO<span>{{ seccion }}</span></a>
+  <a class="brand" href="/"><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Forseti<span>{{ seccion }}</span></a>
   <nav class="nav" aria-label="Secciones">
     {% for ruta, nombre, clave in [("/", "Inicio", "inicio"), ("/cupos", "Cupos por rubro", "cupos"), ("/libro", "Libro mayor", "libro"), ("/macheo", "Proyectos para proveedores", "macheo")] %}
     <a class="back{{ ' activo' if activo == clave else '' }}" href="{{ ruta }}"{{ ' aria-current="page"'|safe if activo == clave else '' }}>{{ nombre }}</a>
