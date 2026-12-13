@@ -32,7 +32,7 @@ html.reporte-html body.reporte-body {
 
 /* ── Body del reporte ───────────────────────────────────────────── */
 .reporte-body {
-  background: #e8ecf1 !important;
+  background: var(--o-surface-2) !important;
   overflow: auto !important;
   overflow-y: auto !important;
   height: auto !important;
@@ -44,7 +44,7 @@ html.reporte-html body.reporte-body {
 .reporte-container {
   max-width: 1000px;
   margin: 0 auto 80px;
-  background: var(--rpt-blanco);
+  background: var(--o-surface);
   box-shadow: 0 2px 24px rgba(0,0,0,.1);
   border-radius: 8px;
   overflow: hidden;
@@ -58,7 +58,7 @@ html.reporte-html body.reporte-body {
   justify-content: space-between;
   align-items: center;
   padding: 20px 28px;
-  border-bottom: 4px solid var(--rpt-amarillo);
+  border-bottom: 4px solid var(--o-accent);
 }
 
 .rpt-header-left { display: flex; align-items: center; }
@@ -88,13 +88,13 @@ html.reporte-html body.reporte-body {
 
 .rpt-header-right span {
   font-weight: 700;
-  color: var(--rpt-amarillo);
+  color: var(--o-accent);
 }
 
 /* ── Sections ───────────────────────────────────────────────────── */
 .rpt-section {
   padding: 24px 28px;
-  border-bottom: 1px solid var(--rpt-gris-brd);
+  border-bottom: 1px solid var(--o-line);
 }
 
 .rpt-section:last-of-type {
@@ -104,10 +104,10 @@ html.reporte-html body.reporte-body {
 .rpt-section-title {
   font-size: 18px;
   font-weight: 800;
-  color: var(--rpt-azul);
+  color: var(--o-ink);
   margin-bottom: 16px;
   padding-bottom: 8px;
-  border-bottom: 3px solid var(--rpt-amarillo);
+  border-bottom: 3px solid var(--o-accent);
   display: inline-block;
 }
 
@@ -121,7 +121,7 @@ html.reporte-html body.reporte-body {
 .rpt-person-name {
   font-size: 24px;
   font-weight: 800;
-  color: var(--rpt-azul);
+  color: var(--o-ink);
   margin-bottom: 16px;
 }
 
@@ -134,7 +134,7 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-info-table th {
-  background: var(--rpt-azul);
+  background: var(--o-panel);
   color: var(--rpt-blanco);
   padding: 8px 12px;
   text-align: left;
@@ -146,8 +146,8 @@ html.reporte-html body.reporte-body {
 
 .rpt-info-table td {
   padding: 10px 12px;
-  border: 1px solid var(--rpt-gris-brd);
-  background: var(--rpt-gris-bg);
+  border: 1px solid var(--o-line);
+  background: var(--o-surface-2);
 }
 
 /* ── Hallazgos table ────────────────────────────────────────────── */
@@ -158,7 +158,7 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-hallazgos-table th {
-  background: var(--rpt-azul);
+  background: var(--o-panel);
   color: var(--rpt-blanco);
   padding: 8px 12px;
   text-align: left;
@@ -170,7 +170,7 @@ html.reporte-html body.reporte-body {
 
 .rpt-hallazgos-table td {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--rpt-gris-brd);
+  border-bottom: 1px solid var(--o-line);
   vertical-align: middle;
 }
 
@@ -187,42 +187,42 @@ html.reporte-html body.reporte-body {
 .rpt-badge-alto,
 .rpt-badge-alerta,
 .rpt-badge-muy_alto {
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--o-bad-bg);
+  color: var(--o-bad);
   border: 1px solid #fecaca;
 }
 
 .rpt-badge-medio {
-  background: #fffbeb;
-  color: #92400e;
+  background: var(--o-warn-bg);
+  color: var(--o-warn);
   border: 1px solid #fde68a;
 }
 
 .rpt-badge-bajo {
-  background: #eff6ff;
-  color: #1e40af;
+  background: var(--o-info-bg);
+  color: var(--o-info);
   border: 1px solid #bfdbfe;
 }
 
 /* VERDE solo para "limpio" */
 .rpt-badge-limpio {
-  background: #f0fdf4;
-  color: #166534;
+  background: var(--o-ok-bg);
+  color: var(--o-ok);
   border: 1px solid #bbf7d0;
 }
 
 /* Coincidencia confirmada: rojo */
 .rpt-badge-coincidencia {
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--o-bad-bg);
+  color: var(--o-bad);
   border: 1px solid #fecaca;
 }
 
 /* Posible homónimo / informativa: ámbar */
 .rpt-badge-coincidencia_nombre,
 .rpt-badge-informativa {
-  background: #fffbeb;
-  color: var(--rpt-ambar-txt);
+  background: var(--o-warn-bg);
+  color: var(--o-warn);
   border: 1px solid #fcd34d;
 }
 
@@ -230,16 +230,16 @@ html.reporte-html body.reporte-body {
 .rpt-badge-no_consultada,
 .rpt-badge-error,
 .rpt-badge-incompleto {
-  background: #fff7ed;
-  color: var(--rpt-naranja-txt);
+  background: var(--o-warn-bg);
+  color: var(--o-warn);
   border: 1px solid #fdba74;
 }
 
 /* Omitida: gris */
 .rpt-badge-omitida {
-  background: #f3f4f6;
-  color: #374151;
-  border: 1px solid #d1d5db;
+  background: var(--o-surface-2);
+  color: var(--o-ink);
+  border: 1px solid var(--o-line);
 }
 
 /* ── Risk bar ───────────────────────────────────────────────────── */
@@ -274,20 +274,20 @@ html.reporte-html body.reporte-body {
   border: 2px solid #f59e0b;
 }
 .rpt-risk-bar-incompleto .rpt-risk-label {
-  background: #fff7ed;
-  color: var(--rpt-naranja-txt);
+  background: var(--o-warn-bg);
+  color: var(--o-warn);
   border: 1px solid #fdba74;
 }
 .rpt-risk-nota {
   font-size: 13px;
-  color: var(--rpt-naranja-txt);
+  color: var(--o-warn);
   margin: -6px 0 12px;
   font-weight: 600;
 }
 
 .rpt-risk-label {
-  background: var(--rpt-blanco);
-  color: var(--rpt-azul);
+  background: var(--o-surface);
+  color: var(--o-ink);
   padding: 6px 18px;
   border-radius: 20px;
   font-size: 14px;
@@ -297,13 +297,13 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-executive-summary {
-  background: var(--rpt-gris-bg);
-  border-left: 4px solid var(--rpt-azul);
+  background: var(--o-surface-2);
+  border-left: 4px solid var(--o-line-2);
   padding: 14px 18px;
   border-radius: 0 8px 8px 0;
   font-size: 14px;
   line-height: 1.6;
-  color: #374151;
+  color: var(--o-ink);
   white-space: pre-line;
 }
 
@@ -315,7 +315,7 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-results-table th {
-  background: var(--rpt-azul);
+  background: var(--o-panel);
   color: var(--rpt-blanco);
   padding: 8px 12px;
   text-align: left;
@@ -327,53 +327,53 @@ html.reporte-html body.reporte-body {
 
 .rpt-results-table td {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--rpt-gris-brd);
+  border-bottom: 1px solid var(--o-line);
   vertical-align: top;
 }
 
 .rpt-results-table tr:nth-child(even) td {
-  background: #fafbfc;
+  background: var(--o-surface-2);
 }
 
 .rpt-row-alert td,
 .rpt-row-coincidencia td {
-  background: #fef2f2 !important;
+  background: var(--o-bad-bg) !important;
 }
 
 .rpt-row-warn td,
 .rpt-row-coincidencia_nombre td {
-  background: #fffbeb !important;
+  background: var(--o-warn-bg) !important;
 }
 
 .rpt-row-error td,
 .rpt-row-no_consultada td {
-  background: #fff7ed !important;
+  background: var(--o-warn-bg) !important;
 }
 
 .rpt-row-omitida td {
-  background: #f6f9fc !important;
+  background: var(--o-surface-2) !important;
 }
 
 .rpt-list-name strong {
-  color: var(--rpt-azul);
+  color: var(--o-ink);
 }
 
 .rpt-list-portal {
   font-size: 11px;
-  color: var(--rpt-gris);
+  color: var(--o-ink-2);
   margin-top: 2px;
   word-break: break-all;
 }
 
 .rpt-status-clean {
-  color: var(--rpt-verde);
+  color: var(--o-ok);
   font-weight: 600;
   font-size: 13px;
 }
 
 .rpt-detail-cell {
   font-size: 12px;
-  color: #374151;
+  color: var(--o-ink);
   max-width: 420px;
   overflow-wrap: anywhere;
 }
@@ -382,7 +382,7 @@ html.reporte-html body.reporte-body {
 .rpt-subsection {
   margin-bottom: 20px;
   padding-bottom: 16px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--o-line);
 }
 
 .rpt-subsection:last-child {
@@ -394,7 +394,7 @@ html.reporte-html body.reporte-body {
 .rpt-subsection h3 {
   font-size: 15px;
   font-weight: 700;
-  color: var(--rpt-azul);
+  color: var(--o-ink);
   margin-bottom: 8px;
   display: flex;
   align-items: center;
@@ -405,10 +405,10 @@ html.reporte-html body.reporte-body {
 .rpt-subsection-title {
   font-size: 15px;
   font-weight: 700;
-  color: var(--rpt-azul);
+  color: var(--o-ink);
   margin-bottom: 10px;
   padding-bottom: 6px;
-  border-bottom: 2px solid var(--rpt-gris-brd);
+  border-bottom: 2px solid var(--o-line);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -417,8 +417,8 @@ html.reporte-html body.reporte-body {
 
 /* ── Finding card ───────────────────────────────────────────────── */
 .rpt-finding-card {
-  background: var(--rpt-gris-bg);
-  border: 1px solid var(--rpt-gris-brd);
+  background: var(--o-surface-2);
+  border: 1px solid var(--o-line);
   border-radius: 8px;
   padding: 12px 16px;
   margin-top: 8px;
@@ -427,7 +427,7 @@ html.reporte-html body.reporte-body {
 .rpt-finding-analysis {
   font-size: 13px;
   line-height: 1.6;
-  color: #374151;
+  color: var(--o-ink);
   white-space: pre-wrap;
 }
 
@@ -440,19 +440,19 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-detail-table th {
-  background: var(--rpt-gris-bg);
+  background: var(--o-surface-2);
   padding: 6px 10px;
   text-align: left;
   font-weight: 600;
-  color: var(--rpt-azul);
-  border: 1px solid var(--rpt-gris-brd);
+  color: var(--o-ink);
+  border: 1px solid var(--o-line);
   font-size: 11px;
 }
 
 .rpt-detail-table td {
   padding: 6px 10px;
-  border: 1px solid var(--rpt-gris-brd);
-  color: #374151;
+  border: 1px solid var(--o-line);
+  color: var(--o-ink);
   overflow-wrap: anywhere;
 }
 
@@ -461,7 +461,7 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-pep-table th {
-  background: var(--rpt-azul);
+  background: var(--o-panel);
   color: var(--rpt-blanco);
   font-size: 11px;
   text-transform: uppercase;
@@ -476,7 +476,7 @@ html.reporte-html body.reporte-body {
 .rpt-screenshot {
   max-width: 100%;
   border-radius: 6px;
-  border: 1px solid var(--rpt-gris-brd);
+  border: 1px solid var(--o-line);
   box-shadow: 0 1px 6px rgba(0,0,0,.08);
   cursor: pointer;
   transition: max-width 0.25s ease;
@@ -488,65 +488,65 @@ html.reporte-html body.reporte-body {
 
 .rpt-screenshot-label {
   font-size: 11px;
-  color: #425466;
+  color: var(--o-ink-2);
   margin-top: 4px;
 }
 
 /* ── Disclaimers ────────────────────────────────────────────────── */
 .rpt-disclaimer {
-  background: #eff6ff;
+  background: var(--o-info-bg);
   border: 1px solid #bfdbfe;
   border-radius: 6px;
   padding: 10px 14px;
   font-size: 12px;
-  color: #1e40af;
+  color: var(--o-info);
   margin-bottom: 16px;
   line-height: 1.5;
 }
 
 .rpt-disclaimer-info {
-  background: #fefce8;
+  background: var(--o-warn-bg);
   border-color: #fde68a;
-  color: #854d0e;
+  color: var(--o-warn);
 }
 
 /* ── Error text ─────────────────────────────────────────────────── */
 .rpt-error-text {
-  color: var(--rpt-naranja-txt);
+  color: var(--o-warn);
   font-size: 12px;
 }
 
 /* ── AI Summary ─────────────────────────────────────────────────── */
 .rpt-ai-summary {
-  background: var(--rpt-gris-bg);
-  border: 1px solid var(--rpt-gris-brd);
+  background: var(--o-surface-2);
+  border: 1px solid var(--o-line);
   border-radius: 8px;
   padding: 18px 22px;
   font-size: 14px;
   line-height: 1.7;
-  color: #374151;
+  color: var(--o-ink);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 /* ── Comments box ───────────────────────────────────────────────── */
 .rpt-comments-box {
-  background: var(--rpt-gris-bg);
-  border: 1px dashed var(--rpt-gris-brd);
+  background: var(--o-surface-2);
+  border: 1px dashed var(--o-line);
   border-radius: 8px;
   padding: 20px;
   min-height: 60px;
 }
 
 .rpt-placeholder-text {
-  color: var(--rpt-gris);
+  color: var(--o-ink-2);
   font-size: 13px;
   font-style: italic;
 }
 
 /* ── Footer ─────────────────────────────────────────────────────── */
 .rpt-footer {
-  background: var(--rpt-azul);
+  background: var(--o-panel);
   color: rgba(255,255,255,.85);
   padding: 18px 28px;
   display: flex;
@@ -586,7 +586,7 @@ html.reporte-html body.reporte-body {
   transform: translateX(-50%);
   display: flex;
   gap: 10px;
-  background: var(--rpt-azul);
+  background: var(--o-panel);
   padding: 10px 16px;
   border-radius: 12px;
   box-shadow: 0 4px 24px rgba(0,0,0,.25);
@@ -622,18 +622,18 @@ html.reporte-html body.reporte-body {
 }
 
 .rpt-btn-print {
-  background: var(--rpt-amarillo);
-  color: var(--rpt-azul);
+  background: var(--o-cta);
+  color: var(--o-ink);
 }
 
 .rpt-btn-print:hover {
-  background: #5851ea;
+  background: var(--o-cta-h);
 }
 
 /* ── Componentes nuevos: estados, sujeto, evidencia ───────────── */
 .rpt-skip {
   position: absolute; left: -9999px; top: 0;
-  background: var(--rpt-amarillo); color: var(--rpt-azul); padding: 8px 14px; border-radius: 6px; z-index: 200;
+  background: var(--o-cta); color: var(--o-ink); padding: 8px 14px; border-radius: 6px; z-index: 200;
 }
 .rpt-skip:focus { left: 12px; top: 12px; }
 
@@ -646,10 +646,10 @@ html.reporte-html body.reporte-body {
 .rpt-incompleto-banner {
   margin: 0;
   padding: 16px 28px;
-  background: #fff7ed;
+  background: var(--o-warn-bg);
   border-bottom: 3px solid #ea580c;
   border-top: 1px solid #fdba74;
-  color: #7c2d12;
+  color: var(--o-warn);
   font-size: 13px;
   line-height: 1.55;
 }
@@ -657,18 +657,18 @@ html.reporte-html body.reporte-body {
   font-size: 18px;
   font-weight: 900;
   letter-spacing: .06em;
-  color: #9a3412;
+  color: var(--o-warn);
   margin-bottom: 4px;
 }
 .rpt-incompleto-lista {
   margin-top: 6px;
   font-weight: 700;
-  color: #9a3412;
+  color: var(--o-warn);
 }
 
 .rpt-sujeto {
   font-size: 12px;
-  color: #374151;
+  color: var(--o-ink);
   margin: -4px 0 8px;
 }
 .rpt-list-name .rpt-sujeto { margin: 2px 0 0; }
@@ -676,9 +676,9 @@ html.reporte-html body.reporte-body {
 .rpt-evidencia {
   font-size: 12px;
   line-height: 1.55;
-  color: #374151;
-  background: var(--rpt-gris-bg);
-  border: 1px solid var(--rpt-gris-brd);
+  color: var(--o-ink);
+  background: var(--o-surface-2);
+  border: 1px solid var(--o-line);
   border-radius: 6px;
   padding: 8px 10px;
   margin-top: 6px;
@@ -691,32 +691,32 @@ html.reporte-html body.reporte-body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .04em;
-  color: #425466;
+  color: var(--o-ink-2);
   margin-bottom: 2px;
 }
 
 .rpt-nc-text {
   font-size: 13px;
-  color: #7c2d12;
-  background: #fff7ed;
+  color: var(--o-warn);
+  background: var(--o-warn-bg);
   border: 1px solid #fdba74;
   border-left: 4px solid #ea580c;
   border-radius: 6px;
   padding: 8px 12px;
   margin: 4px 0;
 }
-.rpt-nc-inline { color: var(--rpt-naranja-txt); font-weight: 600; }
-.rpt-omitida-text { font-size: 13px; color: #374151; font-style: italic; }
-.rpt-homonimo-text { font-size: 12px; color: var(--rpt-ambar-txt); margin: 2px 0 4px; }
-.rpt-link { color: #1d4ed8; overflow-wrap: anywhere; }
+.rpt-nc-inline { color: var(--o-warn); font-weight: 600; }
+.rpt-omitida-text { font-size: 13px; color: var(--o-ink); font-style: italic; }
+.rpt-homonimo-text { font-size: 12px; color: var(--o-warn); margin: 2px 0 4px; }
+.rpt-link { color: var(--o-info); overflow-wrap: anywhere; }
 
 .rpt-disclaimer-warn {
-  background: #fff7ed;
+  background: var(--o-warn-bg);
   border-color: #fdba74;
-  color: #7c2d12;
+  color: var(--o-warn);
 }
 .rpt-cat-nc { border-bottom-color: #ea580c; }
-.rpt-nc-lista { margin: 0 0 0 20px; font-size: 13px; color: #7c2d12; }
+.rpt-nc-lista { margin: 0 0 0 20px; font-size: 13px; color: var(--o-warn); }
 
 .rpt-fuente.rpt-est-no_consultada .rpt-subsection-title { border-bottom-color: #fdba74; }
 .rpt-fuente.rpt-est-coincidencia .rpt-subsection-title { border-bottom-color: #fecaca; }
@@ -724,7 +724,7 @@ html.reporte-html body.reporte-body {
 
 /* Jurídica: tarjeta por sujeto (empresa / representante) */
 .rpt-rep-card {
-  border: 1px solid var(--rpt-gris-brd);
+  border: 1px solid var(--o-line);
   border-radius: 8px;
   padding: 16px;
   margin-bottom: 16px;
@@ -737,7 +737,7 @@ html.reporte-html body.reporte-body {
   margin: 0 0 4px;
   font-size: 16px;
   font-weight: 700;
-  color: var(--rpt-azul);
+  color: var(--o-ink);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -746,33 +746,33 @@ html.reporte-html body.reporte-body {
 .rpt-rep-avatar {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; border-radius: 50%;
-  background: var(--rpt-azul); color: var(--rpt-amarillo);
+  background: var(--o-panel); color: var(--o-accent);
   font-weight: 700; font-size: 13px; flex-shrink: 0;
 }
-.rpt-rep-meta { font-size: 13px; color: #425466; margin-bottom: 12px; }
+.rpt-rep-meta { font-size: 13px; color: var(--o-ink-2); margin-bottom: 12px; }
 .rpt-rep-row {
   padding: 10px 12px !important;
   margin-bottom: 8px !important;
   border: 1px solid #f0f0f0 !important;
   border-left: 3px solid #22c55e !important;
   border-radius: 6px;
-  background: #fff;
+  background: var(--o-surface);
 }
 .rpt-rep-row.rpt-est-coincidencia { border-left-color: #dc2626 !important; }
 .rpt-rep-row.rpt-est-coincidencia_nombre { border-left-color: #f59e0b !important; }
-.rpt-rep-row.rpt-est-no_consultada { border-left-color: #ea580c !important; background: #fffaf5; }
+.rpt-rep-row.rpt-est-no_consultada { border-left-color: #ea580c !important; background: var(--o-surface-2); }
 .rpt-rep-row.rpt-est-omitida { border-left-color: #9ca3af !important; }
 .rpt-rep-row-head {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
   margin-bottom: 4px; font-size: 13px;
 }
 .rpt-rep-row-head .rpt-badge { font-size: 11px; }
-.rpt-rep-sujeto { font-size: 12px; color: #425466; }
+.rpt-rep-sujeto { font-size: 12px; color: var(--o-ink-2); }
 .rpt-rep-hallazgos { margin-top: 10px; }
-.rpt-rep-hallazgo { font-size: 12px; padding: 4px 0; color: #425466; }
-.rpt-rep-hallazgo-alto, .rpt-rep-hallazgo-muy_alto { color: #b91c1c; }
-.rpt-rep-hallazgo-medio { color: var(--rpt-ambar-txt); }
-.rpt-rep-hallazgo-no_consultada { color: var(--rpt-naranja-txt); font-weight: 600; }
+.rpt-rep-hallazgo { font-size: 12px; padding: 4px 0; color: var(--o-ink-2); }
+.rpt-rep-hallazgo-alto, .rpt-rep-hallazgo-muy_alto { color: var(--o-bad); }
+.rpt-rep-hallazgo-medio { color: var(--o-warn); }
+.rpt-rep-hallazgo-no_consultada { color: var(--o-warn); font-weight: 600; }
 
 .rpt-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 
@@ -783,7 +783,7 @@ html.reporte-html body.reporte-body {
   @bottom-right {
     content: "Página " counter(page) " de " counter(pages);
     font-size: 8pt;
-    color: #425466;
+    color: var(--o-ink-2);
   }
 }
 
@@ -793,7 +793,7 @@ html.reporte-html body.reporte-body {
   }
 
   html.reporte-html, .reporte-body {
-    background: white !important;
+    background: var(--o-surface) !important;
     padding: 0 !important;
   }
 
@@ -836,7 +836,7 @@ html.reporte-html body.reporte-body {
     box-shadow: none;
   }
   .rpt-detail-cell { max-width: none; }
-  a.rpt-link { color: #1d4ed8; text-decoration: none; }
+  a.rpt-link { color: var(--o-info); text-decoration: none; }
 }
 
 /* ── Responsive ─────────────────────────────────────────────────── */

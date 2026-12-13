@@ -43,6 +43,7 @@ pip install -r backend/requirements.txt && python -m pytest backend/tests/test_r
 ```
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — misma rama: el tema pasa a **modo oscuro** (fondo negro, botón principal blanco, acento verde neón). `tema-stripe.css` se reemplaza por `static/tema-oscuro.css`. Los colores de `style.css`, `reporte.css`, `app.js` y las plantillas quedan como tokens `--o-*` según la propiedad (fondo, texto o borde). El reporte vuelve a ser claro al imprimirlo (`@media print`). Solo estilo.
 - 2026-12-12 — rama `juan/cumplimientopro-estilo-stripe` (sale de `proveedores`): tema visual inspirado en Stripe para la app web de CumplimientoPRO. Nuevo `cumplimientopro/web/static/tema-stripe.css` enlazado en las 9 plantillas, y paleta azul/amarillo cambiada a navy/morado en `style.css`, `reporte.css`, `app.js` y plantillas. Solo estilo: no cambia rutas, lógica ni contratos.
 - `70aa371` 2026-12-12 — adaptador con modos `demo` y `cumplimientopro`, fixtures y pruebas.
 
