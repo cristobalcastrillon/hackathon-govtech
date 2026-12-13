@@ -80,6 +80,8 @@ TIPO_LEDGER = {
     # Debida diligencia del proveedor y su postulación a un proyecto (macheo).
     "PROVEEDOR_EVALUADO": "VENDOR_VET",
     "PROVEEDOR_POSTULADO": "VENDOR_VET",
+    # Aval del auditor a la postulación de un proveedor con alertas (SOFT_ALERT_AUDIT).
+    "POSTULACION_AVALADA": "VENDOR_VET",
     # Ejecución: el contrato compromete cupo (ALLOCATION); documentos, avances auditados y la
     # solicitud de cierre son lo recibido (RECEIPT_GEE); los pagos son DISBURSEMENT.
     "CONTRATO_ADJUDICADO": "ALLOCATION",
@@ -133,6 +135,7 @@ PERMISOS: dict[str, set[str]] = {
     "reclasificar_proyecto": {GOBIERNO, NACION},
     "asignar_grupo": {NACION},
     "evaluar_proveedor": {NACION},
+    "avalar_postulacion": {NACION},
     "postular": {PROVEEDOR},
     "adjudicar": {GOBIERNO, NACION},
     "cargar_documento": {PROVEEDOR, GOBIERNO, NACION},
@@ -616,11 +619,25 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
             "evaluaciones": anterior.get("evaluaciones", 0) + 1,
             "postulaciones": anterior.get("postulaciones", []),
         }
+        # Una evaluación nueva cambia la evidencia: los avales dados sobre la anterior dejan de valer.
+        for pid in anterior.get("postulaciones", []):
+            for x in estado["proyectos"].get(pid, {}).get("postulantes", []):
+                if x["nit"] == p["nit"] and x.get("aval"):
+                    x["aval"] = None
     elif tipo == "PROVEEDOR_POSTULADO":
         estado["proveedores"][p["nit"]]["postulaciones"].append(p["proyecto_id"])
         estado["proyectos"][p["proyecto_id"]].setdefault("postulantes", []).append(
-            {"nit": p["nit"], "razon_social": p["razon_social"], "puntaje": p["puntaje"], "seq": ev["seq"]}
+            {"nit": p["nit"], "razon_social": p["razon_social"], "puntaje": p["puntaje"], "seq": ev["seq"], "aval": None}
         )
+    elif tipo == "POSTULACION_AVALADA":
+        x = next(x for x in estado["proyectos"][p["proyecto_id"]]["postulantes"] if x["nit"] == p["nit"])
+        x["aval"] = {
+            "decision": p["decision"],
+            "observacion": p["observacion"],
+            "usuario": ev["usuario"],
+            "creado": ev["creado"],
+            "seq": ev["seq"],
+        }
     elif tipo in EVENTOS_CONTRATO:
         _aplicar_contrato(estado, ev)
     else:
@@ -1487,6 +1504,11 @@ class Libro:
         """Postula un proveedor habilitado a un proyecto abierto, con el puntaje del macheo."""
         return self._transaccion("postular", postulacion, usuario)
 
+    def avalar_postulacion(self, datos: dict, usuario: str) -> dict:
+        """El auditor (Nación) avala o no la postulación de un proveedor con alertas (SOFT_ALERT_AUDIT).
+        Sin aval aprobado ese proveedor no se puede adjudicar."""
+        return self._transaccion("avalar_postulacion", datos, usuario)
+
     def proveedor(self, nit: str) -> dict | None:
         return self.estado()["proveedores"].get(str(nit))
 
@@ -2197,11 +2219,21 @@ class Libro:
             )
         aval = None
         if prov.get("semaforo") == "SOFT_ALERT_AUDIT":
-            aval = self._nota(
-                datos.get("aval"),
-                minimo=15,
-                mensaje="El proveedor tiene alertas (SOFT_ALERT_AUDIT): escriba el aval, por qué se adjudica igual",
-            )
+            postulante = next(x for x in proyecto["postulantes"] if x["nit"] == nit)
+            dado = postulante.get("aval")
+            if dado is None:
+                raise ErrorCupo(
+                    "VALIDATION",
+                    "El proveedor tiene alertas (SOFT_ALERT_AUDIT): falta el aval del auditor a esta postulación",
+                    {"aval": "PENDIENTE", "hallazgos": prov.get("hallazgos", [])},
+                )
+            if dado["decision"] != "APROBADA":
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    "El auditor no avaló esta postulación: no se puede adjudicar a este proveedor",
+                    {"aval": dado["decision"], "observacion": dado["observacion"]},
+                )
+            aval = dado["observacion"]
         precio = int(proyecto.get("precio_base") or 0)
         valor = _entero(datos["valor"], "valor") if datos.get("valor") not in (None, "") else precio
         if valor <= 0:
@@ -2241,6 +2273,46 @@ class Libro:
             "semaforo_proveedor": prov.get("semaforo"),
         }
         return [reserva, ("CONTRATO_ADJUDICADO", contrato)]
+
+    def _op_avalar_postulacion(self, estado, datos, usuario):
+        proyecto = self._proyecto(estado, datos.get("proyecto_id"))
+        nit = _nit(datos.get("nit"))
+        postulante = next((x for x in proyecto.get("postulantes", []) if x["nit"] == nit), None)
+        if postulante is None:
+            raise ErrorCupo("NOT_FOUND", "El proveedor no se postuló a este proceso")
+        prov = estado["proveedores"][nit]
+        if prov.get("semaforo") != "SOFT_ALERT_AUDIT":
+            raise ErrorCupo(
+                "VALIDATION",
+                "Esta postulación no necesita aval: solo lo piden los proveedores con alertas (SOFT_ALERT_AUDIT)",
+                {"semaforo": prov.get("semaforo")},
+            )
+        actual = estado["contratos"].get(proyecto.get("contrato_id") or "")
+        if actual and actual["estado"] != "CANCELLED":
+            raise ErrorCupo("CONFLICT", f"El proceso ya tiene el contrato {actual['contrato_id']}")
+        decision = str(datos.get("decision") or "").upper()
+        if decision not in ("APROBADA", "RECHAZADA"):
+            raise ErrorCupo("VALIDATION", "decision debe ser APROBADA o RECHAZADA")
+        observacion = self._nota(
+            datos.get("observacion"),
+            minimo=15,
+            mensaje="Escriba la observación del aval (al menos 15 caracteres): qué revisó y por qué decide así",
+        )
+        anterior = postulante.get("aval")
+        if anterior and anterior["decision"] == decision and anterior["observacion"] == observacion:
+            return []
+        payload = {
+            "nit": nit,
+            "razon_social": prov.get("razon_social"),
+            "proyecto_id": proyecto["proyecto_id"],
+            "decision": decision,
+            "observacion": observacion,
+            "hallazgos": prov.get("hallazgos", []),
+            "evidence_hash": prov.get("evidence_hash"),
+            "anterior": anterior["decision"] if anterior else None,
+            "grupo_actor": NACION,
+        }
+        return [("POSTULACION_AVALADA", payload)]
 
     def _op_cargar_documento(self, estado, datos, usuario):
         c = self._contrato(estado, datos.get("contrato_id"))

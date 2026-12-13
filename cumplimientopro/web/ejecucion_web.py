@@ -221,6 +221,16 @@ def _verificar_archivo(archivo) -> tuple[bytes, str, str]:
     return datos, mime, nombre
 
 
+def estado_aval(postulante: dict, prov: dict) -> dict:
+    """Aval del auditor a una postulación: NO_REQUIERE (sin alertas), PENDIENTE, APROBADA o RECHAZADA."""
+    if prov.get("semaforo") != "SOFT_ALERT_AUDIT":
+        return {"estado": "NO_REQUIERE"}
+    aval = postulante.get("aval")
+    if not aval:
+        return {"estado": "PENDIENTE"}
+    return {"estado": aval["decision"], "observacion": aval["observacion"], "creado": aval["creado"]}
+
+
 def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actual, proveedor_actual):
     def es_entidad() -> bool:
         q = yo()
@@ -274,6 +284,12 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
             proyecto = estado["proyectos"].get(pid, {})
             c = estado["contratos"].get(proyecto.get("contrato_id") or "")
             situacion = "EN_EVALUACION"
+            postulante = next((x for x in proyecto.get("postulantes", []) if x["nit"] == nit), {})
+            aval = estado_aval(postulante, estado["proveedores"].get(nit) or {})["estado"]
+            if aval == "PENDIENTE":
+                situacion = "EN_AVAL"
+            elif aval == "RECHAZADA":
+                situacion = "NO_AVALADA"
             if c and c["estado"] != "CANCELLED":
                 situacion = "ADJUDICADA" if c["nit"] == nit else "ADJUDICADA_A_OTRA"
             postulaciones.append(
@@ -318,7 +334,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
             for a in c["avances"].values()
             if a["estado"] == "EN_REVISION"
         ]
-        por_adjudicar = []
+        por_adjudicar, por_avalar = [], []
         for p in estado["proyectos"].values():
             actual = estado["contratos"].get(p.get("contrato_id") or "")
             if not p.get("postulantes") or (actual and actual["estado"] != "CANCELLED"):
@@ -334,11 +350,21 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                         "puntaje": x["puntaje"],
                         "semaforo": prov.get("semaforo"),
                         "habilitado": prov.get("habilitado"),
+                        "aval": estado_aval(x, prov),
+                        "hallazgos": prov.get("hallazgos") or [],
                         "financiero": {k: fin.get(k) for k in ("verificado", "apto", "capacidad", "segmento")}
                         if fin
                         else None,
                     }
                 )
+            for y in postulantes:
+                if y["aval"]["estado"] == "PENDIENTE":
+                    por_avalar.append(
+                        {
+                            "proyecto": resumen_proyecto(p),
+                            **{k: y[k] for k in ("nit", "razon_social", "puntaje", "hallazgos")},
+                        }
+                    )
             por_adjudicar.append(
                 {
                     "proyecto": resumen_proyecto(p),
@@ -356,6 +382,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                     ficha(estado, c) for c in contratos if (c.get("cierre") or {}).get("estado") == "SOLICITADO"
                 ],
                 "por_adjudicar": por_adjudicar,
+                "por_avalar": por_avalar,
                 "plazo_por_defecto": PLAZO_POR_DEFECTO,
                 "hitos_por_defecto": [{"nombre": n, "peso": w} for n, w, _ in HITOS_POR_DEFECTO],
                 "tipos_documento": TIPOS_DOCUMENTO,
@@ -376,6 +403,18 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         libro.adjudicar(datos, usuario_actual())
         cid = libro.estado()["proyectos"][str(datos.get("proyecto_id"))]["contrato_id"]
         return responder_contrato(cid)
+
+    @bp.route("/api/ejecucion/aval", methods=["POST"])
+    @login_required
+    def ejecucion_aval():
+        exigir("avalar_postulacion")
+        datos = cuerpo()
+        datos = {k: datos.get(k) for k in ("proyecto_id", "nit", "decision", "observacion")}
+        libro = obtener()
+        libro.avalar_postulacion(datos, usuario_actual())
+        proyecto = libro.estado()["proyectos"][str(datos["proyecto_id"])]
+        x = next(x for x in proyecto["postulantes"] if x["nit"] == str(datos["nit"]))
+        return jsonify({"proyecto_id": proyecto["proyecto_id"], "nit": x["nit"], "aval": x["aval"]})
 
     @bp.route("/api/ejecucion/contrato/<contrato_id>/documentos", methods=["POST"])
     @login_required

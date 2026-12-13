@@ -378,6 +378,10 @@ async function iniciar() {
     $("sub-macheo").textContent = "Los procesos abiertos del sismo con los que su empresa hace Match, según su actividad, su experiencia, su objeto social y su ubicación. Filtre por puntaje, lugar o grupo de proyectos.";
   }
   if (nacion) await cargarProveedores().catch((e) => aviso(textoError(e), "err"));
+  // ?nit= abre la debida diligencia de esa empresa (enlace desde «Por avalar» en Contratos y PMO).
+  const nitPedido = new URLSearchParams(location.search).get("nit");
+  const botonVer = nacion && nitPedido && [...document.querySelectorAll("[data-ver]")].find((b) => b.dataset.ver === nitPedido);
+  if (botonVer) botonVer.click();
   if (!propio && !nacion && !tienePostulacion) {
     $("sin-acceso").hidden = false;
     $("sin-acceso").innerHTML = "<h3>Esta página es para las empresas que se postularon y para la Nación</h3><p class=\"muted\">Registre su empresa para ver sus proyectos con Match.</p><p><a class=\"btn\" href=\"/postulacion\">Registrar mi empresa</a></p>";

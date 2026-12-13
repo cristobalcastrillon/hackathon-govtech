@@ -38,6 +38,12 @@
     <div class="tabla-wrap"><table><thead><tr><th>Proceso</th><th>Entidad</th><th class="n">Precio base</th><th class="n">Puntaje</th><th>Situación</th></tr></thead><tbody id="t-postulaciones"></tbody></table></div>
   </section>
 
+  <section class="panel" id="panel-avalar" hidden>
+    <h2>Por avalar <span class="muted" id="n-avalar"></span></h2>
+    <p class="muted">Postulaciones de empresas con alertas en la debida diligencia (SOFT_ALERT_AUDIT). Un auditor de la Nación decide si se avalan; sin aval no se pueden adjudicar. La decisión queda en la actividad con su huella SHA-256 y se pierde si la debida diligencia de la empresa cambia.</p>
+    <div id="avalar"></div>
+  </section>
+
   <section class="panel" id="panel-adjudicar" hidden>
     <h2>Por adjudicar <span class="muted" id="n-adjudicar"></span></h2>
     <p class="muted">Procesos con empresas postuladas y sin contrato. Adjudicar reserva el cupo del rubro del proceso; el sistema vuelve a revisar la debida diligencia y la capacidad financiera de la empresa.</p>
@@ -48,7 +54,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213f"></script>
-<script src="/static/ejecucion.js?v=20261213a"></script>
+<script src="/static/cupos_comun.js?v=20261213g"></script>
+<script src="/static/ejecucion.js?v=20261213c"></script>
 </body>
 </html>
