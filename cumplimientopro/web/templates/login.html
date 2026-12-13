@@ -8,7 +8,7 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: #f6f9fc;
+    background: var(--o-surface-2);
     min-height: 100vh;
     display: flex;
     align-items: center;
@@ -16,9 +16,9 @@
     padding: 16px;
   }
   .card {
-    background: #fff;
+    background: var(--o-surface);
     border-radius: 16px;
-    box-shadow: 0 4px 32px rgba(10,37,64,.12);
+    box-shadow: 0 4px 32px rgba(255,255,255,.12);
     padding: 48px 40px;
     width: 100%;
     max-width: 420px;
@@ -29,50 +29,50 @@
     gap: 12px;
     margin-bottom: 32px;
   }
-  .logo-text { font-size: 20px; font-weight: 700; color: #0a2540; line-height: 1.2; }
-  .logo-sub  { font-size: 12px; color: #425466; font-weight: 400; }
-  h2 { font-size: 24px; font-weight: 700; color: #0a2540; margin-bottom: 8px; }
-  p.sub { font-size: 14px; color: #425466; margin-bottom: 28px; }
-  label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; }
+  .logo-text { font-size: 20px; font-weight: 700; color: var(--o-ink); line-height: 1.2; }
+  .logo-sub  { font-size: 12px; color: var(--o-ink-2); font-weight: 400; }
+  h2 { font-size: 24px; font-weight: 700; color: var(--o-ink); margin-bottom: 8px; }
+  p.sub { font-size: 14px; color: var(--o-ink-2); margin-bottom: 28px; }
+  label { display: block; font-size: 13px; font-weight: 600; color: var(--o-ink); margin-bottom: 6px; }
   input[type=email], input[type=password] {
     width: 100%; padding: 11px 14px;
-    border: 1.5px solid #d1d5db;
-    border-radius: 8px; font-size: 15px; color: #0a2540;
+    border: 1.5px solid var(--o-line);
+    border-radius: 8px; font-size: 15px; color: var(--o-ink);
     outline: none; transition: border-color .2s;
-    background: #fff;
+    background: var(--o-surface);
   }
-  input:focus { border-color: #0a2540; }
+  input:focus { border-color: var(--o-line-2); }
   .field { margin-bottom: 18px; }
   .btn {
     width: 100%; padding: 13px;
-    background: #0a2540; color: #fff;
+    background: var(--o-panel); color: #fff;
     border: none; border-radius: 8px;
     font-size: 15px; font-weight: 600;
     cursor: pointer; transition: background .2s;
     margin-top: 8px;
   }
-  .btn:hover { background: #061b31; }
+  .btn:hover { background: var(--o-panel); }
   .btn-yellow {
-    background: #635bff; color: #0a2540;
+    background: var(--o-cta); color: var(--o-ink);
     margin-top: 12px;
   }
-  .btn-yellow:hover { background: #5851ea; }
+  .btn-yellow:hover { background: var(--o-cta-h); }
   .error {
-    background: #fef2f2; color: #dc2626;
+    background: var(--o-bad-bg); color: var(--o-bad);
     border: 1px solid #fecaca;
     border-radius: 8px; padding: 10px 14px;
     font-size: 13px; margin-bottom: 16px;
   }
   .register-link {
     text-align: center; margin-top: 20px;
-    font-size: 13px; color: #425466;
+    font-size: 13px; color: var(--o-ink-2);
   }
-  .register-link a { color: #0a2540; font-weight: 600; text-decoration: none; }
+  .register-link a { color: var(--o-ink); font-weight: 600; text-decoration: none; }
   .register-link a:hover { text-decoration: underline; }
-  #loading { display: none; text-align: center; color: #425466; font-size: 14px; padding: 8px 0; }
+  #loading { display: none; text-align: center; color: var(--o-ink-2); font-size: 14px; padding: 8px 0; }
   @media (max-width: 480px) { .card { padding: 32px 20px; } }
 </style>
-<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213a">
 </head>
 <body>
 <div class="card">
@@ -107,7 +107,7 @@
 
   <div class="register-link">
     ¿Empresa nueva? <a href="/register">Registrarse aquí</a>
-    <br><a href="/landing" style="color:#425466;font-size:12px;margin-top:8px;display:inline-block">← Volver al inicio</a>
+    <br><a href="/landing" style="color:var(--o-ink-2);font-size:12px;margin-top:8px;display:inline-block">← Volver al inicio</a>
   </div>
 </div>
 
@@ -158,7 +158,7 @@ document.getElementById('form-login').addEventListener('submit', async e => {
 if (window.top !== window.self) {
   var aviso = document.createElement('p');
   aviso.setAttribute('role', 'status');
-  aviso.style.cssText = 'margin:12px auto;max-width:420px;padding:10px 14px;border-radius:8px;background:#fff7ed;color:#9a3412;font:14px/1.4 sans-serif;text-align:center';
+  aviso.style.cssText = 'margin:12px auto;max-width:420px;padding:10px 14px;border-radius:8px;background:var(--o-warn-bg);color:var(--o-warn);font:14px/1.4 sans-serif;text-align:center';
   aviso.textContent = '¿Entraste desde el ERP? Tu sesión de Cumplimiento venció: vuelve a abrir el módulo «Cumplimiento» en el menú del ERP.';
   document.body.insertBefore(aviso, document.body.firstChild);
 }

@@ -7,53 +7,53 @@
 <style>
 :root { --azul:#0a2540; --amarillo:#635bff; --verde:#22c55e; --rojo:#dc2626; --naranja:#f59e0b; --gris:#425466; --gris-bg:#f6f9fc; --gris-brd:#e3e8ee; }
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--gris-bg);color:#0a2540}
-.topbar{background:var(--azul);color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:100}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--o-surface-2);color:var(--o-ink)}
+.topbar{background:var(--o-panel);color:#fff;padding:12px 24px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:100}
 .topbar h1{font-size:18px;font-weight:700;flex:1}
-.topbar .logo{color:var(--amarillo);font-weight:800;font-size:20px}
+.topbar .logo{color:var(--o-accent);font-weight:800;font-size:20px}
 .topbar a{color:rgba(255,255,255,.85);text-decoration:none;font-size:13px;padding:6px 12px;border-radius:6px;transition:.2s}
 .topbar a:hover{background:rgba(255,255,255,.1);color:#fff}
 .container{max-width:1200px;margin:0 auto;padding:20px}
-.tabs{display:flex;gap:4px;margin-bottom:20px;background:#fff;border-radius:10px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.tab{padding:10px 20px;border-radius:8px;border:none;background:transparent;font-size:13px;font-weight:600;cursor:pointer;color:var(--gris);transition:.2s}
-.tab.active{background:var(--azul);color:#fff}
-.card{background:#fff;border-radius:10px;padding:20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);border:1px solid var(--gris-brd);overflow-x:auto}
+.tabs{display:flex;gap:4px;margin-bottom:20px;background:var(--o-surface);border-radius:10px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.tab{padding:10px 20px;border-radius:8px;border:none;background:transparent;font-size:13px;font-weight:600;cursor:pointer;color:var(--o-ink-2);transition:.2s}
+.tab.active{background:var(--o-panel);color:#fff}
+.card{background:var(--o-surface);border-radius:10px;padding:20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);border:1px solid var(--o-line);overflow-x:auto}
 .tabs{overflow-x:auto}
 .tab{white-space:nowrap}
-.card h2{font-size:15px;color:var(--azul);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card h2{font-size:15px;color:var(--o-ink);margin-bottom:12px;display:flex;align-items:center;gap:8px}
 .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:20px}
-.stat{background:#fff;border-radius:10px;padding:16px;border:1px solid var(--gris-brd);text-align:center}
-.stat-val{font-size:28px;font-weight:800;color:var(--azul)}
-.stat-label{font-size:11px;color:var(--gris);text-transform:uppercase;margin-top:4px}
+.stat{background:var(--o-surface);border-radius:10px;padding:16px;border:1px solid var(--o-line);text-align:center}
+.stat-val{font-size:28px;font-weight:800;color:var(--o-ink)}
+.stat-label{font-size:11px;color:var(--o-ink-2);text-transform:uppercase;margin-top:4px}
 table{width:100%;border-collapse:collapse;font-size:13px}
-th{background:var(--gris-bg);padding:10px 12px;text-align:left;font-weight:600;color:var(--azul);border-bottom:2px solid var(--gris-brd);white-space:nowrap}
-td{padding:10px 12px;border-bottom:1px solid var(--gris-brd);vertical-align:middle}
-tr:hover td{background:rgba(10,37,64,.02)}
+th{background:var(--o-surface-2);padding:10px 12px;text-align:left;font-weight:600;color:var(--o-ink);border-bottom:2px solid var(--o-line);white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid var(--o-line);vertical-align:middle}
+tr:hover td{background:rgba(255,255,255,.02)}
 .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600}
-.badge-green{background:#dcfce7;color:#166534}
-.badge-red{background:#fee2e2;color:#991b1b}
-.badge-yellow{background:#fef9c3;color:#854d0e}
-.badge-blue{background:#dbeafe;color:#1e40af}
-.badge-gray{background:#f3f4f6;color:#425466}
+.badge-green{background:var(--o-ok-bg);color:var(--o-ok)}
+.badge-red{background:var(--o-bad-bg);color:var(--o-bad)}
+.badge-yellow{background:var(--o-warn-bg);color:var(--o-warn)}
+.badge-blue{background:var(--o-info-bg);color:var(--o-info)}
+.badge-gray{background:var(--o-surface-2);color:var(--o-ink-2)}
 .btn{padding:7px 14px;border-radius:6px;border:none;font-size:12px;font-weight:600;cursor:pointer;transition:.2s}
-.btn-primary{background:var(--azul);color:#fff}.btn-primary:hover{opacity:.9}
-.btn-yellow{background:var(--amarillo);color:var(--azul)}.btn-yellow:hover{opacity:.9}
-.btn-green{background:var(--verde);color:#fff}.btn-green:hover{opacity:.9}
-.btn-red{background:var(--rojo);color:#fff}.btn-red:hover{opacity:.9}
+.btn-primary{background:var(--o-panel);color:#fff}.btn-primary:hover{opacity:.9}
+.btn-yellow{background:var(--o-cta);color:var(--o-ink)}.btn-yellow:hover{opacity:.9}
+.btn-green{background:var(--verde);color:var(--o-on-cta)}.btn-green:hover{opacity:.9}
+.btn-red{background:var(--rojo);color:var(--o-on-cta)}.btn-red:hover{opacity:.9}
 .btn-sm{padding:4px 10px;font-size:11px}
-input,select{padding:7px 10px;border:1px solid var(--gris-brd);border-radius:6px;font-size:13px;color:#0a2540}
-input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 2px rgba(10,37,64,.1)}
+input,select{padding:7px 10px;border:1px solid var(--o-line);border-radius:6px;font-size:13px;color:var(--o-ink)}
+input:focus,select:focus{outline:none;border-color:var(--o-line-2);box-shadow:0 0 0 2px rgba(255,255,255,.1)}
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;align-items:center;justify-content:center}
 .modal-bg.show{display:flex}
-.modal{background:#fff;border-radius:12px;padding:24px;width:90%;max-width:500px;max-height:80vh;overflow-y:auto}
-.modal h3{font-size:16px;color:var(--azul);margin-bottom:16px}
+.modal{background:var(--o-surface);border-radius:12px;padding:24px;width:90%;max-width:500px;max-height:80vh;overflow-y:auto}
+.modal h3{font-size:16px;color:var(--o-ink);margin-bottom:16px}
 .form-row{margin-bottom:12px}
-.form-row label{display:block;font-size:12px;font-weight:600;color:var(--gris);margin-bottom:4px}
+.form-row label{display:block;font-size:12px;font-weight:600;color:var(--o-ink-2);margin-bottom:4px}
 .form-row input,.form-row select{width:100%}
 .hidden{display:none}
 .money{font-family:'SF Mono',Monaco,monospace;font-weight:600}
 </style>
-<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213a">
 </head>
 <body>
 <div class="topbar">
@@ -126,7 +126,7 @@ input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 
     <div class="form-row"><label>Soporte</label><select id="plan-soporte"><option value="estandar">Estándar</option><option value="personalizado">Personalizado</option></select></div>
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn btn-primary" onclick="savePlan()">Guardar</button>
-      <button class="btn" style="background:#f3f4f6" onclick="closeModal('modal-plan')">Cancelar</button>
+      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-plan')">Cancelar</button>
     </div>
   </div>
 </div>
@@ -141,7 +141,7 @@ input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 
     <div class="form-row"><label>Notas</label><input id="sub-notas" placeholder="Ej: Cortesía, pago en efectivo..."></div>
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn btn-green" onclick="asignarSub()">Asignar Plan</button>
-      <button class="btn" style="background:#f3f4f6" onclick="closeModal('modal-sub')">Cancelar</button>
+      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-sub')">Cancelar</button>
     </div>
   </div>
 </div>
@@ -157,13 +157,13 @@ input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 
       <label>Nueva contrasena</label>
       <div style="display:flex;gap:8px">
         <input id="pwd-nueva" type="text" placeholder="Mínimo 10 caracteres, letras y números" minlength="10" autocomplete="new-password" style="flex:1">
-        <button class="btn btn-sm" style="background:#f3f4f6;white-space:nowrap" onclick="generarPassword()">Generar</button>
+        <button class="btn btn-sm" style="background:var(--o-surface-2);white-space:nowrap" onclick="generarPassword()">Generar</button>
       </div>
     </div>
-    <div id="pwd-resultado" style="display:none;margin-top:8px;padding:10px;background:#dcfce7;border-radius:6px;font-size:12px;color:#166534"></div>
+    <div id="pwd-resultado" style="display:none;margin-top:8px;padding:10px;background:var(--o-ok-bg);border-radius:6px;font-size:12px;color:var(--o-ok)"></div>
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn btn-primary" onclick="guardarPassword()">Restablecer</button>
-      <button class="btn" style="background:#f3f4f6" onclick="closeModal('modal-password')">Cancelar</button>
+      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-password')">Cancelar</button>
     </div>
   </div>
 </div>
@@ -177,7 +177,7 @@ input:focus,select:focus{outline:none;border-color:var(--azul);box-shadow:0 0 0 
     <div class="form-row"><label>Cantidad (positivo=agregar, negativo=quitar)</label><input id="extra-cantidad" type="number" value="10"></div>
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn btn-primary" onclick="ajustarConsultas()">Aplicar</button>
-      <button class="btn" style="background:#f3f4f6" onclick="closeModal('modal-extra')">Cancelar</button>
+      <button class="btn" style="background:var(--o-surface-2)" onclick="closeModal('modal-extra')">Cancelar</button>
     </div>
   </div>
 </div>
@@ -357,7 +357,7 @@ async function guardarPassword() {
   const b = document.createElement('strong'); b.textContent = document.getElementById('pwd-user-nombre').value; div.append(b);
   div.append('.'); div.append(document.createElement('br')); div.append('Nueva contraseña: ');
   const code = document.createElement('code');
-  code.style.cssText = 'background:#e3e8ee;padding:2px 6px;border-radius:4px;user-select:all';
+  code.style.cssText = 'background:var(--o-line);padding:2px 6px;border-radius:4px;user-select:all';
   code.textContent = nueva; div.append(code);
 }
 

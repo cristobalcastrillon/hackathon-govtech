@@ -397,7 +397,7 @@ async function cargarSesion() {
       const costoAdicional = sub.costo_consulta_adicional || 0;
       let html = `${esc(sub.usadas)}/${esc(sub.total)} consultas (${esc(sub.disponibles)} disponibles)`;
       if (sub.disponibles <= 0 && costoAdicional > 0) {
-        html += ` · <a href="#" data-accion="recarga" style="color:#80e9ff;text-decoration:underline;font-weight:600">Recargar</a>`;
+        html += ` · <a href="#" data-accion="recarga" style="color:var(--o-accent);text-decoration:underline;font-weight:600">Recargar</a>`;
       } else if (sub.disponibles <= 3 && sub.disponibles > 0 && costoAdicional > 0) {
         html += ` · <a href="#" data-accion="recarga" style="color:#fcd34d;text-decoration:underline;font-size:11px">Recargar</a>`;
       }
@@ -406,11 +406,11 @@ async function cargarSesion() {
       if (a) a.addEventListener('click', ev => { ev.preventDefault(); mostrarModalRecarga(); });
       const pct = sub.total > 0 ? Math.round(sub.usadas / sub.total * 100) : 0;
       fill.style.width = Math.min(100, pct) + '%';
-      fill.style.background = pct > 80 ? '#dc2626' : pct > 60 ? '#f59e0b' : '#635bff';
+      fill.style.background = pct > 80 ? '#dc2626' : pct > 60 ? '#f59e0b' : '#00e599';
     } else {
       label.textContent = 'Sin plan activo';
       label.style.color = '#fcd34d';
-      consultas.innerHTML = '<a href="/planes" style="color:#80e9ff;text-decoration:underline;font-weight:600">Adquirir un plan</a>';
+      consultas.innerHTML = '<a href="/planes" style="color:var(--o-accent);text-decoration:underline;font-weight:600">Adquirir un plan</a>';
       fill.style.width = '0%';
     }
   }
@@ -449,33 +449,33 @@ function mostrarModalRecarga() {
   modal.setAttribute('aria-labelledby', 'recarga-titulo');
   modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px';
   modal.innerHTML = `
-    <div style="background:#fff;border-radius:16px;padding:28px;max-width:440px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+    <div style="background:var(--o-surface);border-radius:16px;padding:28px;max-width:440px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
-        <h3 id="recarga-titulo" style="margin:0;font-size:18px;color:#0a2540">Recargar consultas</h3>
-        <button type="button" data-accion="cerrar" aria-label="Cerrar" style="background:none;border:none;font-size:22px;cursor:pointer;color:#425466">&times;</button>
+        <h3 id="recarga-titulo" style="margin:0;font-size:18px;color:var(--o-ink)">Recargar consultas</h3>
+        <button type="button" data-accion="cerrar" aria-label="Cerrar" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--o-ink-2)">&times;</button>
       </div>
-      <div style="background:#f0f9ff;border-radius:10px;padding:14px;margin-bottom:18px;font-size:13px;color:#0369a1">
+      <div style="background:var(--o-surface-2);border-radius:10px;padding:14px;margin-bottom:18px;font-size:13px;color:var(--o-info)">
         <strong>Plan ${esc(sub.plan_nombre)}</strong> ·
         ${esc(sub.usadas)}/${esc(sub.total)} consultas usadas ·
         Precio por consulta: <strong>${esc(fmtCOP(costo))}</strong>
       </div>
       <div style="margin-bottom:18px">
-        <label for="recarga-cantidad" style="font-size:13px;font-weight:600;color:#374151;display:block;margin-bottom:6px">¿Cuántas consultas deseas recargar?</label>
+        <label for="recarga-cantidad" style="font-size:13px;font-weight:600;color:var(--o-ink);display:block;margin-bottom:6px">¿Cuántas consultas deseas recargar?</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px" id="recarga-presets">
-          ${[10, 25, 50, 100].map(n => `<button type="button" class="recarga-preset" data-n="${n}" style="padding:8px 16px;border:2px solid #e3e8ee;border-radius:8px;background:#fff;cursor:pointer;font-weight:600;font-size:13px">${n}</button>`).join('')}
+          ${[10, 25, 50, 100].map(n => `<button type="button" class="recarga-preset" data-n="${n}" style="padding:8px 16px;border:2px solid var(--o-line);border-radius:8px;background:var(--o-surface);cursor:pointer;font-weight:600;font-size:13px">${n}</button>`).join('')}
         </div>
         <div style="display:flex;align-items:center;gap:10px">
           <input type="number" id="recarga-cantidad" value="10" min="1" max="5000"
-            style="width:80px;padding:8px 12px;border:2px solid #e3e8ee;border-radius:8px;font-size:14px;text-align:center" />
-          <span style="font-size:13px;color:#425466">consultas</span>
-          <span style="margin-left:auto;font-size:16px;font-weight:700;color:#0a2540" id="recarga-total">${esc(fmtCOP(costo * 10))}</span>
+            style="width:80px;padding:8px 12px;border:2px solid var(--o-line);border-radius:8px;font-size:14px;text-align:center" />
+          <span style="font-size:13px;color:var(--o-ink-2)">consultas</span>
+          <span style="margin-left:auto;font-size:16px;font-weight:700;color:var(--o-ink)" id="recarga-total">${esc(fmtCOP(costo * 10))}</span>
         </div>
       </div>
       <button type="button" id="btn-recarga-pagar"
-        style="width:100%;padding:14px;background:#0a2540;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer">
+        style="width:100%;padding:14px;background:var(--o-panel);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer">
         Pagar recarga
       </button>
-      <p style="text-align:center;margin:10px 0 0;font-size:11px;color:#425466">
+      <p style="text-align:center;margin:10px 0 0;font-size:11px;color:var(--o-ink-2)">
         Se cobrará al precio de consulta adicional de tu plan vigente
       </p>
     </div>
@@ -1710,12 +1710,12 @@ function _renderResultados(job, opciones = {}) {
     const btnDiv = document.createElement('div');
     btnDiv.className = 'msg system';
     btnDiv.innerHTML = `<div class="msg-bubble reporte-cta">
-      <svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;flex-shrink:0;fill:none;stroke:#0a2540;stroke-width:2">
+      <svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;flex-shrink:0;fill:none;stroke:var(--o-ink);stroke-width:2">
         <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
       </svg>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:14px;color:#0a2540">Reporte de Due Diligence</div>
-        <div style="font-size:12px;color:#425466">Reporte detallado con todos los hallazgos${opciones.guardado ? ' (consulta guardada)' : ''}</div>
+        <div style="font-weight:700;font-size:14px;color:var(--o-ink)">Reporte de Due Diligence</div>
+        <div style="font-size:12px;color:var(--o-ink-2)">Reporte detallado con todos los hallazgos${opciones.guardado ? ' (consulta guardada)' : ''}</div>
       </div>
       <a class="btn-ver-reporte" href="/reporte/${encodeURIComponent(jobId)}" target="_blank" rel="noopener">Ver Reporte</a>
     </div>`;
@@ -1944,7 +1944,7 @@ async function subirDocumento(input) {
   }
   // Si falla, se dice por qué (antes solo "No se pudieron extraer datos")
   const motivo = errExtraccion ? esc(errorLegible(errExtraccion)) : 'El documento no trae datos reconocibles.';
-  grid.innerHTML = gridHtml || `<span style="grid-column:span 2;color:#425466">No se pudieron extraer datos. ${motivo}</span>`;
+  grid.innerHTML = gridHtml || `<span style="grid-column:span 2;color:var(--o-ink-2)">No se pudieron extraer datos. ${motivo}</span>`;
   input.value = '';
 }
 
@@ -2074,8 +2074,8 @@ function _mostrarSugerenciaRecarga() {
       <circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>
     </svg>
     <div style="flex:1;min-width:0">
-      <div style="font-weight:700;font-size:14px;color:#991b1b">Consultas insuficientes</div>
-      <div style="font-size:12px;color:#425466;margin-top:2px">
+      <div style="font-weight:700;font-size:14px;color:var(--o-bad)">Consultas insuficientes</div>
+      <div style="font-size:12px;color:var(--o-ink-2);margin-top:2px">
         Tu plan <strong>${esc(sub.plan_nombre)}</strong> no tiene consultas suficientes.
         Recarga consultas a <strong>${esc(fmtCOP(costo))}</strong> c/u para continuar analizando.
       </div>
@@ -2096,26 +2096,26 @@ function _mostrarSugerenciaCamara() {
   const div = document.createElement('div');
   div.className = 'msg system';
   div.id = 'sugerencia-camara';
-  div.innerHTML = `<div class="msg-bubble" style="padding:14px 18px;border:1px dashed #d4c000;background:rgba(99,91,255,.05)">
+  div.innerHTML = `<div class="msg-bubble" style="padding:14px 18px;border:1px dashed #d4c000;background:rgba(0,229,153,.05)">
     <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:12px">
-      <svg viewBox="0 0 24 24" aria-hidden="true" style="width:28px;height:28px;flex-shrink:0;fill:none;stroke:#0a2540;stroke-width:2">
+      <svg viewBox="0 0 24 24" aria-hidden="true" style="width:28px;height:28px;flex-shrink:0;fill:none;stroke:var(--o-ink);stroke-width:2">
         <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/>
       </svg>
       <div style="flex:1">
-        <div style="font-weight:700;font-size:14px;color:#0a2540">Persona Jurídica detectada</div>
-        <div style="font-size:12px;color:#425466;margin-top:2px">
+        <div style="font-weight:700;font-size:14px;color:var(--o-ink)">Persona Jurídica detectada</div>
+        <div style="font-size:12px;color:var(--o-ink-2);margin-top:2px">
           Sube la <strong>Cámara de Comercio</strong> (PDF) para extraer automáticamente los representantes legales,
           o <strong>agrégalos manualmente</strong> si no cuentas con el documento.
         </div>
       </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <label style="flex:1;min-width:140px;padding:9px 16px;background:#635bff;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;white-space:nowrap">
+      <label style="flex:1;min-width:140px;padding:9px 16px;background:var(--o-cta);color:var(--o-on-cta);border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;white-space:nowrap">
         📄 Subir PDF de Cámara
         <input type="file" accept=".pdf" style="display:none" data-accion="camara" />
       </label>
       <button type="button" data-accion="manual"
-              style="flex:1;min-width:140px;padding:9px 16px;background:transparent;color:#0a2540;border:1.5px solid #0a2540;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">
+              style="flex:1;min-width:140px;padding:9px 16px;background:transparent;color:var(--o-ink);border:1.5px solid var(--o-line-2);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">
         ✍️ Agregar manualmente
       </button>
     </div>
@@ -2228,10 +2228,10 @@ function _mostrarRepresentantes(reps) {
   div.id = 'reps-panel';
   const vacio = reps.length === 0;
   let html = `<div class="msg-bubble" style="padding:14px 18px">
-    <div style="font-weight:700;font-size:14px;color:#0a2540;margin-bottom:4px">
+    <div style="font-weight:700;font-size:14px;color:var(--o-ink);margin-bottom:4px">
       ${vacio ? 'Agregar representantes legales manualmente' : `Representantes legales extraídos (${reps.length})`}
     </div>
-    <div style="font-size:12px;color:#425466;margin-bottom:12px">
+    <div style="font-size:12px;color:var(--o-ink-2);margin-bottom:12px">
       ${vacio
         ? 'No se pudieron detectar automáticamente. Ingresa los datos de cada representante para poder ejecutar el análisis.'
         : 'Ingresa la <strong>fecha de expedición</strong> de la cédula de cada representante (requerida para Inhabilidades y Registraduría). Cada representante descuenta 1 consulta.'}
@@ -2242,24 +2242,24 @@ function _mostrarRepresentantes(reps) {
     const docLabel = rep.tipo_documento || 'CC';
     const cedula = rep.cedula ? `${docLabel} ${rep.cedula}` : 'Sin documento';
     const manualBadge = rep._manual
-      ? '<span style="margin-left:6px;padding:1px 6px;background:#635bff;color:#fff;border-radius:4px;font-size:10px;font-weight:700">MANUAL</span>'
+      ? '<span style="margin-left:6px;padding:1px 6px;background:var(--o-cta);color:var(--o-on-cta);border-radius:4px;font-size:10px;font-weight:700">MANUAL</span>'
       : '';
     const nombre = rep.nombre || '';
-    html += `<div id="rep-card-${idx}" class="rep-card" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(10,37,64,.05);border-radius:8px;border:1px solid rgba(10,37,64,.1);flex-wrap:wrap">
+    html += `<div id="rep-card-${idx}" class="rep-card" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(255,255,255,.05);border-radius:8px;border:1px solid rgba(255,255,255,.1);flex-wrap:wrap">
       <input type="checkbox" id="rep-check-${idx}" checked data-idx="${idx}" data-accion="check"
              aria-label="Incluir a ${esc(nombre)} en el análisis"
              style="width:17px;height:17px;accent-color:#0a2540;cursor:pointer;flex-shrink:0" />
-      <div aria-hidden="true" style="width:32px;height:32px;border-radius:50%;background:#0a2540;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">
+      <div aria-hidden="true" style="width:32px;height:32px;border-radius:50%;background:var(--o-panel);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">
         ${esc(nombre ? nombre[0].toUpperCase() : '?')}
       </div>
       <div style="flex:1;min-width:150px">
-        <div style="font-weight:600;font-size:13px;color:#0a2540">${esc(nombre)}${manualBadge}</div>
-        <div style="font-size:11px;color:#425466">${esc(rep.cargo || 'Representante Legal')} · ${esc(cedula)}</div>
+        <div style="font-weight:600;font-size:13px;color:var(--o-ink)">${esc(nombre)}${manualBadge}</div>
+        <div style="font-size:11px;color:var(--o-ink-2)">${esc(rep.cargo || 'Representante Legal')} · ${esc(cedula)}</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-        <label for="rep-fechaexp-${idx}" style="font-size:11px;color:#425466;white-space:nowrap">Fecha exp.:</label>
+        <label for="rep-fechaexp-${idx}" style="font-size:11px;color:var(--o-ink-2);white-space:nowrap">Fecha exp.:</label>
         <input type="text" id="rep-fechaexp-${idx}" placeholder="DD/MM/AAAA" inputmode="numeric"
-               style="width:110px;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:12px;color:#0a2540"
+               style="width:110px;padding:5px 8px;border:1px solid var(--o-line);border-radius:6px;font-size:12px;color:var(--o-ink)"
                value="${esc(rep.fecha_expedicion || '')}" />
       </div>
       <button type="button" data-idx="${idx}" data-accion="eliminar" title="Eliminar" aria-label="Eliminar a ${esc(nombre)}" class="btn-eliminar-rep">
@@ -2270,13 +2270,13 @@ function _mostrarRepresentantes(reps) {
 
   html += `</div>
     <button type="button" data-accion="toggle-form" id="btn-add-rep-manual"
-            style="margin-top:12px;padding:9px 14px;background:transparent;color:#0a2540;border:1.5px dashed rgba(10,37,64,.35);border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;width:100%;display:${vacio ? 'none' : 'flex'};align-items:center;justify-content:center;gap:6px">
+            style="margin-top:12px;padding:9px 14px;background:transparent;color:var(--o-ink);border:1.5px dashed rgba(255,255,255,.35);border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;width:100%;display:${vacio ? 'none' : 'flex'};align-items:center;justify-content:center;gap:6px">
       <svg viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.5"><path d="M12 4v16m8-8H4"/></svg>
       Agregar representante manualmente
     </button>
 
-    <div id="form-rep-manual" style="display:${vacio ? 'block' : 'none'};margin-top:10px;padding:14px;background:rgba(99,91,255,.06);border:1px solid rgba(212,192,0,.5);border-radius:8px">
-      <div style="font-weight:700;font-size:13px;color:#0a2540;margin-bottom:10px">Nuevo representante legal</div>
+    <div id="form-rep-manual" style="display:${vacio ? 'block' : 'none'};margin-top:10px;padding:14px;background:rgba(0,229,153,.06);border:1px solid rgba(212,192,0,.5);border-radius:8px">
+      <div style="font-weight:700;font-size:13px;color:var(--o-ink);margin-bottom:10px">Nuevo representante legal</div>
       <div class="rep-form-grid">
         <div style="grid-column:1/-1">
           <label for="rep-m-nombre" class="rep-label">Nombre completo *</label>
@@ -2308,18 +2308,18 @@ function _mostrarRepresentantes(reps) {
       <div id="rep-m-error" class="field-error" role="alert" hidden></div>
       <div style="display:flex;gap:8px;margin-top:12px">
         <button type="button" data-accion="guardar-rep"
-                style="flex:1;padding:8px;background:#0a2540;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer">
+                style="flex:1;padding:8px;background:var(--o-panel);color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer">
           Guardar representante
         </button>
         <button type="button" data-accion="toggle-form"
-                style="padding:8px 14px;background:transparent;color:#425466;border:1px solid #d1d5db;border-radius:6px;font-size:12px;cursor:pointer">
+                style="padding:8px 14px;background:transparent;color:var(--o-ink-2);border:1px solid var(--o-line);border-radius:6px;font-size:12px;cursor:pointer">
           Cancelar
         </button>
       </div>
     </div>
 
     <button type="button" data-accion="confirmar"
-            style="margin-top:12px;padding:8px 20px;background:#635bff;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;width:100%;${vacio ? 'display:none' : ''}">
+            style="margin-top:12px;padding:8px 20px;background:var(--o-cta);color:var(--o-on-cta);border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;width:100%;${vacio ? 'display:none' : ''}">
       Confirmar datos y continuar
     </button>
   </div>`;
@@ -2414,7 +2414,7 @@ function _toggleRepCard(idx) {
   if (!chk || !card) return;
   const checked = chk.checked;
   card.style.opacity = checked ? '1' : '0.5';
-  card.style.background = checked ? 'rgba(10,37,64,.05)' : 'rgba(0,0,0,.03)';
+  card.style.background = checked ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.03)';
   const fechaInput = document.getElementById(`rep-fechaexp-${idx}`);
   if (fechaInput) fechaInput.disabled = !checked;
 }
@@ -2474,8 +2474,8 @@ function _mostrarSugerenciaEstadosFinancieros() {
       <path d="M12 20V10M6 20V4M18 20v-6"/>
     </svg>
     <div style="flex:1;min-width:0">
-      <div style="font-weight:700;font-size:14px;color:#0a2540">Análisis financiero (opcional)</div>
-      <div style="font-size:12px;color:#425466;margin-top:2px">
+      <div style="font-weight:700;font-size:14px;color:var(--o-ink)">Análisis financiero (opcional)</div>
+      <div style="font-size:12px;color:var(--o-ink-2);margin-top:2px">
         Sube los <strong>Estados Financieros</strong> (PDF) para que la IA analice variaciones sospechosas,
         indicadores de liquidez y sugiera un <strong>monto máximo de crédito</strong>.
       </div>
@@ -2485,7 +2485,7 @@ function _mostrarSugerenciaEstadosFinancieros() {
         Subir PDF
         <input type="file" accept=".pdf" style="display:none" data-accion="eeff" />
       </label>
-      <button type="button" data-accion="omitir" style="padding:8px 12px;background:transparent;color:#425466;border:1px solid #d1d5db;border-radius:8px;font-size:12px;cursor:pointer">
+      <button type="button" data-accion="omitir" style="padding:8px 12px;background:transparent;color:var(--o-ink-2);border:1px solid var(--o-line);border-radius:8px;font-size:12px;cursor:pointer">
         Omitir
       </button>
     </div>
@@ -2544,10 +2544,10 @@ function _validacionFinanciera(d) {
   const unidad = d.unidad_original === 'miles' || d.unidad_original === 'millones'
     ? ` Cifras convertidas a pesos (el documento venía en ${esc(d.unidad_original)}).` : '';
   if (v.confiable) {
-    return `<div style="margin-top:8px;font-size:12px;color:#15803d">✔ Balance verificado: activos = pasivos + patrimonio${v.periodos_completos > 1 ? ` en ${v.periodos_completos} períodos` : ''}.${unidad}</div>`;
+    return `<div style="margin-top:8px;font-size:12px;color:var(--o-ok)">✔ Balance verificado: activos = pasivos + patrimonio${v.periodos_completos > 1 ? ` en ${v.periodos_completos} períodos` : ''}.${unidad}</div>`;
   }
   const items = (v.advertencias || []).map(a => `<li>${esc(a)}</li>`).join('');
-  return `<div role="status" style="margin-top:8px;padding:8px 10px;border-radius:6px;background:#fff7ed;color:#9a3412;font-size:12px">
+  return `<div role="status" style="margin-top:8px;padding:8px 10px;border-radius:6px;background:var(--o-warn-bg);color:var(--o-warn);font-size:12px">
     <strong>Revisa estas cifras antes de usarlas:</strong>${items ? `<ul style="margin:4px 0 0 16px;padding:0">${items}</ul>` : ''}${unidad}
   </div>`;
 }
@@ -2568,8 +2568,8 @@ function _mostrarResumenFinanciero(d) {
   let tablaHtml = '';
   if (periodos.length > 0) {
     const p = periodos[periodos.length - 1] || {};
-    const celda = (lab, val, color) => `<div style="padding:8px 12px;background:rgba(10,37,64,.05);border-radius:6px">
-          <div style="font-size:10px;color:#425466;text-transform:uppercase">${lab}</div>
+    const celda = (lab, val, color) => `<div style="padding:8px 12px;background:rgba(255,255,255,.05);border-radius:6px">
+          <div style="font-size:10px;color:var(--o-ink-2);text-transform:uppercase">${lab}</div>
           <div style="font-size:14px;font-weight:700;color:${color || '#0a2540'}">${esc(val)}</div>
         </div>`;
     const negativa = parseFloat(p.utilidad_neta) < 0;
@@ -2587,9 +2587,9 @@ function _mostrarResumenFinanciero(d) {
   div.innerHTML = `<div class="msg-bubble" style="padding:14px 18px">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
       <svg viewBox="0 0 24 24" aria-hidden="true" style="width:20px;height:20px;fill:none;stroke:#15803d;stroke-width:2"><path d="M12 20V10M6 20V4M18 20v-6"/></svg>
-      <div style="font-weight:700;font-size:14px;color:#0a2540">Estados Financieros extraídos</div>
+      <div style="font-weight:700;font-size:14px;color:var(--o-ink)">Estados Financieros extraídos</div>
     </div>
-    <div style="font-size:12px;color:#425466">Empresa: <strong>${esc(d.empresa || 'N/D')}</strong> · NIT: ${esc(d.nit || 'N/D')} · Periodos: ${periodos.length}</div>
+    <div style="font-size:12px;color:var(--o-ink-2)">Empresa: <strong>${esc(d.empresa || 'N/D')}</strong> · NIT: ${esc(d.nit || 'N/D')} · Periodos: ${periodos.length}</div>
     ${tablaHtml}
     ${_validacionFinanciera(d)}
     <div style="margin-top:10px;font-size:11px;color:${d.validacion && !d.validacion.confiable ? '#9a3412' : '#15803d'};font-weight:600">
@@ -2628,8 +2628,8 @@ function renderReportes(reportes) {
     const icono = ok
       ? '<path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>'
       : '<path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>';
-    const color = ok ? '#635bff' : '#fb923c';
-    const fondo = ok ? 'rgba(99,91,255,.2)' : 'rgba(251,146,60,.2)';
+    const color = ok ? '#00e599' : '#fb923c';
+    const fondo = ok ? 'rgba(0,229,153,.2)' : 'rgba(251,146,60,.2)';
     const estadoTxt = ok ? '' : ' (incompleto)';
     return `<a class="hist-item" href="/reporte/${encodeURIComponent(r.job_id)}" target="_blank" rel="noopener" title="Ver reporte de ${esc(nombre)}${estadoTxt}">
       <div style="display:flex;align-items:center;gap:8px">

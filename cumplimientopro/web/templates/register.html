@@ -8,7 +8,7 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: #f6f9fc;
+    background: var(--o-surface-2);
     min-height: 100vh;
     display: flex;
     align-items: center;
@@ -16,58 +16,58 @@
     padding: 24px;
   }
   .card {
-    background: #fff;
+    background: var(--o-surface);
     border-radius: 16px;
-    box-shadow: 0 4px 32px rgba(10,37,64,.12);
+    box-shadow: 0 4px 32px rgba(255,255,255,.12);
     padding: 44px 40px;
     width: 100%;
     max-width: 480px;
   }
   .logo { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
-  .logo-text { font-size: 18px; font-weight: 700; color: #0a2540; }
+  .logo-text { font-size: 18px; font-weight: 700; color: var(--o-ink); }
   .section-title {
     font-size: 11px; font-weight: 700; text-transform: uppercase;
-    letter-spacing: .08em; color: #425466;
+    letter-spacing: .08em; color: var(--o-ink-2);
     margin: 20px 0 12px; padding-bottom: 6px;
     border-bottom: 1px solid #f0f0f0;
   }
-  h2 { font-size: 22px; font-weight: 700; color: #0a2540; margin-bottom: 4px; }
-  p.sub { font-size: 14px; color: #425466; margin-bottom: 20px; }
-  label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 5px; }
+  h2 { font-size: 22px; font-weight: 700; color: var(--o-ink); margin-bottom: 4px; }
+  p.sub { font-size: 14px; color: var(--o-ink-2); margin-bottom: 20px; }
+  label { display: block; font-size: 13px; font-weight: 600; color: var(--o-ink); margin-bottom: 5px; }
   input[type=text], input[type=email], input[type=password] {
     width: 100%; padding: 10px 13px;
-    border: 1.5px solid #d1d5db; border-radius: 8px;
-    font-size: 14px; color: #0a2540; outline: none;
+    border: 1.5px solid var(--o-line); border-radius: 8px;
+    font-size: 14px; color: var(--o-ink); outline: none;
     transition: border-color .2s;
   }
-  input:focus { border-color: #0a2540; }
+  input:focus { border-color: var(--o-line-2); }
   .field { margin-bottom: 14px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .btn {
     width: 100%; padding: 13px;
-    background: #0a2540; color: #fff;
+    background: var(--o-panel); color: #fff;
     border: none; border-radius: 8px;
     font-size: 15px; font-weight: 600;
     cursor: pointer; transition: background .2s;
     margin-top: 16px;
   }
-  .btn:hover { background: #061b31; }
+  .btn:hover { background: var(--o-panel); }
   .error {
-    background: #fef2f2; color: #dc2626;
+    background: var(--o-bad-bg); color: var(--o-bad);
     border: 1px solid #fecaca;
     border-radius: 8px; padding: 10px 14px;
     font-size: 13px; margin-bottom: 14px;
   }
   .success {
-    background: #f0fdf4; color: #16a34a;
+    background: var(--o-ok-bg); color: var(--o-ok);
     border: 1px solid #bbf7d0;
     border-radius: 8px; padding: 10px 14px;
     font-size: 13px; margin-bottom: 14px;
   }
-  .login-link { text-align: center; margin-top: 18px; font-size: 13px; color: #425466; }
-  .login-link a { color: #0a2540; font-weight: 600; text-decoration: none; }
-  #loading { display: none; color: #425466; font-size: 13px; text-align: center; padding: 6px; }
-  .ayuda { font-size: 11px; color: #425466; margin-top: 4px; }
+  .login-link { text-align: center; margin-top: 18px; font-size: 13px; color: var(--o-ink-2); }
+  .login-link a { color: var(--o-ink); font-weight: 600; text-decoration: none; }
+  #loading { display: none; color: var(--o-ink-2); font-size: 13px; text-align: center; padding: 6px; }
+  .ayuda { font-size: 11px; color: var(--o-ink-2); margin-top: 4px; }
   .btn:disabled { opacity: .6; cursor: not-allowed; }
   @media (max-width: 480px) {
     body { padding: 12px; }
@@ -75,7 +75,7 @@
     .row { grid-template-columns: 1fr; gap: 0; }
   }
 </style>
-<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213a">
 </head>
 <body>
 <div class="card">
