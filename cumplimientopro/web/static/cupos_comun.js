@@ -26,6 +26,7 @@ const NOMBRE_EVENTO = {
   PROYECTOS_SINCRONIZADOS: "Sincronización con SECOP II",
   PROVEEDOR_EVALUADO: "Debida diligencia del proveedor",
   PROVEEDOR_POSTULADO: "Postulación a un proyecto",
+  POSTULACION_AVALADA: "Aval del auditor",
 };
 
 const NOMBRE_SEMAFORO = { PASS: "Habilitado", SOFT_ALERT_AUDIT: "Habilitado con aval", HARD_BLOCK: "Bloqueado", PENDIENTE: "Pendiente" };
@@ -163,6 +164,8 @@ function resumenEvento(e) {
       return `${esc(p.razon_social)} (NIT ${esc(p.nit)}) · ${chipSemaforo(p.semaforo)}${p.riesgo ? " riesgo " + esc(p.riesgo.toLowerCase()) : ""}${p.hallazgos && p.hallazgos.length ? " · " + esc(p.hallazgos.map((h) => h.codigo).join(", ")) : ""} <span class="hash">evidencia ${esc(String(p.evidence_hash || "").slice(0, 10))}…</span>`;
     case "PROVEEDOR_POSTULADO":
       return `${esc(p.razon_social)} → ${esc(p.proyecto_id)} · puntaje ${esc(p.puntaje)}${p.requiere_aval ? ' · <span class="baja">requiere aval</span>' : ""}`;
+    case "POSTULACION_AVALADA":
+      return `${esc(p.razon_social || p.nit)} → ${esc(p.proyecto_id)} · <span class="${p.decision === "APROBADA" ? "" : "baja"}">${p.decision === "APROBADA" ? "avalada" : "no avalada"}</span> · ${esc(corto(p.observacion, 90))}`;
     case "CIERRE_ASIGNACION":
       return `${esc(p.asignacion_id)} facturado ${plata(p.monto_final)}${p.remanente ? ` · ${plata(p.remanente)} vuelven al cupo (${esc(p.barrido)})` : ""}`;
     default:

@@ -157,14 +157,23 @@ def test_terminacion_anticipada_libera_cupo(tmp_path):
     assert despues == disponible + 32 * M
 
 
+SUAVE = {**EVAL, "semaforo": "SOFT_ALERT_AUDIT", "hallazgos": [{"codigo": "OFAC", "nivel": "MEDIO"}], "financiero": FIN}
+OBS = "Multa de 2019 ya pagada; revisado con la oficina jurídica"
+
+
 def test_adjudicar_exige_aval_y_capacidad(tmp_path):
-    suave = {**EVAL, "semaforo": "SOFT_ALERT_AUDIT", "financiero": FIN}
+    suave = SUAVE
     libro = _con_postulaciones(tmp_path, "PRY1", "PRY2", evaluacion=suave)
     # Después de postularse, sus cifras en la Cámara de Comercio bajan: 40 millones de capacidad
     libro.evaluar_proveedor({**suave, "financiero": {**FIN, "capacidad": 40 * M}}, "sistema")
     err = _error(libro.adjudicar, {"proyecto_id": "PRY1", "nit": NIT, "valor": 30 * M}, ALCALDIA)
-    assert err.code == "VALIDATION" and "aval" in err.message
-    aval = {"proyecto_id": "PRY1", "nit": NIT, "aval": "Multa de 2019 ya pagada; revisado con la oficina jurídica"}
+    assert err.code == "VALIDATION" and "aval del auditor" in err.message and err.details["aval"] == "PENDIENTE"
+    # Un texto de aval al adjudicar ya no sirve: el aval lo da el auditor en la postulación
+    err = _error(libro.adjudicar, {"proyecto_id": "PRY1", "nit": NIT, "valor": 30 * M, "aval": OBS}, ALCALDIA)
+    assert err.code == "VALIDATION"
+    for pid in ("PRY1", "PRY2"):
+        libro.avalar_postulacion({"proyecto_id": pid, "nit": NIT, "decision": "APROBADA", "observacion": OBS}, AUDITOR)
+    aval = {"proyecto_id": "PRY1", "nit": NIT}
     err = _error(libro.adjudicar, aval, ALCALDIA)  # 50 millones > 40 millones de capacidad financiera
     assert err.code == "HARD_BLOCK" and err.details["capacidad_financiera"] == 40 * M
     libro.adjudicar({**aval, "valor": 30 * M}, ALCALDIA)
@@ -172,6 +181,49 @@ def test_adjudicar_exige_aval_y_capacidad(tmp_path):
     hitos = [{"nombre": "Todo", "peso": 90}]
     err = _error(libro.adjudicar, {**aval, "proyecto_id": "PRY2", "valor": 30 * M, "hitos": hitos}, ALCALDIA)
     assert err.code == "VALIDATION" and "suman 90" in err.message
+
+
+def test_aval_del_auditor(tmp_path):
+    suave = SUAVE
+    libro = _con_postulaciones(tmp_path, "PRY1", evaluacion=suave)
+    base = {"proyecto_id": "PRY1", "nit": NIT}
+    # Validaciones: decisión, observación con sustancia y postulación existente
+    assert _error(libro.avalar_postulacion, {**base, "decision": "TAL_VEZ", "observacion": OBS}, AUDITOR).code == "VALIDATION"
+    err = _error(libro.avalar_postulacion, {**base, "decision": "APROBADA", "observacion": "ok"}, AUDITOR)
+    assert err.code == "VALIDATION" and "15" in err.message
+    err = _error(libro.avalar_postulacion, {**base, "nit": "800999888", "decision": "APROBADA", "observacion": OBS}, AUDITOR)
+    assert err.code == "NOT_FOUND"
+
+    # No avalada: no se puede adjudicar
+    libro.avalar_postulacion({**base, "decision": "rechazada", "observacion": "La sanción OFAC sigue vigente"}, AUDITOR)
+    x = libro.estado()["proyectos"]["PRY1"]["postulantes"][0]
+    assert x["aval"]["decision"] == "RECHAZADA" and x["aval"]["usuario"] == AUDITOR
+    err = _error(libro.adjudicar, base, ALCALDIA)
+    assert err.code == "HARD_BLOCK" and err.details["aval"] == "RECHAZADA"
+    # Repetir la misma decisión no escribe; cambiarla sí, y queda en el libro con la anterior
+    v = libro.avalar_postulacion({**base, "decision": "RECHAZADA", "observacion": "La sanción OFAC sigue vigente"}, AUDITOR)
+    assert v["ultima_operacion"]["eventos"] == 0
+    libro.avalar_postulacion({**base, "decision": "APROBADA", "observacion": OBS}, AUDITOR)
+    ev = libro.eventos(tipo="POSTULACION_AVALADA")["eventos"]
+    assert len(ev) == 2 and {e["tipo_ledger"] for e in ev} == {"VENDOR_VET"}
+    assert ev[0]["payload"]["anterior"] in ("RECHAZADA", None) and ev[0]["payload"]["hallazgos"][0]["codigo"] == "OFAC"
+
+    # Una debida diligencia nueva invalida el aval: hay que darlo otra vez
+    libro.evaluar_proveedor({**suave, "hallazgos": [{"codigo": "PEP", "nivel": "MEDIO"}]}, "sistema")
+    assert libro.estado()["proyectos"]["PRY1"]["postulantes"][0]["aval"] is None
+    assert _error(libro.adjudicar, base, ALCALDIA).details["aval"] == "PENDIENTE"
+    libro.avalar_postulacion({**base, "decision": "APROBADA", "observacion": OBS}, AUDITOR)
+    libro.adjudicar(base, ALCALDIA)
+    # Con contrato ya no se cambia el aval
+    err = _error(libro.avalar_postulacion, {**base, "decision": "RECHAZADA", "observacion": OBS}, AUDITOR)
+    assert err.code == "CONFLICT"
+
+    # Sin alertas no hay aval que dar; y el libro se reconstruye igual desde sus eventos
+    (tmp_path / "otro").mkdir()
+    limpio = _con_postulaciones(tmp_path / "otro", "PRY1")
+    err = _error(limpio.avalar_postulacion, {**base, "decision": "APROBADA", "observacion": OBS}, AUDITOR)
+    assert err.code == "VALIDATION" and "no necesita aval" in err.message
+    assert libro.verificar_cadena()["ok"]
 
 
 def _contrato(**cambios):
@@ -302,3 +354,53 @@ def test_api_portal_y_pmo(tmp_path, monkeypatch):
     assert "constructora@" not in texto and ALCALDIA not in texto
     pmo_ = c.get("/api/ejecucion/contratos").get_json()
     assert pmo_["cartera"]["pagado"] == 10 * M and pmo_["por_auditar"] == [] and pmo_["por_adjudicar"] == []
+
+
+def test_api_aval_del_auditor(tmp_path, monkeypatch):
+    from backend.tests import test_macheo as tm
+
+    ofac = {"lista_id": "ofac", "estado": "coincidencia", "representante": "Ana Ficticia"}
+    con_alerta = {**tm.DD_LIMPIA, "resultados": [*tm.DD_LIMPIA["resultados"], ofac]}
+    monkeypatch.setattr(tm, "DD_LIMPIA", con_alerta)
+    c = tm._cliente_macheo(tmp_path, monkeypatch)
+    s = c.sesion
+    s["usuario"] = "constructora@ejemplo.com"
+    lista = c.get("/api/macheo/yo/proyectos").get_json()
+    assert lista["validacion"]["semaforo"] == "SOFT_ALERT_AUDIT"
+    assert c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"}).status_code == 200
+    assert c.get("/api/ejecucion/yo").get_json()["postulaciones"][0]["situacion"] == "EN_AVAL"
+    aval = {"proyecto_id": "PRY1", "nit": NIT, "decision": "APROBADA", "observacion": OBS}
+    assert c.post("/api/ejecucion/aval", json=aval).status_code == 403
+
+    s.update(usuario="admin@ejemplo.com", admin=True)
+    assert c.post("/api/grupos", json={"email": ALCALDIA, "grupo": "GOBIERNO"}).status_code == 200
+    assert c.post("/api/grupos", json={"email": AUDITOR, "grupo": "NACION"}).status_code == 200
+
+    # La alcaldía ve la postulación pendiente, pero no puede avalarla ni adjudicarla
+    s.update(usuario=ALCALDIA, admin=False)
+    pmo_ = c.get("/api/ejecucion/contratos").get_json()
+    assert [(x["nit"], x["proyecto"]["proyecto_id"]) for x in pmo_["por_avalar"]] == [(NIT, "PRY1")]
+    assert pmo_["por_adjudicar"][0]["postulantes"][0]["aval"] == {"estado": "PENDIENTE"}
+    assert c.post("/api/ejecucion/aval", json=aval).status_code == 403
+    r = c.post("/api/ejecucion/adjudicar", json={"proyecto_id": "PRY1", "nit": NIT})
+    assert r.status_code == 422 and r.get_json()["error"]["details"]["aval"] == "PENDIENTE"
+
+    # El auditor de la Nación no la avala; la empresa lo ve, sin la observación interna
+    s["usuario"] = AUDITOR
+    no = {**aval, "decision": "RECHAZADA", "observacion": "Coincidencia OFAC sin aclarar"}
+    r = c.post("/api/ejecucion/aval", json=no)
+    assert r.status_code == 200 and r.get_json()["aval"]["decision"] == "RECHAZADA"
+    s["usuario"] = "constructora@ejemplo.com"
+    yo = c.get("/api/ejecucion/yo")
+    assert yo.get_json()["postulaciones"][0]["situacion"] == "NO_AVALADA" and "OFAC sin aclarar" not in yo.get_data(as_text=True)
+
+    # Lo reconsidera y la avala: la alcaldía ya puede adjudicar, y el contrato guarda el aval
+    s["usuario"] = AUDITOR
+    assert c.post("/api/ejecucion/aval", json=aval).status_code == 200
+    s["usuario"] = ALCALDIA
+    pmo_ = c.get("/api/ejecucion/contratos").get_json()
+    assert pmo_["por_avalar"] == [] and pmo_["por_adjudicar"][0]["postulantes"][0]["aval"]["estado"] == "APROBADA"
+    r = c.post("/api/ejecucion/adjudicar", json={"proyecto_id": "PRY1", "nit": NIT, "fecha_inicio": "2026-12-01"})
+    assert r.status_code == 200 and r.get_json()["aval"] == OBS
+    eventos = c.get("/api/caps/eventos?tipo=POSTULACION_AVALADA").get_json()["eventos"]
+    assert [e["payload"]["decision"] for e in eventos][:2] == ["APROBADA", "RECHAZADA"]

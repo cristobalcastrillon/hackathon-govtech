@@ -27,9 +27,18 @@ const SEMAFORO_PMO = {
 };
 const SITUACION = {
   EN_EVALUACION: ["En evaluación de la entidad", "s-PENDIENTE"],
+  EN_AVAL: ["En revisión del auditor", "s-SOFT_ALERT_AUDIT"],
+  NO_AVALADA: ["No avalada por el auditor", "s-HARD_BLOCK"],
   ADJUDICADA: ["Adjudicada a su empresa", "s-PASS"],
   ADJUDICADA_A_OTRA: ["Adjudicada a otra empresa", "s-HARD_BLOCK"],
 };
+const AVAL = {
+  NO_REQUIERE: ["No requiere aval", "s-PASS"],
+  PENDIENTE: ["Aval pendiente", "s-SOFT_ALERT_AUDIT"],
+  APROBADA: ["Avalada", "s-PASS"],
+  RECHAZADA: ["No avalada", "s-HARD_BLOCK"],
+};
+const adjudicable = (y) => y.aval.estado === "NO_REQUIERE" || y.aval.estado === "APROBADA";
 const chip = ([texto, clase]) => `<span class="chip ${clase}">${esc(texto)}</span>`;
 const tile = (nombre, valor, nota) =>
   `<div class="ej-kpi"><span class="ej-kpi-n">${esc(nombre)}</span><b>${esc(valor)}</b>${nota ? `<span class="muted">${esc(nota)}</span>` : ""}</div>`;
@@ -140,23 +149,47 @@ function pintarLista() {
   $("cierres").innerHTML = d.cierres.length
     ? `<h3 style="margin-top:14px">Cierres pedidos</h3><ul>${d.cierres.map((c) => `<li><button type="button" class="btn-sec btn-pq" data-ver="${esc(c.contrato_id)}" data-ir="cierre">${esc(c.contrato_id)}</button> ${esc(c.razon_social || "")} · ${esc(plata(c.valor))}</li>`).join("")}</ul>`
     : "";
+  $("panel-avalar").hidden = false;
+  $("n-avalar").textContent = `· ${d.por_avalar.length} postulación(es)`;
+  $("avalar").innerHTML = d.por_avalar.map(htmlAvalar).join("") || '<p class="muted">Ninguna postulación espera aval.</p>';
+  aplicarPermisos($("avalar"));
   $("panel-adjudicar").hidden = false;
   $("n-adjudicar").textContent = `· ${d.por_adjudicar.length} proceso(s)`;
   $("adjudicar").innerHTML = d.por_adjudicar.map(htmlAdjudicar).join("") || '<p class="muted">Ningún proceso con postulaciones pendientes.</p>';
   aplicarPermisos($("adjudicar"));
+  // Sin empresa adjudicable (aval pendiente o negado) no se adjudica, aunque el grupo tenga el permiso.
+  $("adjudicar").querySelectorAll("form[data-sin-elegible] button").forEach((b) => (b.disabled = true));
+}
+
+function htmlAvalar(x) {
+  const p = x.proyecto;
+  const hallazgos = x.hallazgos.map((h) => `<span class="chip s-SOFT_ALERT_AUDIT">${esc(h.codigo)}</span>`).join(" ");
+  return `<form class="ej-form ej-aval" data-accion="aval" data-p="${esc(p.proyecto_id)}" data-nit="${esc(x.nit)}">
+    <div class="ej-ancho"><b>${esc(x.razon_social)}</b> <span class="muted">NIT ${esc(x.nit)} · puntaje ${x.puntaje}</span> → <b>${esc(p.referencia || p.proyecto_id)}</b> · ${esc(corto(p.descripcion, 90))}
+      <br><span class="muted">${[p.entidad, p.municipio_nombre, p.precio_base ? plata(p.precio_base) : "sin precio"].filter(Boolean).map(esc).join(" · ")}</span>
+      <br>Alertas de la debida diligencia: ${hallazgos || '<span class="muted">sin detalle</span>'} <a class="btn-sec btn-pq" href="/macheo?m=nacion&nit=${encodeURIComponent(x.nit)}">Ver debida diligencia</a></div>
+    <label class="ej-ancho">Observación del auditor: qué revisó y por qué decide así<textarea name="observacion" rows="2" minlength="15" maxlength="500" required></textarea></label>
+    <div class="ej-botones ej-ancho">
+      <button class="btn btn-pq" name="decision" value="APROBADA" data-permiso="avalar_postulacion">Avalar</button>
+      <button class="btn-sec btn-pq" name="decision" value="RECHAZADA" data-permiso="avalar_postulacion">No avalar</button>
+    </div>
+  </form>`;
 }
 
 function htmlAdjudicar(x, n) {
   const p = x.proyecto;
   const mejor = x.postulantes[0];
+  const elegible = x.postulantes.findIndex(adjudicable);
   const hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   const filas = x.postulantes
     .map((y, i) => {
       const f = y.financiero;
       const fin = !f ? "sin evaluar" : f.apto ? `hasta ${plata(f.capacidad)}` : "no apta";
-      return `<tr><td><input type="radio" name="nit" value="${esc(y.nit)}" data-semaforo="${esc(y.semaforo || "")}" ${i === 0 ? "checked" : ""} aria-label="Elegir ${esc(y.razon_social)}"></td>
+      const ok = adjudicable(y);
+      const nota = y.aval.observacion ? `<br><span class="muted">${esc(corto(y.aval.observacion, 80))}</span>` : "";
+      return `<tr><td><input type="radio" name="nit" value="${esc(y.nit)}" ${i === elegible ? "checked" : ""} ${ok ? "" : "disabled"} aria-label="Elegir ${esc(y.razon_social)}"></td>
         <td>${esc(y.razon_social)}<br><span class="muted">NIT ${esc(y.nit)}</span></td><td class="n">${y.puntaje}</td>
-        <td>${chipSemaforo(y.semaforo || "PENDIENTE")}</td><td>${esc(fin)}</td></tr>`;
+        <td>${chipSemaforo(y.semaforo || "PENDIENTE")}</td><td>${chip(AVAL[y.aval.estado])}${nota}</td><td>${esc(fin)}</td></tr>`;
     })
     .join("");
   const hitos = DATOS.hitos_por_defecto
@@ -166,13 +199,13 @@ function htmlAdjudicar(x, n) {
     <summary><span><b>${esc(p.referencia || p.proyecto_id)}</b> · ${esc(corto(p.descripcion, 110))}<br><span class="muted">${esc(p.entidad || "")} · ${esc(p.municipio_nombre || "")} · rubro ${esc(p.rubro_id || "sin rubro")}</span></span>
       <span class="muted" style="white-space:nowrap">${p.precio_base ? esc(plata(p.precio_base)) : "sin precio"} · ${x.postulantes.length} postulada(s) · mejor ${mejor.puntaje}</span></summary>
     ${!p.rubro_id ? '<p class="aviso pend">Este proceso no tiene rubro: reclasifíquelo en Procesos y actividad antes de adjudicar (el contrato reserva el cupo del rubro).</p>' : ""}
-    <form class="ej-form" data-accion="adjudicar" data-p="${esc(p.proyecto_id)}">
-      <div class="ej-ancho tabla-wrap"><table><thead><tr><th></th><th>Empresa</th><th class="n">Puntaje</th><th>Debida diligencia</th><th>Capacidad financiera</th></tr></thead><tbody>${filas}</tbody></table></div>
+    <form class="ej-form" data-accion="adjudicar" data-p="${esc(p.proyecto_id)}" ${elegible < 0 ? "data-sin-elegible" : ""}>
+      <div class="ej-ancho tabla-wrap"><table><thead><tr><th></th><th>Empresa</th><th class="n">Puntaje</th><th>Debida diligencia</th><th>Aval del auditor</th><th>Capacidad financiera</th></tr></thead><tbody>${filas}</tbody></table></div>
       <label>Valor del contrato (pesos)<input name="valor" type="number" min="1" step="1" value="${p.precio_base || ""}" required></label>
       <label>Plazo (días)<input name="plazo" type="number" min="1" max="1095" value="${DATOS.plazo_por_defecto}" required></label>
       <label>Fecha de inicio<input name="inicio" type="date" value="${hoy}" required></label>
       <fieldset class="ej-ancho"><legend>Hitos (nombre y peso en %; deben sumar 100; vencen repartidos en el plazo)</legend><div class="ej-hitos-edit">${hitos}</div></fieldset>
-      <label class="ej-ancho" data-aval ${mejor.semaforo === "SOFT_ALERT_AUDIT" ? "" : "hidden"}>Aval: la empresa tiene alertas; explique por qué se adjudica igual<textarea name="aval" rows="2" maxlength="500"></textarea></label>
+      ${elegible < 0 ? '<p class="aviso pend ej-ancho">Ninguna empresa postulada se puede adjudicar todavía: las que tienen alertas esperan el aval del auditor (Nación) o no lo obtuvieron.</p>' : ""}
       <div class="ej-botones ej-ancho"><button class="btn btn-pq" data-permiso="adjudicar">Adjudicar y reservar el cupo</button><span class="muted">Proceso ${n + 1}</span></div>
     </form>
   </details>`;
@@ -447,6 +480,7 @@ async function accion(form, boton) {
       const suma = pesosH.reduce((a, b) => a + b, 0);
       if (suma !== 100) return aviso(`Los pesos de los hitos suman ${suma}: deben sumar 100`, "err");
       const elegido = form.querySelector('input[name="nit"]:checked');
+      if (!elegido) return aviso("Elija una empresa que se pueda adjudicar (sin alertas o con el aval del auditor)", "err");
       if (!confirm(`¿Adjudicar el proceso por ${pesos(f.get("valor"))} a la empresa elegida? Se reserva ese cupo en el rubro del proceso.`)) return;
       r = await enviar(
         "/api/ejecucion/adjudicar",
@@ -457,7 +491,6 @@ async function accion(form, boton) {
           plazo_dias: Number(f.get("plazo")),
           fecha_inicio: f.get("inicio"),
           hitos: nombres.map((n, i) => ({ nombre: n, peso: pesosH[i] })),
-          aval: f.get("aval") || undefined,
         },
         boton,
       );
@@ -477,6 +510,13 @@ async function accion(form, boton) {
       }
       aviso("Documento cargado; su huella quedó en la actividad");
       break;
+    }
+    case "aval": {
+      const decision = boton.value;
+      if (decision === "RECHAZADA" && !confirm("¿No avalar esta postulación? La empresa no se podrá adjudicar en este proceso.")) return;
+      await enviar("/api/ejecucion/aval", { proyecto_id: form.dataset.p, nit: form.dataset.nit, decision, observacion: f.get("observacion") }, boton);
+      aviso(decision === "APROBADA" ? "Postulación avalada: ya se puede adjudicar" : "Postulación no avalada");
+      return recargarLista();
     }
     case "avance":
       r = await enviar(`${base}/avance`, { hito_id: form.dataset.hito, pct: Number(f.get("pct")), documentos: docs, nota: f.get("nota") }, boton);
@@ -529,13 +569,6 @@ document.addEventListener("click", (ev) => {
   if (abre) {
     const f = $(abre.dataset.abre);
     if (f) f.hidden = !f.hidden;
-  }
-});
-
-document.addEventListener("change", (ev) => {
-  if (ev.target.name === "nit" && ev.target.type === "radio") {
-    const aval = ev.target.closest("form").querySelector("[data-aval]");
-    if (aval) aval.hidden = ev.target.dataset.semaforo !== "SOFT_ALERT_AUDIT";
   }
 });
 
