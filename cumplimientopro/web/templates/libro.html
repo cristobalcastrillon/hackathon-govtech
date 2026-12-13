@@ -19,9 +19,16 @@
   <section class="flujo" id="flujo" aria-label="Eventos por etapa del flujo"></section>
 
   <section class="panel">
+    <h2>Necesidad de cada rubro frente a los procesos publicados en SECOP II</h2>
+    <p class="muted" style="margin-bottom:10px">La necesidad y el tope vienen del diagnóstico y del motor de cupos; los procesos, de SECOP II. Un rubro con mucha necesidad y pocos procesos publicados está atrasado en contratación. Haga clic en un rubro para ver sus procesos.</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado a procesos</th></tr></thead><tbody id="t-necesidad"></tbody></table></div>
+  </section>
+
+  <section class="panel">
     <div class="fila" style="justify-content:space-between">
       <h2 style="margin:0">Proyectos (procesos de SECOP II del sismo)</h2>
-      <button class="btn btn-sec" id="btn-sincronizar" type="button">Sincronizar con SECOP II</button>
+      <div class="fila"><button class="btn" id="btn-secop" type="button">Actualizar desde SECOP II</button>
+        <button class="btn btn-sec" id="btn-sincronizar" type="button" title="Sin internet: vuelve a leer la última copia guardada">Releer copia guardada</button></div>
     </div>
     <p class="muted" id="fuente-proyectos" style="margin:6px 0 10px"></p>
     <form class="filtros" id="f-proyectos" autocomplete="off">
@@ -50,7 +57,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<script src="/static/cupos_comun.js?v=20261213a"></script>
-<script src="/static/libro.js?v=20261213a"></script>
+<script src="/static/cupos_comun.js?v=20261213b"></script>
+<script src="/static/libro.js?v=20261213b"></script>
 </body>
 </html>

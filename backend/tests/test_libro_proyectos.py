@@ -64,7 +64,9 @@ def archivo(tmp_path):
 
 @pytest.fixture
 def libro(tmp_path, archivo):
-    return Libro(tmp_path / "cupos.db", BASE, DEMO, ruta_proyectos=archivo)
+    libro = Libro(tmp_path / "cupos.db", BASE, DEMO, ruta_proyectos=archivo)
+    libro.vista()  # abre el libro, como en la app ya en uso
+    return libro
 
 
 def test_al_abrir_el_libro_entran_los_proyectos_clasificados(libro):
@@ -91,7 +93,13 @@ def test_sincronizar_es_idempotente_y_registra_cambios(libro, archivo):
         ],
     )  # fmt: skip
     v = libro.sincronizar_proyectos(U)
-    assert v["ultima_operacion"]["por_tipo"] == {"PROYECTO_ACTUALIZADO": 1, "PROYECTO_REGISTRADO": 1}
+    assert v["ultima_operacion"]["por_tipo"] == {
+        "PROYECTO_ACTUALIZADO": 1,
+        "PROYECTO_REGISTRADO": 1,
+        "PROYECTOS_SINCRONIZADOS": 1,
+    }
+    sinc = v["proyectos"]["ultima_sincronizacion"]
+    assert (sinc["en_archivo"], sinc["registrados"], sinc["actualizados"], sinc["ausentes"]) == (4, 1, 1, 0)
     p = libro.proyecto("CO1.REQ.1")
     assert p["proyecto"]["adjudicado"] is True and p["proyecto"]["valor_adjudicado"] == 790 * M
     cambio = p["historia"][0]["payload"]["cambios"]
@@ -149,9 +157,9 @@ def test_filtros_de_proyectos_y_eventos(libro):
     assert libro.proyectos(departamento="Chocó")["total"] == 0
     assert libro.proyectos(limite=2)["proyectos"][0]["precio_base"] == 800 * M
     assert d["facetas"]["rubros"]["AGUA_SANEAMIENTO"] == 1
-    sin = libro.eventos(excluir={"PROYECTO_REGISTRADO"})
+    sin = libro.eventos(excluir={"PROYECTO_REGISTRADO", "PROYECTOS_SINCRONIZADOS"})
     assert sin["total_filtrado"] == sin["conteo_por_tipo"]["ESTADO_INICIAL"]
-    assert libro.eventos(tipo_ledger="NEED_UPDATE")["total_filtrado"] == 3
+    assert libro.eventos(tipo_ledger="NEED_UPDATE")["total_filtrado"] == 4  # 3 proyectos + la sincronización
 
 
 def test_libro_nuevo_vuelve_a_cargar_los_proyectos(libro):
@@ -159,6 +167,17 @@ def test_libro_nuevo_vuelve_a_cargar_los_proyectos(libro):
     v = libro.nuevo_libro("demo", U)
     assert v["proyectos"]["n"] == 3 and v["proyectos"]["sin_clasificar"] == 1
     assert libro.verificar_cadena()["ok"]
+
+
+def test_procesos_que_ya_no_aparecen_quedan_anotados(libro, archivo):
+    _escribir(
+        archivo, [_proyecto("CO1.REQ.1", "Reparación de acueducto y alcantarillado afectado por el sismo", 800 * M)]
+    )
+    v = libro.sincronizar_proyectos(U)
+    assert v["ultima_operacion"]["por_tipo"] == {"PROYECTOS_SINCRONIZADOS": 1}
+    ev = libro.eventos(tipo="PROYECTOS_SINCRONIZADOS")["eventos"][0]["payload"]
+    assert ev["ausentes"] == 2 and ev["ausentes_muestra"] == ["CO1.REQ.2", "CO1.REQ.3"]
+    assert v["proyectos"]["n"] == 3  # no se borran: el libro conserva la historia
 
 
 def test_archivo_invalido(tmp_path):
@@ -181,3 +200,12 @@ def test_archivo_real_de_secop_es_valido_y_sin_datos_personales():
         assert not re.search(r"\d{7,}", p["descripcion"])
         assert not pr.es_contrato_personal(p["descripcion"])
         assert p["municipio_divipola"] is None or re.fullmatch(r"\d{5}", p["municipio_divipola"])
+
+
+def test_sincronizar_con_otro_archivo_lo_deja_vigente(tmp_path, archivo):
+    libro = Libro(tmp_path / "cupos.db", BASE, DEMO)  # sin proyectos configurados
+    with pytest.raises(ErrorCupo):
+        libro.sincronizar_proyectos(U)
+    v = libro.sincronizar_proyectos(U, ruta=archivo)  # el libro se abre en esta misma llamada
+    assert v["ultima_operacion"]["por_tipo"] == {"PROYECTO_REGISTRADO": 3, "PROYECTOS_SINCRONIZADOS": 1}
+    assert libro.nuevo_libro("base", U)["proyectos"]["n"] == 3

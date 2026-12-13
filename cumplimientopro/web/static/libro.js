@@ -19,6 +19,7 @@ function pctConf(c) {
 /* ── Resumen del libro ──────────────────────────────────────────── */
 async function cargarResumen() {
   const v = await api("GET", "/api/caps");
+  pintarNecesidad(v);
   $("b-libro").textContent = `Libro ${v.libro} · versión ${v.version}`;
   $("b-sim").hidden = !v.simulado;
   v.rubros.forEach((r) => (NOMBRE_RUBRO[r.rubro_id] = r.nombre));
@@ -26,8 +27,36 @@ async function cargarResumen() {
   $("fuente-proyectos").innerHTML = f
     ? `${v.proyectos.n} procesos · precio base ${plata(v.proyectos.precio_base)} · ${v.proyectos.sin_clasificar} sin rubro automático. ` +
       `Fuente: <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.dataset)}</a>, descargado ${esc(fecha(f.descargado))}, ` +
-      `archivo <span class="hash">sha256 ${esc(String(f.sha256).slice(0, 12))}…</span>, reglas ${esc(f.version_reglas_filtro)}.`
+      `archivo <span class="hash">sha256 ${esc(String(f.sha256).slice(0, 12))}…</span>, reglas ${esc(f.version_reglas_filtro)}.` +
+      (v.proyectos.ultima_sincronizacion ? ` Última sincronización: ${esc(fecha(v.proyectos.ultima_sincronizacion.creado))} por ${esc(v.proyectos.ultima_sincronizacion.usuario)}.` : "")
     : "El libro no tiene proyectos: configure CUPOS_PROYECTOS y sincronice.";
+}
+
+function pintarNecesidad(v) {
+  const filas = v.rubros.map((r) => {
+    const p = r.proyectos;
+    const cobertura = r.necesidad ? (100 * p.precio_base) / r.necesidad : 0;
+    return `<tr class="rubro" data-rubro="${esc(r.rubro_id)}" tabindex="0">
+      <td><b>${esc(r.nombre)}</b><div class="muted">${esc(r.rubro_id)} · prioridad ${esc(r.prioridad.banda)}</div></td>
+      <td class="n">${plata(r.necesidad)}</td><td class="n">${plata(r.vigente.tope)}</td>
+      <td class="n">${NUM(0).format(p.n)} (${NUM(0).format(p.abiertos)})</td><td class="n">${plata(p.precio_base)}</td>
+      <td class="n">${pct(cobertura)}<div class="barra" title="${pct(cobertura)}"><i style="width:${Math.min(100, cobertura)}%"></i></div></td>
+      <td class="n">${p.reservado ? plata(p.reservado) : "—"}</td></tr>`;
+  });
+  const sin = v.proyectos.sin_clasificar;
+  if (sin) filas.push(`<tr class="rubro" data-rubro="SIN_CLASIFICAR" tabindex="0"><td><b>Sin rubro</b><div class="muted">procesos que las reglas no ubicaron: reclasificar a mano</div></td>
+    <td></td><td></td><td class="n">${NUM(0).format(sin)}</td><td></td><td></td><td></td></tr>`);
+  $("t-necesidad").innerHTML = filas.join("");
+  document.querySelectorAll("#t-necesidad tr.rubro").forEach((tr) => {
+    const ir = () => {
+      const sel = $("fp-rubro");
+      if (![...sel.options].some((o) => o.value === tr.dataset.rubro)) sel.add(new Option(tr.dataset.rubro, tr.dataset.rubro));
+      sel.value = tr.dataset.rubro;
+      cargarProyectos().then(() => $("f-proyectos").scrollIntoView({ behavior: "smooth" }), (e) => aviso(textoError(e), "err"));
+    };
+    tr.onclick = ir;
+    tr.onkeydown = (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), ir());
+  });
 }
 
 async function cargarFlujo() {
@@ -218,13 +247,7 @@ function conAviso(fn) {
 }
 
 async function iniciar() {
-  const rubro = new URLSearchParams(location.search).get("rubro");
-  await cargarResumen();
-  if (rubro) {
-    $("fp-rubro").add(new Option(NOMBRE_RUBRO[rubro] || rubro, rubro));
-    $("fp-rubro").value = rubro;
-  }
-  await Promise.all([cargarFlujo(), cargarProyectos(), cargarEventos()]);
+  /* Los controles se enlazan antes de cargar datos: así responden aunque la carga tarde. */
   let espera;
   $("f-proyectos").addEventListener("submit", (ev) => ev.preventDefault());
   ["fp-rubro", "fp-depto", "fp-relacion", "fp-abiertos"].forEach((id) => $(id).addEventListener("change", conAviso(() => cargarProyectos())));
@@ -236,12 +259,34 @@ async function iniciar() {
   $("f-eventos").addEventListener("submit", (ev) => (ev.preventDefault(), conAviso(cargarEventos)()));
   $("fe-ledger").addEventListener("change", conAviso(cargarEventos));
   $("fe-entidad").addEventListener("change", conAviso(cargarEventos));
-  $("btn-sincronizar").onclick = conAviso(async () => {
-    const v = await api("POST", "/api/proyectos/sincronizar");
-    const u = v.ultima_operacion;
-    aviso(u.eventos ? `Sincronizado: ${Object.entries(u.por_tipo).map(([t, n]) => `${n} ${NOMBRE_EVENTO[t] || t}`).join(", ")}` : "Sin cambios: el libro ya tiene la última versión del archivo");
-    await Promise.all([cargarResumen(), cargarFlujo(), cargarProyectos(), cargarEventos()]);
-  });
+  const sincronizar = (url, boton, texto) =>
+    conAviso(async () => {
+      const b = $(boton);
+      const antes = b.textContent;
+      b.disabled = true;
+      b.textContent = texto;
+      try {
+        const v = await api("POST", url);
+        const u = v.ultima_operacion;
+        const bajados = v.descarga ? `SECOP II: ${NUM(0).format(v.descarga.conteo.descargados)} procesos revisados, ${NUM(0).format(v.descarga.conteo.proyectos)} del sismo. ` : "";
+        const cambios = Object.entries(u.por_tipo).map(([t, n]) => `${NUM(0).format(n)} ${NOMBRE_EVENTO[t] || t}`).join(", ");
+        await Promise.all([cargarResumen(), cargarFlujo(), cargarProyectos(), cargarEventos()]);
+        aviso(bajados + (u.eventos ? `Libro: ${cambios}` : "Sin cambios en el libro: ya tenía la última versión"));
+      } finally {
+        b.disabled = false;
+        b.textContent = antes;
+      }
+    });
+  $("btn-secop").onclick = sincronizar("/api/proyectos/actualizar-secop", "btn-secop", "Bajando de SECOP II…");
+  $("btn-sincronizar").onclick = sincronizar("/api/proyectos/sincronizar", "btn-sincronizar", "Leyendo…");
+
+  const rubro = new URLSearchParams(location.search).get("rubro");
+  await cargarResumen();
+  if (rubro) {
+    $("fp-rubro").add(new Option(NOMBRE_RUBRO[rubro] || rubro, rubro));
+    $("fp-rubro").value = rubro;
+  }
+  await Promise.all([cargarFlujo(), cargarProyectos(), cargarEventos()]);
 }
 
 iniciar().catch((e) => aviso(textoError(e), "err"));

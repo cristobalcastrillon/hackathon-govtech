@@ -277,7 +277,8 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
   * `POST /api/actors/withdrawals`: retiro de un aporte.
   * `GET /api/caps/eventos?tipo=&tipo_ledger=&entidad=&excluir=`: filtros del libro mayor (`entidad` = `proyecto:<id>`, `rubro:<id>`, `asignacion:<id>`…).
   * `GET /api/proyectos` y `GET /api/proyectos/{id}`: procesos de SECOP II del sismo (`p6dx-8zbt`) con su rubro, reservas e historia en el libro.
-  * `POST /api/proyectos/sincronizar`: registra en el libro los procesos nuevos o cambiados del archivo descargado.
+  * `POST /api/proyectos/actualizar-secop`: baja de datos.gov.co los procesos del sismo y registra en el libro lo nuevo o cambiado, más un evento con el hash de lo descargado.
+  * `POST /api/proyectos/sincronizar`: lo mismo sin internet, releyendo la última copia guardada.
   * `POST /api/proyectos/{id}/clasificar`: reclasificación manual de rubro, con motivo.
   * `POST /api/caps/reservas` acepta `proyecto_id`: toma rubro y municipio del proceso y bloquea si se pasa del precio base.
 * `POST /api/docs/extract` — Extractor IA de RUT o Factura PDF/XML.

@@ -9,8 +9,11 @@ Variables de entorno (todas opcionales):
     CUPOS_DIAGNOSTICO        datos base (por defecto data/diagnostico_actual_sismo_2026.json)
     CUPOS_ESCENARIO_DEMO     guion simulado (por defecto data/demo/cupos_escenario_demo.json)
     CUPOS_DOBLE_VALIDACION   1 = quien verifica una necesidad debe ser otra persona
-    CUPOS_PROYECTOS          procesos de SECOP II del sismo (por defecto data/demo/secop_procesos_sismo.json;
-                             "0" para no cargar proyectos)
+    CUPOS_PROYECTOS          procesos de SECOP II del sismo (por defecto: la última descarga de CUPOS_SECOP_DESCARGA
+                             si existe, si no data/demo/secop_procesos_sismo.json; "0" para no cargar proyectos)
+    CUPOS_SECOP_DESCARGA     dónde guarda el botón «Actualizar desde SECOP II» lo que baja de datos.gov.co
+                             (por defecto web/cumpi-data/secop_procesos_sismo.json, fuera de git)
+    CUPOS_SECOP_DESDE        fecha mínima de publicación de los procesos (por defecto 2026-08-10, el día del sismo)
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ RAIZ_REPO = Path(__file__).resolve().parents[2]
 if str(RAIZ_REPO) not in sys.path:
     sys.path.insert(0, str(RAIZ_REPO))
 
+from backend.services import secop_procesos
 from backend.services.cupos_libro import ErrorCupo, Libro
 
 _VERDADERO = ("1", "true", "si", "sí", "yes")
@@ -35,10 +39,18 @@ def _ruta(variable: str, defecto: Path) -> Path:
     return Path(os.environ.get(variable) or defecto)
 
 
+def _ruta_diagnostico() -> Path:
+    return _ruta("CUPOS_DIAGNOSTICO", RAIZ_REPO / "data" / "diagnostico_actual_sismo_2026.json")
+
+
+def _ruta_descarga() -> Path:
+    return _ruta("CUPOS_SECOP_DESCARGA", Path(__file__).parent / "cumpi-data" / "secop_procesos_sismo.json")
+
+
 def libro_desde_entorno() -> Libro:
     return Libro(
         _ruta("CUPOS_DB_PATH", Path(__file__).parent / "cumpi-data" / "cupos.db"),
-        _ruta("CUPOS_DIAGNOSTICO", RAIZ_REPO / "data" / "diagnostico_actual_sismo_2026.json"),
+        _ruta_diagnostico(),
         _ruta("CUPOS_ESCENARIO_DEMO", RAIZ_REPO / "data" / "demo" / "cupos_escenario_demo.json"),
         exigir_doble_validacion=os.environ.get("CUPOS_DOBLE_VALIDACION", "0").strip().lower() in _VERDADERO,
         ruta_proyectos=_ruta_proyectos(),
@@ -49,7 +61,10 @@ def _ruta_proyectos() -> Path | None:
     valor = os.environ.get("CUPOS_PROYECTOS", "").strip()
     if valor.lower() in ("0", "no", "false"):
         return None
-    return Path(valor) if valor else RAIZ_REPO / "data" / "demo" / "secop_procesos_sismo.json"
+    if valor:
+        return Path(valor)
+    descarga = _ruta_descarga()
+    return descarga if descarga.exists() else RAIZ_REPO / "data" / "demo" / "secop_procesos_sismo.json"
 
 
 def _lista(valor: str | None) -> set[str]:
@@ -60,6 +75,7 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
     bp = Blueprint("cupos", __name__)
     cache = {"libro": libro}
     candado = threading.Lock()
+    descargando = threading.Lock()
 
     def obtener() -> Libro:
         with candado:
@@ -145,6 +161,25 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
     @login_required
     def sincronizar_proyectos():
         return jsonify(obtener().sincronizar_proyectos(usuario_actual()))
+
+    @bp.route("/api/proyectos/actualizar-secop", methods=["POST"])
+    @login_required
+    def actualizar_desde_secop():
+        """Baja de datos.gov.co los procesos del sismo y registra en el libro lo nuevo o cambiado."""
+        if not descargando.acquire(blocking=False):
+            raise ErrorCupo("CONFLICT", "Ya hay una descarga de SECOP II en curso; espere a que termine")
+        try:
+            desde = os.environ.get("CUPOS_SECOP_DESDE", "2026-08-10")
+            try:
+                datos = secop_procesos.descargar(_ruta_diagnostico(), desde)
+            except secop_procesos.ErrorDescarga as e:
+                raise ErrorCupo("UPSTREAM", str(e)) from e
+            ruta = secop_procesos.escribir(datos, _ruta_descarga())
+            vista = obtener().sincronizar_proyectos(usuario_actual(), ruta=ruta)
+            vista["descarga"] = {"conteo": datos["conteo"], "fuente": datos["fuente"]}
+            return jsonify(vista)
+        finally:
+            descargando.release()
 
     @bp.route("/api/proyectos/<proyecto_id>/clasificar", methods=["POST"])
     @login_required

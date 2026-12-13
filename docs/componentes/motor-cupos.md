@@ -10,7 +10,7 @@
 | Rama(s) | `daniel/motor-cupos` (sale de `proveedores`) |
 | Bloque (AGENTS.md §2) | B2 |
 | Estado | 🟡 en progreso: motor, libro mayor (cupos + proyectos de SECOP II), API y pantallas `/cupos` y `/libro` listos dentro de la app de proveedores; faltan proveedores en el libro (B3), el router FastAPI y el paso a Postgres |
-| Última actualización | 2026-12-13 · `feat: libro mayor con los procesos reales de SECOP II del sismo` |
+| Última actualización | 2026-12-13 · `feat: actualizar el libro mayor desde SECOP II en vivo y comparar con la necesidad` |
 
 ## Qué hace
 Reparte el presupuesto de la emergencia entre rubros y controla que ninguna compra pase el cupo de su rubro.
@@ -32,6 +32,8 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
   - `PROYECTO_RECLASIFICADO` pide motivo, y la sincronización no lo pisa.
   - Una reserva puede apuntar a un proyecto: toma su rubro y su municipio. Si las reservas del proyecto pasan su precio base, da `HARD_BLOCK`.
   - La historia de cada proyecto, rubro o asignación se filtra por entidad.
+  - **Actualizar desde SECOP II** (botón de `/libro`): baja de datos.gov.co, guarda la copia en `web/cumpi-data/` y sincroniza. Cada versión nueva deja un `PROYECTOS_SINCRONIZADOS` con quién, cuándo, el hash de lo descargado y cuántos procesos fueron nuevos, cambiaron o ya no aparecen. Los que ya no aparecen no se borran.
+  - En `/libro`, la tabla de necesidad por rubro compara la necesidad y el tope con los procesos publicados en SECOP II. Muestra qué rubros van atrasados en contratación.
 
 ## Interfaces que expone (lo que otros usan)
 | Tipo | Nombre | Formato / contrato | Estable |
@@ -42,11 +44,12 @@ Reparte el presupuesto de la emergencia entre rubros y controla que ninguna comp
 | método | `Libro.reservar({rubro_id \| proyecto_id, monto, descripcion, proveedor_nit?, municipio_divipola?}, usuario)` | **compuerta de cupo para B4**. Si no cabe: `HARD_BLOCK` (409) con `details.disponible/pedido/faltante`; con proyecto, también `details.precio_base/ya_reservado/exceso` | no |
 | métodos | `Libro.proyectos(filtros)`, `Libro.proyecto(id)`, `Libro.sincronizar_proyectos(usuario)`, `Libro.reclasificar_proyecto(id, {rubro_id, motivo}, usuario)` | proyecto = campos de `CAMPOS_PROYECTO` + `rubro_id`, `clasificacion`, `reservado` | no |
 | funciones puras | `backend.services.proyectos.clasificar(descripcion, unspsc)`, `relacion_sismo`, `es_contrato_personal`, `limpiar_descripcion` | `{rubro_id, confianza (ALTA/MEDIA), puntajes, evidencia, version_reglas}` | no |
+| funciones | `backend.services.secop_procesos.descargar(ruta_diagnostico, desde, carpeta_crudos=None)` y `escribir(datos, ruta)` | archivo de proyectos `{simulado, fuente, filtro, conteo, proyectos[]}`; errores `ErrorDescarga` | no |
 | método | `Libro.cerrar_reserva(asignacion_id, {monto_final}, usuario)` | el remanente vuelve al cupo del rubro (`AUTO_SWEEP`); `monto_final = 0` cancela | no |
 | método | `Libro.vista()` / `Libro.eventos(limite, libro, tipo, tipo_ledger, entidad, excluir)` / `Libro.verificar_cadena()` | vista con totales, rubros (vigente, propuesta y proyectos), actores, asignaciones, necesidades, recálculo sugerido y `ultima_operacion` | no |
 | tabla | `cupos_eventos` (SQLite, `CUPOS_DB_PATH`) | `libro, seq, creado, tipo, tipo_ledger, usuario, payload, prev_hash, hash` | no |
 | eventos | `tipo_ledger` ∈ `CAP_CHANGE`, `NEED_UPDATE`, `ALLOCATION` | vocabulario canónico §7. Los eventos de proyecto (`PROYECTO_REGISTRADO/ACTUALIZADO/RECLASIFICADO`) van como `NEED_UPDATE` | sí |
-| HTTP (Flask, app de proveedores) | `GET /cupos`, `GET /libro`, `GET /api/proyectos`, `GET /api/proyectos/{id}`, `POST /api/proyectos/sincronizar`, `POST /api/proyectos/{id}/clasificar`, `GET /api/caps`, `GET /api/caps/eventos` (filtros `tipo`, `tipo_ledger`, `entidad`, `excluir`), `POST /api/caps/recalculate`, `POST /api/caps/parametros`, `POST /api/caps/reservas`, `POST /api/caps/reservas/{id}/cerrar`, `POST /api/caps/libros`, `POST /api/actors/contributions`, `POST /api/actors/withdrawals`, `POST /api/needs`, `PATCH /api/needs/{id}/verify` | errores `{"error": {"code", "message", "details"}}`; dinero en pesos COP enteros (se aceptan como texto) | no |
+| HTTP (Flask, app de proveedores) | `GET /cupos`, `GET /libro`, `GET /api/proyectos`, `GET /api/proyectos/{id}`, `POST /api/proyectos/actualizar-secop` (502 `UPSTREAM` si datos.gov.co no responde), `POST /api/proyectos/sincronizar`, `POST /api/proyectos/{id}/clasificar`, `GET /api/caps`, `GET /api/caps/eventos` (filtros `tipo`, `tipo_ledger`, `entidad`, `excluir`), `POST /api/caps/recalculate`, `POST /api/caps/parametros`, `POST /api/caps/reservas`, `POST /api/caps/reservas/{id}/cerrar`, `POST /api/caps/libros`, `POST /api/actors/contributions`, `POST /api/actors/withdrawals`, `POST /api/needs`, `PATCH /api/needs/{id}/verify` | errores `{"error": {"code", "message", "details"}}`; dinero en pesos COP enteros (se aceptan como texto) | no |
 
 ## Interfaces que consume (de otros componentes o externas)
 | De | Qué | Versión que asumo |
@@ -64,18 +67,25 @@ Variables (en `cumplimientopro/.env.example`), todas opcionales:
 | `CUPOS_DIAGNOSTICO` | datos base | `data/diagnostico_actual_sismo_2026.json` |
 | `CUPOS_ESCENARIO_DEMO` | guion simulado | `data/demo/cupos_escenario_demo.json` |
 | `CUPOS_DOBLE_VALIDACION` | `1` = quien verifica una necesidad debe ser otra persona | `0` |
-| `CUPOS_PROYECTOS` | archivo de procesos de SECOP II (`0` = sin proyectos) | `data/demo/secop_procesos_sismo.json` |
+| `CUPOS_PROYECTOS` | archivo de procesos de SECOP II (`0` = sin proyectos) | la última descarga de `CUPOS_SECOP_DESCARGA` si existe; si no, `data/demo/secop_procesos_sismo.json` |
+| `CUPOS_SECOP_DESCARGA` | dónde guarda el botón «Actualizar desde SECOP II» lo que baja | `web/cumpi-data/secop_procesos_sismo.json` |
+| `CUPOS_SECOP_DESDE` | fecha mínima de publicación de los procesos | `2026-08-10` |
 
 El motor solo usa la librería estándar de Python (sin dependencias nuevas).
 
 ## Cómo probarlo
 ```bash
-~/.venvs/cumpli/bin/python -m pytest backend/tests -q   # 52 pruebas: motor, libro, proyectos, concurrencia y API
+~/.venvs/cumpli/bin/python -m pytest backend/tests -q   # 55 pruebas: motor, libro, proyectos, concurrencia y API
 ~/.venvs/cumpli/bin/python scripts/descargar_procesos_secop.py   # (con internet) vuelve a bajar los procesos de SECOP II
 ```
 En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupos** de la barra inferior del menú lateral. El libro mayor está en `/libro`, con enlace desde `/cupos`. En cada rubro de `/cupos`, el enlace «N procesos SECOP II» abre el libro filtrado por ese rubro. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — **SECOP II en vivo.**
+  - Botón «Actualizar desde SECOP II» y endpoint `POST /api/proyectos/actualizar-secop`. La descarga pasó a `backend/services/secop_procesos.py`, que usan también el script y la app.
+  - Evento nuevo `PROYECTOS_SINCRONIZADOS` (`NEED_UPDATE`). `ultima_operacion` cuenta todo lo escrito en la llamada, salvo el evento de apertura.
+  - Tabla de necesidad frente a procesos por rubro. Variables `CUPOS_SECOP_DESCARGA` y `CUPOS_SECOP_DESDE`. 55 pruebas.
+  - No rompe nada: los campos nuevos de la vista son aditivos.
 - 2026-12-13 — **Libro mayor con proyectos reales de SECOP II.**
   - Nuevos `backend/services/proyectos.py` (reglas de clasificación por rubro) y `scripts/descargar_procesos_secop.py` (descarga de `p6dx-8zbt` y DIVIPOLA). El fixture `data/demo/secop_procesos_sismo.json` trae 897 procesos reales, sin datos personales.
   - Eventos nuevos `PROYECTO_REGISTRADO`, `PROYECTO_ACTUALIZADO` y `PROYECTO_RECLASIFICADO`, con `tipo_ledger = NEED_UPDATE`.
@@ -111,4 +121,4 @@ En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupo
 - [ ] Prueba de estrés con más hilos (`scripts/stress_test_concurrency.py`).
 - [ ] Proveedores en el libro (`VENDOR_VET`) y elegibilidad proveedor → proyecto; después, la agrupación (clustering) de proyectos y proveedores.
 - [ ] Afinar las reglas de rubro: 345 procesos quedan sin rubro, sobre todo apoyo logístico, estudios de vulnerabilidad, catastro y equipos de cómputo.
-- [ ] Descarga programada de SECOP II (hoy es manual con el script).
+- [ ] Descarga programada de SECOP II (hoy es con el botón de `/libro` o con el script).

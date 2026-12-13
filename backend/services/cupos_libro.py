@@ -65,6 +65,7 @@ TIPO_LEDGER = {
     "PROYECTO_REGISTRADO": "NEED_UPDATE",
     "PROYECTO_ACTUALIZADO": "NEED_UPDATE",
     "PROYECTO_RECLASIFICADO": "NEED_UPDATE",
+    "PROYECTOS_SINCRONIZADOS": "NEED_UPDATE",
 }
 # Eventos que cambian la propuesta y justifican pedir una nueva aprobación
 MOTIVO_RECALCULO = {
@@ -95,6 +96,7 @@ class ErrorCupo(Exception):
         "VALIDATION": 422,
         "NOT_FOUND": 404,
         "FORBIDDEN": 403,
+        "UPSTREAM": 502,
     }
 
     def __init__(self, code: str, message: str, details: dict | None = None):
@@ -300,6 +302,7 @@ def _estado_vacio() -> dict:
         "simulado": False,
         "proyectos": {},
         "fuente_proyectos": None,
+        "ultima_sincronizacion": None,
     }
 
 
@@ -337,6 +340,7 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
         estado["simulado"] = bool(p.get("escenario") not in (None, "base"))
         estado["proyectos"] = {}
         estado["fuente_proyectos"] = None
+        estado["ultima_sincronizacion"] = None
     elif tipo in ("APORTE", "RETIRO_APORTE"):
         actor = estado["actores"].setdefault(
             p["actor_id"],
@@ -434,6 +438,14 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
             proyecto["rubro_id"] = p["clasificacion"]["rubro_id"]
         proyecto["actualizado"] = {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]}
         estado["fuente_proyectos"] = p["fuente"]
+    elif tipo == "PROYECTOS_SINCRONIZADOS":
+        estado["fuente_proyectos"] = p["fuente"]
+        estado["ultima_sincronizacion"] = {
+            "usuario": ev["usuario"],
+            "creado": ev["creado"],
+            "seq": ev["seq"],
+            **{k: p[k] for k in ("en_archivo", "registrados", "actualizados", "ausentes")},
+        }
     elif tipo == "PROYECTO_RECLASIFICADO":
         proyecto = estado["proyectos"][p["proyecto_id"]]
         proyecto["rubro_id"] = p["rubro_id"]
@@ -702,6 +714,7 @@ def construir_vista(estado: dict) -> dict:
             "precio_base": sum(x["precio_base"] for x in por_rubro.values()),
             "con_reserva": len(reservado_proyecto),
             "fuente": estado["fuente_proyectos"],
+            "ultima_sincronizacion": estado["ultima_sincronizacion"],
         },
         "rubros": rubros,
         "recalculo": {"sugerido": sugerido, "cambio_max_pp": max_cambio, "motivos": motivos},
@@ -851,14 +864,15 @@ class Libro:
                     estado = self._abrir_libro(conn, usuario, datos.get("escenario", "base"))
                 else:
                     estado = self._estado_en(conn, usuario)
-                    self._escritos = []  # abrir el libro por primera vez no es parte de la operación
                     for tipo, payload in self._preparar(operacion, estado, datos, usuario):
                         self._escribir(conn, estado, estado["libro"], tipo, payload, usuario)
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
-            escritos = list(self._escritos)
+            # Si el libro se abrió en esta misma llamada, lo que trajo al abrirse (p. ej. los proyectos)
+            # también se escribió ahora; solo se omite el evento de apertura.
+            escritos = [t for t in self._escritos if t != "ESTADO_INICIAL"]
         vista = construir_vista(estado)
         vista["ultima_operacion"] = {
             "operacion": operacion,
@@ -1060,8 +1074,13 @@ class Libro:
     def fijar_parametros(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("fijar_parametros", datos, usuario)
 
-    def sincronizar_proyectos(self, usuario: str) -> dict:
-        return self._transaccion("sincronizar_proyectos", {}, usuario)
+    def sincronizar_proyectos(self, usuario: str, ruta: str | Path | None = None) -> dict:
+        """Registra lo nuevo o cambiado del archivo de proyectos. Con `ruta`, ese archivo pasa a ser
+        el vigente (también para los libros nuevos que se abran después)."""
+        with self._candado:
+            if ruta:
+                self.ruta_proyectos = Path(ruta)
+            return self._transaccion("sincronizar_proyectos", {}, usuario)
 
     def reclasificar_proyecto(self, proyecto_id: str, datos: dict, usuario: str) -> dict:
         return self._transaccion("reclasificar_proyecto", {**datos, "proyecto_id": proyecto_id}, usuario)
@@ -1373,6 +1392,21 @@ class Libro:
             if cambios or clasificacion:
                 payload = {"proyecto_id": pid, "cambios": cambios, "clasificacion": clasificacion, "fuente": fuente}
                 eventos.append(("PROYECTO_ACTUALIZADO", payload))
+        # Cada versión nueva del archivo (cada descarga de SECOP II) deja constancia en el libro, aunque
+        # ningún proceso haya cambiado: quién la trajo, cuándo y el hash de lo descargado.
+        anterior = estado["fuente_proyectos"] or {}
+        if anterior.get("sha256") != fuente.get("sha256"):
+            en_archivo = {p["proyecto_id"] for p in archivo["proyectos"]}
+            ausentes = sorted(pid for pid in estado["proyectos"] if pid not in en_archivo)
+            resumen = {
+                "fuente": fuente,
+                "en_archivo": len(archivo["proyectos"]),
+                "registrados": sum(1 for t, _ in eventos if t == "PROYECTO_REGISTRADO"),
+                "actualizados": sum(1 for t, _ in eventos if t == "PROYECTO_ACTUALIZADO"),
+                "ausentes": len(ausentes),
+                "ausentes_muestra": ausentes[:50],
+            }
+            eventos.append(("PROYECTOS_SINCRONIZADOS", resumen))
         if fuente.get("simulado"):
             for _, payload in eventos:
                 payload["simulado"] = True

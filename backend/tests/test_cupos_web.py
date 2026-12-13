@@ -160,6 +160,51 @@ def test_libro_mayor_y_proyectos_por_la_api(tmp_path):
 
     ev = c.get("/api/caps/eventos?entidad=proyecto:CO1.REQ.10").get_json()
     assert {e["tipo"] for e in ev["eventos"]} == {"PROYECTO_REGISTRADO", "ASIGNACION"}
-    ev = c.get("/api/caps/eventos?excluir=PROYECTO_REGISTRADO&tipo_ledger=NEED_UPDATE").get_json()
+    ev = c.get(
+        "/api/caps/eventos?excluir=PROYECTO_REGISTRADO,PROYECTOS_SINCRONIZADOS&tipo_ledger=NEED_UPDATE"
+    ).get_json()
     assert [e["tipo"] for e in ev["eventos"]] == ["PROYECTO_RECLASIFICADO"]
     assert ev["conteo_por_ledger"]["ALLOCATION"] == 1 and ev["verificacion"]["ok"]
+
+
+def test_actualizar_desde_secop_baja_y_sincroniza(tmp_path, monkeypatch):
+    from backend.services import secop_procesos
+
+    base = {"departamento": "Quindío", "ciudad": "Armenia", "municipio_divipola": "63001", "relacion_sismo": "DIRECTA"}
+    llamadas = []
+
+    def descargar_falso(ruta_diagnostico, desde="2026-08-10", carpeta_crudos=None):
+        llamadas.append(desde)
+        proyectos = [{**base, "proyecto_id": "CO1.REQ.20", "descripcion": "Reparación de aulas por el sismo",
+                      "precio_base": 80 * M, "abierto": len(llamadas) == 1}]  # fmt: skip
+        return {"simulado": True, "fuente": {"dataset": "prueba"}, "conteo": {"descargados": 3, "proyectos": 1},
+                "proyectos": proyectos}  # fmt: skip
+
+    destino = tmp_path / "descarga" / "secop.json"
+    monkeypatch.setenv("CUPOS_SECOP_DESCARGA", str(destino))
+    monkeypatch.setenv("CUPOS_SECOP_DESDE", "2026-09-01")
+    monkeypatch.setattr(secop_procesos, "descargar", descargar_falso)
+    c = _cliente(tmp_path)
+    assert c.post("/api/proyectos/actualizar-secop").status_code == 401
+    c.sesion["usuario"] = "coordinador@ejemplo.gov.co"
+
+    v = c.post("/api/proyectos/actualizar-secop").get_json()
+    assert llamadas == ["2026-09-01"] and destino.exists()
+    assert v["descarga"]["conteo"]["proyectos"] == 1
+    assert v["ultima_operacion"]["por_tipo"] == {"PROYECTO_REGISTRADO": 1, "PROYECTOS_SINCRONIZADOS": 1}
+    assert v["proyectos"]["ultima_sincronizacion"]["usuario"] == "coordinador@ejemplo.gov.co"
+    assert v["proyectos"]["n"] == 1
+
+    # segunda descarga: el proceso se cerró en SECOP II
+    v = c.post("/api/proyectos/actualizar-secop").get_json()
+    assert v["ultima_operacion"]["por_tipo"] == {"PROYECTO_ACTUALIZADO": 1, "PROYECTOS_SINCRONIZADOS": 1}
+    assert c.get("/api/proyectos/CO1.REQ.20").get_json()["proyecto"]["abierto"] is False
+
+    # sin internet: error claro y el libro no cambia
+    def descargar_caido(*a, **k):
+        raise secop_procesos.ErrorDescarga("datos.gov.co no respondió: prueba")
+
+    monkeypatch.setattr(secop_procesos, "descargar", descargar_caido)
+    r = c.post("/api/proyectos/actualizar-secop")
+    assert r.status_code == 502 and r.get_json()["error"]["code"] == "UPSTREAM"
+    assert c.get("/api/caps").get_json()["version"] == v["version"]

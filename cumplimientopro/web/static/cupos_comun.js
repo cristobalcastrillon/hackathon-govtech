@@ -23,6 +23,7 @@ const NOMBRE_EVENTO = {
   PROYECTO_REGISTRADO: "Proyecto SECOP II registrado",
   PROYECTO_ACTUALIZADO: "Proyecto SECOP II actualizado",
   PROYECTO_RECLASIFICADO: "Proyecto reclasificado",
+  PROYECTOS_SINCRONIZADOS: "Sincronización con SECOP II",
 };
 
 function esc(texto) {
@@ -118,6 +119,8 @@ function resumenEvento(e) {
       return `${esc(p.proyecto_id)} · ${esc(p.proyecto.entidad)} · ${plata(p.proyecto.precio_base)} → ${esc(p.clasificacion.rubro_id || "sin rubro")}`;
     case "PROYECTO_ACTUALIZADO":
       return `${esc(p.proyecto_id)} · cambió ${esc(Object.keys(p.cambios).join(", ") || "la clasificación")}${p.clasificacion ? " → " + esc(p.clasificacion.rubro_id || "sin rubro") : ""}`;
+    case "PROYECTOS_SINCRONIZADOS":
+      return `${esc((p.fuente || {}).dataset || "archivo")} descargado ${esc(fecha((p.fuente || {}).descargado))} · ${NUM(0).format(p.en_archivo)} procesos: ${NUM(0).format(p.registrados)} nuevos, ${NUM(0).format(p.actualizados)} con cambios${p.ausentes ? `, ${NUM(0).format(p.ausentes)} ya no aparecen` : ""} <span class="hash">sha256 ${esc(String((p.fuente || {}).sha256_crudo || (p.fuente || {}).sha256 || "").slice(0, 10))}…</span>`;
     case "PROYECTO_RECLASIFICADO":
       return `${esc(p.proyecto_id)} · ${esc(p.antes || "sin rubro")} → ${esc(p.rubro_id || "sin rubro")} · ${esc(p.motivo)}`;
     case "CIERRE_ASIGNACION":
