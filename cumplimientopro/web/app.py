@@ -17,6 +17,7 @@ from markupsafe import Markup
 import database as db
 import buscadores as bus
 import extractor as ext
+from nit import calcular_dv, separar_nit
 
 app = Flask(__name__)
 
@@ -1212,7 +1213,8 @@ def _errores_documentos(documentos, nit_cuenta):
         d = (documentos or {}).get(t)
         if not d:
             errores[f"documentos.{t}"] = f"Sube el PDF del {nombre}."
-        elif d.get("nit") and nit_cuenta and d["nit"] != nit_cuenta:
+        elif d.get("nit") and nit_cuenta and separar_nit(d["nit"], nit_cuenta)[0] != nit_cuenta:
+            # Se vuelve a separar el DV: documentos guardados antes de este cambio lo traen pegado
             errores[f"documentos.{t}"] = (f"El NIT del {nombre} ({d['nit']}) no coincide con el de la cuenta "
                                           f"({nit_cuenta}). Sube el documento de tu empresa.")
     return errores
@@ -1277,11 +1279,15 @@ def api_registro():
     elif _RE_TEXTO_PROHIBIDO.search(razon_social):
         errores["razon_social"] = "No puede contener < > ` \\"
     try:
-        nit = _normalizar_documento(data.get("nit"), "NIT")
+        # Se acepta con o sin DV ("901928149-0", "901928149 0", "9019281490"): se guarda sin él
+        nit, dv = separar_nit(data.get("nit"))
         if not re.fullmatch(r"\d{6,15}", nit):
-            raise ValueError
-    except ValueError:
-        errores["nit"] = "NIT inválido: solo dígitos, sin dígito de verificación."
+            raise ValueError("NIT inválido: escribe solo los dígitos del NIT.")
+        if dv and dv != calcular_dv(nit):
+            raise ValueError(f"El dígito de verificación {dv} no corresponde al NIT {nit} "
+                             f"(debería ser {calcular_dv(nit)}). Revisa el número.")
+    except ValueError as e:
+        errores["nit"] = str(e) if "NIT" in str(e) else "NIT inválido: escribe solo los dígitos del NIT."
         nit = ""
     if not nombre:
         errores["nombre"] = "Tu nombre es obligatorio."
@@ -1412,10 +1418,8 @@ def api_postulacion_documento():
     ruta.write_bytes(contenido)
     doc_id = db.guardar_documento(empresa_id=empresa["id"], nombre_archivo=nombre, tipo=tipo,
                                   ruta=str(ruta), datos_extraidos=datos)
-    try:
-        nit_doc = _normalizar_documento(datos.get("nit"), "NIT") if datos.get("nit") else ""
-    except ValueError:
-        nit_doc = ""
+    # El OCR trae el NIT con o sin DV y con cualquier separador: se compara sin DV
+    nit_doc = separar_nit(datos.get("nit"), empresa.get("nit"))[0] if datos.get("nit") else ""
     info = {"documento_id": doc_id, "archivo": nombre,
             "subido": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "reconocido": es_rut if tipo == "rut" else bool(datos.get("razon_social") and not datos.get("error")),
