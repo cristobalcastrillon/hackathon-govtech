@@ -1236,6 +1236,42 @@ def _faltantes_para_enviar(datos, reps):
     return errores
 
 
+# Respuestas de los portales que indican un dato mal escrito (número o fecha de expedición),
+# no una falla del portal: el proveedor puede corregirlo y volver a enviar.
+_RE_ERROR_DE_DATOS = re.compile(
+    r"rechaz[óo] el documento|no se encuentra registrad|no existe|no coincide|fecha de expedici[óo]n"
+    r"|documento (?:es )?(?:inv[áa]lido|no v[áa]lido|incorrecto)|n[úu]mero de (?:documento|c[ée]dula) inv[áa]lido",
+    re.I)
+
+
+def _causa_falla(motivo: str) -> str:
+    """'interrumpida' (reinicio del servidor), 'datos' (el portal rechazó el dato) o 'fuente'
+    (el portal no respondió, captcha, tiempo agotado)."""
+    if re.search(r"interrump|se reinici", motivo or "", re.I):
+        return "interrumpida"
+    return "datos" if _RE_ERROR_DE_DATOS.search(motivo or "") else "fuente"
+
+
+def _fallas_consulta(job: dict) -> tuple:
+    """(fuentes que no se pudieron consultar, causa principal) para explicárselo al proveedor."""
+    fallidas = []
+    for r in job.get("resultados") or []:
+        if isinstance(r, dict) and r.get("estado") == "no_consultada":
+            motivo = re.sub(r"^No se pudo consultar[^:]*:\s*", "", str(r.get("error") or "")).strip()
+            fallidas.append({"fuente": r.get("lista_nombre") or r.get("lista_id") or "",
+                             "sujeto": r.get("sujeto") or "", "motivo": motivo[:240],
+                             "causa": _causa_falla(motivo)})
+    if job.get("status") == "error" and re.search(r"interrump|reinici", job.get("resumen") or "", re.I):
+        causa = "interrumpida"
+    elif any(f["causa"] == "datos" for f in fallidas):
+        causa = "datos"
+    elif job.get("status") == "error" or fallidas:
+        causa = "fuente"
+    else:
+        causa = None
+    return fallidas, causa
+
+
 def _estado_consulta(job_id):
     """Resumen del avance de la consulta en listas para la pantalla del proveedor."""
     job = bus.get_job(job_id) if job_id else None
@@ -1244,6 +1280,8 @@ def _estado_consulta(job_id):
     hechas, total = db.contadores_job(job)
     total = job.get("total_listas") or total
     hechas = job.get("completadas") or hechas
+    terminada = job.get("status") in ("done", "error")
+    fallidas, causa = _fallas_consulta(job) if terminada else ([], None)
     return {
         "job_id": job_id,
         "status": job.get("status"),
@@ -1251,6 +1289,10 @@ def _estado_consulta(job_id):
         "total": total,
         "porcentaje": round(hechas / total * 100) if total else 0,
         "reporte_url": url_for("reporte", job_id=job_id) if job.get("status") == "done" else None,
+        "fallidas": fallidas,
+        "causa": causa,
+        # Con una falla, el proveedor puede reabrir la postulación, corregir y volver a enviar
+        "puede_corregir": bool(causa),
     }
 
 
@@ -1378,6 +1420,28 @@ def api_postulacion_enviar():
     return jsonify({"ok": True, "consulta": _estado_consulta(job_id)})
 
 
+@app.route("/api/postulacion/reabrir", methods=["POST"])
+@rate_limit("10 per hour")
+@login_required
+def api_postulacion_reabrir():
+    """Vuelve la postulación a borrador cuando la verificación falló (reinicio, portal caído o
+    dato rechazado), para corregir los datos y enviarla de nuevo. Se conservan datos y PDF."""
+    usuario, empresa = get_current_user()
+    post = db.get_postulacion(empresa["id"])
+    if not post:
+        return jsonify({"error": "Esta cuenta no tiene una postulación."}), 404
+    if post["estado"] != "enviada":
+        return jsonify({"error": "La postulación no está enviada."}), 409
+    consulta = _estado_consulta(post.get("job_id"))
+    if consulta and consulta["status"] not in ("done", "error"):
+        return jsonify({"error": "La verificación sigue en curso: espera a que termine."}), 409
+    if consulta and not consulta["puede_corregir"]:
+        return jsonify({"error": "La verificación terminó sin fallas: no hace falta corregir nada."}), 409
+    if not db.reabrir_postulacion(empresa["id"]):
+        return jsonify({"error": "La postulación no está enviada."}), 409
+    return jsonify({"ok": True})
+
+
 @app.route("/api/postulacion/documento", methods=["POST"])
 @rate_limit("30 per hour")
 @login_required
@@ -1471,6 +1535,9 @@ def api_admin_postulaciones():
             "creada": p["created_at"], "enviada": p.get("enviada_at"),
             "consulta": _estado_consulta(p.get("job_id")),
             "documentos": _info_documentos(p["empresa_id"], p.get("documentos")),
+            # Verificaciones que fallaron y el proveedor reabrió para corregir
+            "intentos_anteriores": [{"reporte_url": c["reporte_url"], "causa": c["causa"]}
+                                    for c in map(_estado_consulta, p.get("jobs_anteriores") or []) if c],
         })
     return jsonify(out)
 

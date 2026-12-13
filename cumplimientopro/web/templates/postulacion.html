@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CumplimientoPRO — Postulación de proveedores</title>
 <link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
-<link rel="stylesheet" href="/static/postulacion.css?v=20261213e">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213f">
 </head>
 <body>
 <header class="barra">
@@ -189,6 +189,11 @@
       <div class="estado-titulo" id="estado-titulo">Verificación en listas restrictivas</div>
       <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progreso"><div id="progreso-relleno"></div></div>
       <div class="estado-detalle" id="estado-detalle"></div>
+      <ul class="fallas" id="estado-fallas" hidden></ul>
+      <div class="acciones-estado" id="acciones-falla" hidden>
+        <button type="button" class="btn" id="btn-reintentar">Volver a enviar</button>
+        <button type="button" class="btn secundario" id="btn-corregir">Corregir mis datos</button>
+      </div>
       <a class="btn" id="btn-reporte" href="#" target="_blank" rel="noopener" hidden>Ver reporte</a>
     </div>
     <h2>Datos enviados</h2>
@@ -226,6 +231,6 @@
   </fieldset>
 </template>
 
-<script src="/static/postulacion.js?v=20261213e"></script>
+<script src="/static/postulacion.js?v=20261213f"></script>
 </body>
 </html>
