@@ -362,20 +362,87 @@ function pintarEstado() {
     detalle.textContent = 'La verificación está por iniciar.';
     return;
   }
+  state.consultaAnterior = c;
+  pintarFallas(c);
   relleno.style.width = `${c.porcentaje || 0}%`;
   $('#progreso').setAttribute('aria-valuenow', c.porcentaje || 0);
   if (c.status === 'done') {
     $('#estado-titulo').textContent = 'Verificación terminada';
-    detalle.textContent = 'Ya puedes ver el reporte con el resultado de cada lista consultada.';
+    detalle.textContent = c.fallidas && c.fallidas.length
+      ? `Ya puedes ver el reporte. ${TEXTO_CAUSA[c.causa] || ''}`
+      : 'Ya puedes ver el reporte con el resultado de cada lista consultada.';
     relleno.style.width = '100%';
     btn.href = c.reporte_url; btn.hidden = false;
   } else if (c.status === 'error') {
     $('#estado-titulo').textContent = 'La verificación tuvo un problema';
-    detalle.textContent = 'Algunas fuentes no respondieron. El equipo de cumplimiento revisará tu postulación.';
+    detalle.textContent = TEXTO_CAUSA[c.causa] || TEXTO_CAUSA.fuente;
   } else {
     detalle.textContent = `Consultando fuentes: ${c.completadas || 0} de ${c.total || '…'}. Puede tardar varios minutos; puedes cerrar esta página y volver después.`;
   }
 }
+
+// Qué pasó, en palabras del proveedor, según la causa que calcula el servidor
+const TEXTO_CAUSA = {
+  interrumpida: 'La verificación se interrumpió porque el servidor se reinició mientras consultaba. '
+    + 'No fue por tus datos: vuelve a enviar la postulación para repetirla.',
+  datos: 'Una fuente rechazó un dato de la postulación (abajo verás cuál). Revisa el número de documento '
+    + 'o la fecha de expedición, corrígelo y vuelve a enviar.',
+  fuente: 'Algunas fuentes oficiales no respondieron (portal caído, captcha o tiempo agotado). No es un problema '
+    + 'de tus datos: el equipo de cumplimiento revisará esas fuentes. Si quieres, puedes volver a enviar para repetirlas.',
+};
+
+function pintarFallas(c) {
+  const lista = $('#estado-fallas');
+  const acciones = $('#acciones-falla');
+  lista.replaceChildren();
+  const fallidas = (c && c.fallidas) || [];
+  fallidas.forEach(f => {
+    const li = document.createElement('li');
+    if (f.causa === 'datos') li.className = 'causa-datos';
+    li.textContent = `${f.fuente}${f.sujeto ? ` (${f.sujeto})` : ''}: ${f.motivo || 'no respondió'}`;
+    lista.appendChild(li);
+  });
+  lista.hidden = !fallidas.length;
+  acciones.hidden = !(c && c.puede_corregir);
+  // Si un dato fue rechazado, corregir es lo principal; si no, repetir el envío
+  $('#btn-corregir').className = c && c.causa === 'datos' ? 'btn' : 'btn secundario';
+  $('#btn-reintentar').className = c && c.causa === 'datos' ? 'btn secundario' : 'btn';
+}
+
+async function reabrir() {
+  const { ok, data } = await api('/api/postulacion/reabrir', { method: 'POST' });
+  if (!ok) { errorGeneral(data.error); return false; }
+  clearTimeout(state.sondeo);
+  state.estado = 'borrador';
+  state.consulta = null;
+  state.maxPaso = PASOS.indexOf('enviar');
+  return true;
+}
+
+$('#btn-corregir').addEventListener('click', async () => {
+  if (!(await reabrir())) return;
+  pintarEmpresa();
+  pintarDocumentos();
+  pintarReps();
+  const c = state.consultaAnterior;
+  // Si el dato rechazado es de un representante (cédula, fecha), se abre ese paso
+  const empresa = String(state.datos.razon_social || '').trim().toUpperCase();
+  const deRep = c && (c.fallidas || []).some(f => f.causa === 'datos' && f.sujeto
+    && f.sujeto.trim().toUpperCase() !== empresa);
+  irA(deRep ? 'representantes' : 'empresa');
+});
+
+$('#btn-reintentar').addEventListener('click', async () => {
+  const btn = $('#btn-reintentar');
+  btn.disabled = true;
+  const listo = await reabrir();
+  btn.disabled = false;
+  if (!listo) return;
+  pintarEmpresa();
+  pintarDocumentos();
+  pintarReps();
+  irA('enviar');
+});
 
 function sondear() {
   clearTimeout(state.sondeo);

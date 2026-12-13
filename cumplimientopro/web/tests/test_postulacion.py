@@ -256,3 +256,78 @@ def test_nit_de_otra_empresa_sigue_sin_coincidir(app_mod):
     assert r.get_json()["documento"]["nit"] == "901928148"
     r = c.post("/api/postulacion/enviar", json={"datos": {"razon_social": "S", "ciudad": "Cali"}, "representantes": [REP]})
     assert "901928148" in r.get_json()["campos"]["documentos.camara_comercio"]
+
+
+def _cliente_admin(app_mod):
+    a = app_mod.app.test_client()
+    if a.post("/login", json={"email": ADMIN, "password": "Clave-larga-123"}).status_code != 200:
+        app_mod.db.crear_usuario(app_mod.db.crear_empresa("Operador", None), "Admin", ADMIN, "Clave-larga-123")
+        assert a.post("/login", json={"email": ADMIN, "password": "Clave-larga-123"}).status_code == 200
+    return a
+
+
+def _enviar(c, nit):
+    _subir_ambos(c, nit)
+    cuerpo = {"datos": {"razon_social": "S SAS", "ciudad": "Cali"}, "representantes": [REP]}
+    r = c.post("/api/postulacion/enviar", json=cuerpo)
+    assert r.status_code == 200, r.get_json()
+    return r.get_json()["consulta"]["job_id"]
+
+
+def _terminar(app_mod, jid, status="done", resultados=(), resumen=""):
+    job = app_mod.bus.get_job(jid)
+    job.update(status=status, resultados=list(resultados), resumen=resumen)
+    app_mod.db.save_job(jid, job)
+
+
+FALLA_FUENTE = {"lista_id": "procuraduria", "lista_nombre": "Procuraduría", "sujeto": "S SAS",
+                "estado": "no_consultada", "error": "No se pudo consultar la Procuraduría: no se superó el captcha"}
+FALLA_DATOS = {"lista_id": "registraduria", "lista_nombre": "Registraduría", "sujeto": "Ana Ficticia Pérez",
+               "estado": "no_consultada",
+               "error": "No se pudo consultar la Registraduría: la fecha de expedición no coincide con el documento"}
+
+
+def test_verificacion_interrumpida_explica_la_causa_y_se_puede_reenviar(app_mod, lanzados):
+    n = _nit()
+    c, _ = _registrar(app_mod, nit=n)
+    jid = _enviar(c, n)
+    _terminar(app_mod, jid, "error", resumen="⚠️ **Consulta interrumpida** — el servidor se reinició")
+    consulta = c.get("/api/postulacion").get_json()["consulta"]
+    assert consulta["causa"] == "interrumpida" and consulta["puede_corregir"]
+
+    assert c.post("/api/postulacion/reabrir").status_code == 200
+    post = c.get("/api/postulacion").get_json()
+    assert post["estado"] == "borrador" and post["datos"]["razon_social"] == "S SAS"
+    assert post["documentos"]["rut"] and post["representantes"]       # nada se pierde
+    jid2 = c.post("/api/postulacion/enviar", json={
+        "datos": post["datos"], "representantes": post["representantes"]}).get_json()["consulta"]["job_id"]
+    assert jid2 != jid and len(lanzados) == 2
+
+    # El equipo de cumplimiento sigue viendo la verificación anterior
+    admin = _cliente_admin(app_mod)
+    fila = next(p for p in admin.get("/api/admin/postulaciones").get_json() if p["nit"] == n)
+    assert fila["intentos_anteriores"] == [{"reporte_url": None, "causa": "interrumpida"}]
+
+
+def test_fuente_que_rechaza_un_dato_se_marca_como_datos(app_mod, lanzados):
+    n = _nit()
+    c, _ = _registrar(app_mod, nit=n)
+    jid = _enviar(c, n)
+    _terminar(app_mod, jid, "done", resultados=[FALLA_FUENTE, FALLA_DATOS])
+    consulta = c.get("/api/postulacion").get_json()["consulta"]
+    assert consulta["causa"] == "datos" and consulta["puede_corregir"]
+    causas = {f["fuente"]: f["causa"] for f in consulta["fallidas"]}
+    assert causas == {"Procuraduría": "fuente", "Registraduría": "datos"}
+    assert consulta["fallidas"][1]["motivo"].startswith("la fecha de expedición")
+
+
+def test_no_se_reabre_si_no_hubo_fallas_o_sigue_en_curso(app_mod, lanzados):
+    n = _nit()
+    c, _ = _registrar(app_mod, nit=n)
+    jid = _enviar(c, n)
+    assert c.post("/api/postulacion/reabrir").status_code == 409          # en curso
+    _terminar(app_mod, jid, "done", resultados=[{"lista_id": "ofac", "estado": "limpio"}])
+    consulta = c.get("/api/postulacion").get_json()["consulta"]
+    assert consulta["causa"] is None and not consulta["puede_corregir"]
+    assert c.post("/api/postulacion/reabrir").status_code == 409          # sin fallas
+    assert c.get("/api/postulacion").get_json()["estado"] == "enviada"
