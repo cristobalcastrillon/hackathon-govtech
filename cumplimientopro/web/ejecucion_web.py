@@ -23,6 +23,7 @@ from flask import Response, jsonify, request
 
 from backend.services import pmo
 from backend.services.cupos_libro import (
+    CONCEPTOS_GASTO,
     DOCUMENTO_MAX_BYTES,
     GOBIERNO,
     GRUPOS,
@@ -53,7 +54,18 @@ NOMBRE_EVENTO = {
     "CIERRE_SOLICITADO": "Cierre solicitado",
     "CIERRE_DEVUELTO": "Cierre devuelto",
     "CONTRATO_FINALIZADO": "Contrato finalizado",
+    "ESTADO_REPORTADO": "Estado reportado",
+    "GASTO_REPORTADO": "Gasto reportado",
+    "PRECIOS_REVISADOS": "Precios de factura revisados",
+    "PRECIOS_AVALADOS": "Decisión sobre el precio",
 }
+SEMAFORO_PRECIO = {
+    "PASS": "precio normal",
+    "SOFT_ALERT_AUDIT": "alerta: pide aval",
+    "HARD_BLOCK": "sobrecosto: bloqueado",
+    "SIN_REFERENCIA": "sin precio de referencia",
+}
+NOMBRE_SEMAFORO = {"AL_DIA": "Al día", "EN_RIESGO": "En riesgo", "ATRASADO": "Atrasado"}
 CAMPOS_PROYECTO = (
     "proyecto_id",
     "referencia",
@@ -131,10 +143,29 @@ def _resumen_evento(c: dict, ev: dict) -> tuple[str, str]:
         return entidad, texto + (f". {p['observacion']}" if p.get("observacion") else "")
     if t == "PAGO_REGISTRADO":
         return entidad, f"{p['pago_id']}: paga {_pesos(p['monto'])}; lleva {_pesos(p['pagado_despues'])}"
+    if t == "ESTADO_REPORTADO":
+        texto = f"{p['estado_id']}: reporta el proyecto «{NOMBRE_SEMAFORO.get(p['semaforo'], p['semaforo'])}»"
+        if p.get("pct_estimado") is not None:
+            texto += f", estima {p['pct_estimado']} % de avance"
+        return "Empresa", f"{texto}. {p['resumen'][:140]}"
+    if t == "GASTO_REPORTADO":
+        concepto = CONCEPTOS_GASTO.get(p["concepto"], p["concepto"])
+        soportes = len(p["documentos"])
+        texto = f"{p['gasto_id']}: {concepto} por {_pesos(p['monto'])} ({p['fecha']}) con {soportes} soporte(s)"
+        return "Empresa", f"{texto}; lleva {_pesos(p['gastado_despues'])}"
     if t == "CIERRE_SOLICITADO":
         return "Empresa", f"Pide el cierre con {len(p['documentos'])} documento(s)"
     if t == "CIERRE_DEVUELTO":
         return entidad, f"Devuelve el cierre: {p['observacion']}"
+    if t == "PRECIOS_REVISADOS":
+        quien = "Empresa" if p.get("grupo_actor") == "PROVEEDOR" else entidad
+        texto = f"{p['revision_id']}: factura de {_pesos(p['valor_total'])}, {SEMAFORO_PRECIO.get(p['semaforo'], p['semaforo'])}"
+        if p.get("sobrecosto_estimado"):
+            texto += f" · sobrecosto estimado {_pesos(p['sobrecosto_estimado'])}"
+        return quien, texto
+    if t == "PRECIOS_AVALADOS":
+        verbo = "avala" if p["decision"] == "APROBADA" else "rechaza"
+        return entidad, f"{p['revision_id']}: el auditor {verbo} el precio. {p['observacion']}"
     if t == "CONTRATO_FINALIZADO":
         texto = (
             f"Finaliza el contrato: pagado {_pesos(p['pagado'])}, devuelve {_pesos(p['liberado'])} al cupo del rubro"
@@ -183,9 +214,21 @@ def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
         "pagos": [
             {k: x.get(k) for k in ("pago_id", "monto", "documento", "nota", "creado")} for x in reversed(c["pagos"])
         ],
+        "estados": [{k: v for k, v in x.items() if k != "usuario"} for x in reversed(c.get("estados", []))],
+        "gastos": [
+            {k: v for k, v in x.items() if k != "usuario"}
+            | {"concepto_nombre": CONCEPTOS_GASTO.get(x["concepto"], x["concepto"])}
+            for x in reversed(c.get("gastos", []))
+        ],
+        "gantt": pmo.gantt(c, hoy),
         "cierre_detalle": {k: v for k, v in (c.get("cierre") or {}).items() if k not in ("usuario", "devuelto")}
         or None,
         "finalizado": {k: v for k, v in (c.get("finalizado") or {}).items() if k != "usuario"} or None,
+        "revisiones_precio": [
+            {k: v for k, v in r.items() if k != "usuario"}
+            | {"aval": {k: v for k, v in (r.get("aval") or {}).items() if k != "usuario"} or None}
+            for r in sorted((c.get("revisiones_precio") or {}).values(), key=lambda r: r["seq"], reverse=True)
+        ],
         "curva": pmo.curva(c),
         "seguimiento": [
             {
@@ -200,6 +243,16 @@ def detalle(libro, estado: dict, c: dict, hoy=None) -> dict:
             for e in eventos
         ],
     }
+
+
+# Flask ordena las llaves del JSON: el orden en que se muestran va aparte, en listas.
+CATALOGOS = {
+    "tipos_documento": TIPOS_DOCUMENTO,
+    "conceptos_gasto": CONCEPTOS_GASTO,
+    "orden_conceptos": list(CONCEPTOS_GASTO),
+    "semaforos": NOMBRE_SEMAFORO,
+    "orden_semaforos": list(NOMBRE_SEMAFORO),
+}
 
 
 def _verificar_archivo(archivo) -> tuple[bytes, str, str]:
@@ -307,7 +360,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                 "cartera": pmo.cartera(mios),
                 "contratos": [ficha(estado, c) for c in sorted(mios, key=lambda c: c["contrato_id"], reverse=True)],
                 "postulaciones": postulaciones,
-                "tipos_documento": TIPOS_DOCUMENTO,
+                **CATALOGOS,
             }
         )
 
@@ -317,7 +370,17 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         if not es_entidad():
             raise ErrorCupo("FORBIDDEN", "La PMO de contratos es de Gobierno territorial y Nación")
         estado = obtener().estado()
-        contratos = sorted(estado["contratos"].values(), key=lambda c: c["contrato_id"], reverse=True)
+        q = yo()
+        solo_territorial = not q["admin"] and q["grupo"] == GOBIERNO
+
+        def es_suyo(proyecto: dict) -> bool:
+            return not solo_territorial or grupo_de_orden(proyecto.get("entidad_orden")) != NACION
+
+        contratos = sorted(
+            (c for c in estado["contratos"].values() if es_suyo(estado["proyectos"].get(c["proyecto_id"], {}))),
+            key=lambda c: c["contrato_id"],
+            reverse=True,
+        )
         por_auditar = [
             {
                 "contrato_id": c["contrato_id"],
@@ -337,7 +400,7 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
         por_adjudicar, por_avalar = [], []
         for p in estado["proyectos"].values():
             actual = estado["contratos"].get(p.get("contrato_id") or "")
-            if not p.get("postulantes") or (actual and actual["estado"] != "CANCELLED"):
+            if not p.get("postulantes") or (actual and actual["estado"] != "CANCELLED") or not es_suyo(p):
                 continue
             postulantes = []
             for x in sorted(p["postulantes"], key=lambda x: -x["puntaje"]):
@@ -383,9 +446,20 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
                 ],
                 "por_adjudicar": por_adjudicar,
                 "por_avalar": por_avalar,
+                "precios_por_avalar": [
+                    {
+                        "contrato_id": c["contrato_id"],
+                        "razon_social": c["razon_social"],
+                        **{k: r[k] for k in ("revision_id", "semaforo", "valor_total", "sobrecosto_estimado", "creado")},
+                    }
+                    for c in contratos
+                    for r in (c.get("revisiones_precio") or {}).values()
+                    if r["semaforo"] in ("SOFT_ALERT_AUDIT", "HARD_BLOCK") and not r["aval"]
+                ],
                 "plazo_por_defecto": PLAZO_POR_DEFECTO,
                 "hitos_por_defecto": [{"nombre": n, "peso": w} for n, w, _ in HITOS_POR_DEFECTO],
-                "tipos_documento": TIPOS_DOCUMENTO,
+                "alcance": "Procesos territoriales" if solo_territorial else "Todos los procesos",
+                **CATALOGOS,
             }
         )
 
@@ -494,6 +568,40 @@ def agregar_rutas(bp, login_required, obtener, yo, exigir, cuerpo, usuario_actua
     def ejecucion_pago(contrato_id):
         exigir("registrar_pago")
         obtener().registrar_pago({**cuerpo(), "contrato_id": contrato_id}, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/estado", methods=["POST"])
+    @login_required
+    def ejecucion_estado(contrato_id):
+        exigir("reportar_estado")
+        datos = {**cuerpo(), "contrato_id": contrato_id, "nit": nit_que_actua()}
+        obtener().reportar_estado(datos, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/gasto", methods=["POST"])
+    @login_required
+    def ejecucion_gasto(contrato_id):
+        exigir("reportar_gasto")
+        datos = {**cuerpo(), "contrato_id": contrato_id, "nit": nit_que_actua()}
+        obtener().reportar_gasto(datos, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/precios", methods=["POST"])
+    @login_required
+    def ejecucion_precios(contrato_id):
+        exigir("revisar_precios")
+        d = cuerpo()
+        datos = {"contrato_id": contrato_id, "nit": nit_que_actua(), "documento": d.get("documento"), "items": d.get("items")}
+        obtener().revisar_precios(datos, usuario_actual())
+        return responder_contrato(contrato_id)
+
+    @bp.route("/api/ejecucion/contrato/<contrato_id>/precios/aval", methods=["POST"])
+    @login_required
+    def ejecucion_precios_aval(contrato_id):
+        exigir("avalar_precios")
+        d = cuerpo()
+        datos = {"contrato_id": contrato_id, **{k: d.get(k) for k in ("revision_id", "decision", "observacion")}}
+        obtener().avalar_precios(datos, usuario_actual())
         return responder_contrato(contrato_id)
 
     @bp.route("/api/ejecucion/contrato/<contrato_id>/cierre", methods=["POST"])

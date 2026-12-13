@@ -9,6 +9,9 @@ el avance que aprobó la auditoría y los pagos registrados. Nada se estima por 
 - **SPI** = EV / PV (gestión del valor ganado). 1 es ir al día; menos de 1, ir atrasado.
 - **Consumo** = lo pagado. Nunca pasa de lo ganado: el libro no deja pagar lo no auditado.
 - **Atraso** = días desde que el plan llegó al avance que hoy está aprobado.
+- **Gastado** = lo que la empresa reporta que lleva gastado, con soporte. Es su palabra, no un pago:
+  se compara con lo aprobado y lo pagado para ver si va financiando la obra o si hay sobrecosto.
+- **Cronograma (Gantt)**: los hitos van uno detrás de otro; cada uno empieza cuando vence el anterior.
 """
 
 from __future__ import annotations
@@ -20,6 +23,10 @@ HORA_COLOMBIA = timezone(timedelta(hours=-5))
 # Semáforo del contrato según el SPI (umbrales de esta plataforma, a la vista en la pantalla).
 SPI_AL_DIA = 0.9
 SPI_EN_RIESGO = 0.7
+# Días sin reporte de estado de la empresa a partir de los cuales se avisa.
+DIAS_SIN_ESTADO = 15
+# Puntos de diferencia entre el avance que estima la empresa y el aprobado para avisar.
+BRECHA_ESTIMADO = 20
 FINALES = ("CLOSED", "CANCELLED")
 
 
@@ -107,12 +114,65 @@ def _pesos(v: int) -> str:
     return f"${v:,}".replace(",", ".")
 
 
+def _corte(c: dict, hoy: date) -> date:
+    final = c["estado"] in FINALES
+    return _dia(c["finalizado"]["creado"]) if final and c.get("finalizado") else hoy
+
+
+def gasto_por_concepto(c: dict) -> dict[str, int]:
+    total: dict[str, int] = {}
+    for g in c.get("gastos", []):
+        total[g["concepto"]] = total.get(g["concepto"], 0) + g["monto"]
+    return dict(sorted(total.items(), key=lambda kv: -kv[1]))
+
+
+def gantt(c: dict, hoy: date | None = None) -> dict:
+    """Cronograma del contrato: una barra por hito con lo planeado, lo aprobado y el atraso."""
+    corte = _corte(c, hoy or hoy_colombia())
+    final = c["estado"] in FINALES
+    en_revision = {a["hito_id"]: a["pct"] for a in c["avances"].values() if a["estado"] == "EN_REVISION"}
+    completado: dict[str, str] = {}
+    aprobados = [a for a in c["avances"].values() if a["estado"] == "APROBADO"]
+    for a in sorted(aprobados, key=lambda a: a["auditoria"]["seq"]):
+        if a["auditoria"]["pct_aprobado"] >= 100:
+            completado.setdefault(a["hito_id"], a["auditoria"]["creado"][:10])
+    filas, previa = [], c["fecha_inicio"]
+    for h in c["hitos"]:
+        inicio, fin = _dia(previa), _dia(h["fecha"])
+        cumplido = completado.get(h["hito_id"])
+        if h["pct_aprobado"] >= 100:
+            situacion = "COMPLETO"
+        elif corte > fin:
+            situacion = "VENCIDO"
+        elif corte >= inicio and not final:
+            situacion = "EN_CURSO"
+        else:
+            situacion = "PENDIENTE"
+        filas.append(
+            {
+                "hito_id": h["hito_id"],
+                "nombre": h["nombre"],
+                "peso": h["peso"],
+                "inicio": inicio.isoformat(),
+                "fin": fin.isoformat(),
+                "pct_aprobado": h["pct_aprobado"],
+                "en_revision": en_revision.get(h["hito_id"]),
+                "situacion": situacion,
+                "atraso_dias": (corte - fin).days if situacion == "VENCIDO" else 0,
+                "cumplido": cumplido,
+                "dias_tarde": max(0, (_dia(cumplido) - fin).days) if cumplido else 0,
+            }
+        )
+        previa = h["fecha"]
+    return {"inicio": c["fecha_inicio"], "fin": c["fecha_fin"], "corte": corte.isoformat(), "hitos": filas}
+
+
 def indicadores(c: dict, hoy: date | None = None) -> dict:
     """Presupuesto, consumo, avance, SPI, atraso, semáforo y alertas de un contrato."""
     hoy = hoy or hoy_colombia()
     inicio, fin = _dia(c["fecha_inicio"]), _dia(c["fecha_fin"])
     final = c["estado"] in FINALES
-    corte = _dia(c["finalizado"]["creado"]) if final and c.get("finalizado") else hoy
+    corte = _corte(c, hoy)
     fisico, planeado = pct_fisico(c), pct_planeado(c, corte)
     ganado = valor_aprobado(c)
     spi = round(fisico / planeado, 2) if planeado > 0 else None
@@ -142,6 +202,36 @@ def indicadores(c: dict, hoy: date | None = None) -> dict:
         alertas.append(f"{len(pendientes)} avance(s) esperando la auditoría: {', '.join(pendientes)}.")
     if saldo > 0 and not final:
         alertas.append(f"Avance aprobado sin pagar: {_pesos(saldo)}.")
+    gastado = c.get("gastado", 0)
+    if gastado > c["valor"]:
+        alertas.append(
+            f"La empresa reporta {_pesos(gastado)} gastados: más que el valor del contrato ({_pesos(c['valor'])})."
+        )
+    elif gastado > ganado:
+        alertas.append(
+            f"Lo que la empresa reporta gastado ({_pesos(gastado)}) pasa el avance aprobado ({_pesos(ganado)}): "
+            "hay avance sin reportar o auditar, o un sobrecosto."
+        )
+    elif gastado > c["pagado"]:
+        alertas.append(
+            f"La empresa va financiando {_pesos(gastado - c['pagado'])}: reporta {_pesos(gastado)} gastados "
+            f"y se le han pagado {_pesos(c['pagado'])}."
+        )
+    estados = c.get("estados", [])
+    ultimo = estados[-1] if estados else None
+    dias_sin_estado = (corte - _dia(ultimo["corte"] if ultimo else c["fecha_inicio"])).days
+    if not final:
+        if dias_sin_estado > DIAS_SIN_ESTADO:
+            alertas.append(f"La empresa no reporta el estado del proyecto hace {dias_sin_estado} días.")
+        if ultimo and ultimo["semaforo"] != "AL_DIA":
+            como = "en riesgo" if ultimo["semaforo"] == "EN_RIESGO" else "atrasado"
+            problemas = (ultimo.get("problemas") or "")[:160]
+            alertas.append(f"La empresa reporta su proyecto {como} ({ultimo['estado_id']}): {problemas}")
+        if ultimo and ultimo.get("pct_estimado") is not None and ultimo["pct_estimado"] - fisico >= BRECHA_ESTIMADO:
+            alertas.append(
+                f"La empresa estima {ultimo['pct_estimado']} % de avance y el aprobado es {fisico:g} %: "
+                "hay avance por reportar o por auditar."
+            )
     cierre = c.get("cierre") or {}
     if cierre.get("estado") == "SOLICITADO":
         alertas.append("La empresa pidió el cierre: falta la revisión de la entidad.")
@@ -170,9 +260,21 @@ def indicadores(c: dict, hoy: date | None = None) -> dict:
         ),
         "corte": corte.isoformat(),
         "avances_pendientes": pendientes,
+        "gastado": gastado,
+        "pct_gastado": round(gastado * 100 / c["valor"], 2),
+        "gasto_por_concepto": gasto_por_concepto(c),
+        "ultimo_estado": {k: ultimo.get(k) for k in ("estado_id", "corte", "semaforo", "pct_estimado")}
+        if ultimo
+        else None,
+        "dias_sin_estado": dias_sin_estado,
         "semaforo": semaforo,
         "alertas": alertas,
-        "reglas": {"spi_al_dia": SPI_AL_DIA, "spi_en_riesgo": SPI_EN_RIESGO},
+        "reglas": {
+            "spi_al_dia": SPI_AL_DIA,
+            "spi_en_riesgo": SPI_EN_RIESGO,
+            "dias_sin_estado": DIAS_SIN_ESTADO,
+            "brecha_estimado": BRECHA_ESTIMADO,
+        },
     }
 
 
@@ -183,6 +285,7 @@ def cartera(contratos: list[dict], hoy: date | None = None) -> dict:
     valor = sum(i["valor"] for _, i in filas)
     ganado = sum(i["ganado"] for _, i in filas)
     pagado = sum(i["pagado"] for _, i in filas)
+    gastado = sum(i["gastado"] for _, i in filas)
     planeado = sum(i["planeado_valor"] for c, i in filas if c["estado"] not in FINALES)
     ganado_vivos = sum(i["ganado"] for c, i in filas if c["estado"] not in FINALES)
     por_semaforo: dict[str, int] = {}
@@ -193,6 +296,7 @@ def cartera(contratos: list[dict], hoy: date | None = None) -> dict:
         "valor": valor,
         "ganado": ganado,
         "pagado": pagado,
+        "gastado": gastado,
         "saldo_por_pagar": ganado - pagado,
         "liberado": sum(i["liberado"] for _, i in filas),
         "pct_fisico": round(ganado * 100 / valor, 2) if valor else 0,

@@ -293,10 +293,13 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
   * Ejecución de contratos y PMO (pantallas `/portal` para la empresa y `/ejecucion` para Gobierno y Nación):
     * `GET /api/ejecucion/yo`: contratos de la empresa que entró, con su PMO, y sus postulaciones con su situación.
     * `GET /api/ejecucion/contratos`: cartera de la entidad, avances y cierres por auditar, contratos y procesos por adjudicar con sus postulantes.
-    * `GET /api/ejecucion/contrato/{id}`: detalle con hitos, documentos, avances, pagos, cierre, PMO (presupuesto, consumo, SPI, alertas), curva S y seguimiento con hash. La empresa solo ve los suyos.
-    * `POST /api/ejecucion/adjudicar {proyecto_id, nit, valor?, plazo_dias?, fecha_inicio?, hitos?, aval?}`: reserva el cupo y crea el contrato.
+    * `GET /api/ejecucion/contrato/{id}`: detalle con hitos, documentos, avances, estados y gastos que reporta la empresa, pagos, cierre, PMO (presupuesto, consumo, gastado, SPI, alertas), curva S, Gantt y seguimiento con hash. La empresa solo ve los suyos.
+    * `POST /api/ejecucion/aval {proyecto_id, nit, decision, observacion}`: la Nación avala o no la postulación de una empresa con alertas (`SOFT_ALERT_AUDIT`); sin aval no se adjudica.
+    * `POST /api/ejecucion/adjudicar {proyecto_id, nit, valor?, plazo_dias?, fecha_inicio?, hitos?}`: reserva el cupo y crea el contrato.
     * `POST /api/ejecucion/contrato/{id}/documentos` (multipart `archivo`, `tipo_documento`, `hito_id?`) y `GET /api/ejecucion/documento/{sha256}`: soportes; al libro va solo el hash.
     * `POST /api/ejecucion/contrato/{id}/avance`, `/auditar`, `/pago`, `/cierre` y `/finalizar`: la empresa reporta y pide el cierre; la entidad audita, paga hasta lo aprobado y finaliza.
+    * `POST /api/ejecucion/contrato/{id}/estado {semaforo, corte?, resumen, logros?, problemas?, pct_estimado?, documentos?}`: la empresa reporta cómo va el proyecto (historial que ve la entidad).
+    * `POST /api/ejecucion/contrato/{id}/gasto {concepto, monto, fecha?, descripcion, hito_id?, documentos}`: la empresa reporta lo que lleva gastado, con factura o soporte ya cargado.
 * `POST /api/docs/extract` — Extractor IA de RUT o Factura PDF/XML.
 * `POST /api/vendors/validate` — Ejecuta tu app de restrictivas + RUES real (`c82u-588k`) + RUB simulado + SECOP II $\to$ devuelve riesgo y cupo máximo del proveedor.
 * `POST /api/allocations` — Compuerta pre-asignación (cupo rubro + tope proveedor + 3W/4W + Clustering VP + Gráfico Control + Fuzzy).

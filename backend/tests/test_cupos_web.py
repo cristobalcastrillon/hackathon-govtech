@@ -146,7 +146,7 @@ def test_libro_mayor_y_proyectos_por_la_api(tmp_path):
     assert c.get("/libro").status_code == 401
     assert c.get("/api/proyectos").status_code == 401
     c.sesion["usuario"] = "coordinador@ejemplo.gov.co"
-    assert b"Libro mayor" in c.get("/libro").data
+    assert b'id="cadena"' in c.get("/libro").data  # la página del libro (hoy titulada «Actividad»)
 
     d = c.get("/api/proyectos?rubro=AGUA_SANEAMIENTO&abierto=1").get_json()
     assert d["total"] == 1 and d["proyectos"][0]["proyecto_id"] == "CO1.REQ.10"
