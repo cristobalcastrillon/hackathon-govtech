@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Libro mayor — CumplimientoPRO</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213a">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">CumplimientoPRO <span>Libro mayor</span></a>
+  <nav class="nav"><a class="back" href="/cupos">Cupos por rubro</a><a class="back" href="/">← Volver a consultas</a></nav>
+</header>
+
+<main class="page">
+  <h1>Libro mayor de la emergencia <span id="b-libro" class="badge b-azul"></span><span id="b-sim" class="badge b-sim" hidden>ESCENARIO SIMULADO</span></h1>
+  <p class="sub">Un solo registro encadenado con SHA-256 para todo el flujo: prioridades y topes, proyectos de SECOP II, validación de proveedores, reservas, recibido y giros. Nada se borra: cada cambio es un evento nuevo con quién y cuándo. <span id="cadena"></span></p>
+
+  <section class="flujo" id="flujo" aria-label="Eventos por etapa del flujo"></section>
+
+  <section class="panel">
+    <div class="fila" style="justify-content:space-between">
+      <h2 style="margin:0">Proyectos (procesos de SECOP II del sismo)</h2>
+      <button class="btn btn-sec" id="btn-sincronizar" type="button">Sincronizar con SECOP II</button>
+    </div>
+    <p class="muted" id="fuente-proyectos" style="margin:6px 0 10px"></p>
+    <form class="filtros" id="f-proyectos" autocomplete="off">
+      <div><label for="fp-rubro">Rubro</label><select id="fp-rubro"><option value="">Todos</option></select></div>
+      <div><label for="fp-depto">Departamento</label><select id="fp-depto"><option value="">Todos</option></select></div>
+      <div><label for="fp-relacion">Relación con el sismo</label><select id="fp-relacion"><option value="">Todas</option><option value="DIRECTA">Directa (lo nombra)</option><option value="PROBABLE">Probable (calamidad en zona afectada)</option></select></div>
+      <div style="flex:1;min-width:220px"><label for="fp-q">Buscar</label><input id="fp-q" maxlength="100" placeholder="Entidad, municipio, referencia o palabra"></div>
+      <label class="chk"><input type="checkbox" id="fp-abiertos"> Solo abiertos</label>
+    </form>
+    <p class="muted" id="conteo-proyectos" style="margin-bottom:6px"></p>
+    <div class="tabla-wrap"><table><thead><tr><th>Proceso</th><th>Municipio</th><th class="n">Precio base</th><th>Rubro</th><th>Estado en SECOP</th><th class="n">Reservado</th></tr></thead><tbody id="t-proyectos"></tbody></table></div>
+    <div class="mas"><button class="btn btn-sec" id="btn-mas" type="button" hidden>Ver más</button></div>
+  </section>
+
+  <section class="panel">
+    <div class="fila" style="justify-content:space-between">
+      <h2 style="margin:0">Cadena de eventos</h2>
+      <form class="filtros" id="f-eventos" style="margin:0">
+        <div><label for="fe-ledger">Etapa (evento del ledger)</label><select id="fe-ledger"><option value="">Todas</option></select></div>
+        <div><label for="fe-entidad">Entidad</label><input id="fe-entidad" maxlength="80" placeholder="proyecto:CO1.REQ.… o rubro:SALUD"></div>
+      </form>
+    </div>
+    <p class="muted" id="conteo-eventos" style="margin:6px 0 10px"></p>
+    <div class="tabla-wrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Evento</th><th>Ledger</th><th>Usuario</th><th>Detalle</th><th>Hash</th></tr></thead><tbody id="t-eventos"></tbody></table></div>
+  </section>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213a"></script>
+<script src="/static/libro.js?v=20261213a"></script>
+</body>
+</html>

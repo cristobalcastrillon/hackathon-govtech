@@ -1,95 +1,8 @@
-/* Pantalla de cupos por rubro (bloque B2). Habla con /api/caps, /api/actors y /api/needs. */
+/* Pantalla de cupos por rubro (bloque B2). Habla con /api/caps, /api/actors y /api/needs; utilitarios en cupos_comun.js. */
 "use strict";
 
 let VISTA = null;
 const abiertos = new Set();
-const $ = (id) => document.getElementById(id);
-
-const NOMBRE_ESTADO = {
-  ACTIVE: "Activo",
-  BLOCKED_CAP: "Cupo lleno",
-  FROZEN_DEFICIT: "En déficit",
-  COMPLETED: "Cubierto",
-};
-const NOMBRE_EVENTO = {
-  ESTADO_INICIAL: "Libro abierto",
-  APORTE: "Aporte",
-  RETIRO_APORTE: "Retiro de aporte",
-  PROPUESTA_APROBADA: "Propuesta difusa aprobada",
-  TOPE_MANUAL: "Ajuste manual de topes",
-  PARAMETROS: "Parámetros del motor",
-  NECESIDAD_REGISTRADA: "Necesidad registrada",
-  NECESIDAD_VERIFICADA: "Necesidad verificada",
-  ASIGNACION: "Reserva de cupo",
-  CIERRE_ASIGNACION: "Cierre de reserva",
-};
-
-function esc(texto) {
-  return String(texto ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-}
-
-const NUM = (d) => new Intl.NumberFormat("es-CO", { minimumFractionDigits: d, maximumFractionDigits: d });
-
-function plata(pesos) {
-  const x = Number(pesos || 0);
-  const abs = Math.abs(x);
-  if (abs >= 1e12) return "$" + NUM(2).format(x / 1e12) + " bill.";
-  if (abs >= 1e6) return "$" + NUM(0).format(x / 1e6) + " M";
-  return "$" + NUM(0).format(x);
-}
-
-function pct(x, d = 1) {
-  return NUM(d).format(Number(x || 0)) + " %";
-}
-
-/* "1.234,5" o "1234.5" millones -> pesos como texto entero (sin errores de coma flotante). */
-function millonesAPesos(texto) {
-  let t = String(texto || "").trim().replace(/\s/g, "");
-  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
-  if (!/^-?\d+(\.\d{1,6})?$/.test(t)) throw { message: "Escriba el monto en millones, por ejemplo 1500 o 2,5" };
-  const negativo = t.startsWith("-");
-  const [entero, fraccion = ""] = t.replace("-", "").split(".");
-  const pesos = (entero + fraccion.padEnd(6, "0")).replace(/^0+(?=\d)/, "");
-  return (negativo && pesos !== "0" ? "-" : "") + pesos;
-}
-
-function aviso(texto, tipo = "ok") {
-  const t = $("toast");
-  t.textContent = texto;
-  t.className = tipo;
-  t.style.display = "block";
-  clearTimeout(aviso._t);
-  aviso._t = setTimeout(() => (t.style.display = "none"), tipo === "ok" ? 3500 : 9000);
-}
-
-async function api(metodo, url, cuerpo) {
-  const r = await fetch(url, {
-    method: metodo,
-    credentials: "same-origin",
-    headers: cuerpo ? { "Content-Type": "application/json" } : {},
-    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
-  });
-  if (r.status === 401) {
-    location.href = "/landing";
-    throw { message: "Sesión vencida" };
-  }
-  const datos = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const e = datos.error;
-    throw typeof e === "object" && e ? e : { message: e || "Error " + r.status };
-  }
-  return datos;
-}
-
-function textoError(e) {
-  let t = e.message || "Error";
-  const d = e.details || {};
-  if (e.code === "HARD_BLOCK" && d.disponible !== undefined) {
-    t += `\nRubro ${d.rubro_id}: disponible ${plata(d.disponible)}, pedido ${plata(d.pedido)}`;
-    if (d.faltante) t += `, faltan ${plata(d.faltante)}`;
-  }
-  return (e.code ? e.code + ": " : "") + t;
-}
 
 async function operar(metodo, url, cuerpo, exito) {
   try {
@@ -163,7 +76,8 @@ function pintarRubros() {
     const flecha = Math.abs(cambio) < 0.05 ? "" : `<div class="${cambio > 0 ? "sube" : "baja"}" style="font-size:11px">${cambio > 0 ? "▲" : "▼"} ${NUM(1).format(Math.abs(cambio))} pp</div>`;
     const cobertura = Math.min(100, r.cobertura_pct);
     filas.push(`<tr class="rubro" data-id="${esc(r.rubro_id)}" tabindex="0" aria-expanded="${abiertos.has(r.rubro_id)}">
-      <td><b>${esc(r.nombre)}</b><div class="muted">${esc(r.rubro_id)}${r.es_obra_civil ? " · obra civil" : ""} · política ${pct(r.peso_politica_pct, 0)}</div></td>
+      <td><b>${esc(r.nombre)}</b><div class="muted">${esc(r.rubro_id)}${r.es_obra_civil ? " · obra civil" : ""} · política ${pct(r.peso_politica_pct, 0)}</div>
+        ${r.proyectos && r.proyectos.n ? `<a class="muted" href="/libro?rubro=${encodeURIComponent(r.rubro_id)}" onclick="event.stopPropagation()">${r.proyectos.n} procesos SECOP II · ${plata(r.proyectos.precio_base)}</a>` : ""}</td>
       <td><span class="chip ${esc(p.banda)}">${esc(p.banda)} · ${NUM(1).format(p.puntaje)}</span><div class="muted">diagnóstico ${esc(r.banda_diagnostico || "—")}</div></td>
       <td class="n">${plata(r.necesidad)}${r.necesidad_fase !== r.necesidad ? `<div class="muted">fase ${plata(r.necesidad_fase)}</div>` : ""}</td>
       <td class="n">${plata(r.obligado)}<div class="barra" title="${pct(r.cobertura_pct)}"><i style="width:${cobertura}%"></i></div><div class="muted">${pct(r.cobertura_pct)}</div></td>
@@ -319,11 +233,8 @@ function pintarNecesidades() {
 
 async function cargarEventos() {
   try {
-    const d = await api("GET", "/api/caps/eventos?limite=100");
-    const ver = d.verificacion;
-    $("cadena").innerHTML = ver.ok
-      ? `<span class="chip e-ACTIVE">Cadena íntegra · ${ver.eventos} eventos</span>`
-      : `<span class="chip e-FROZEN_DEFICIT">Cadena alterada en el evento ${esc(ver.falla_en.seq)} del libro ${esc(ver.falla_en.libro)}</span>`;
+    const d = await api("GET", "/api/caps/eventos?limite=100&excluir=PROYECTO_REGISTRADO,PROYECTO_ACTUALIZADO");
+    $("cadena").innerHTML = chipCadena(d.verificacion);
     $("t-eventos").innerHTML = d.eventos
       .map((e) => `<tr><td class="n">${e.seq}</td><td style="white-space:nowrap">${esc(String(e.creado).replace("T", " ").slice(0, 19))}</td>
         <td>${esc(NOMBRE_EVENTO[e.tipo] || e.tipo)}${e.payload && e.payload.simulado ? ' <span class="chip e-BLOCKED_CAP">simulado</span>' : ""}</td>
@@ -331,32 +242,6 @@ async function cargarEventos() {
       .join("");
   } catch (e) {
     aviso(textoError(e), "err");
-  }
-}
-
-function resumenEvento(e) {
-  const p = e.payload || {};
-  switch (e.tipo) {
-    case "ESTADO_INICIAL":
-      return `Escenario ${esc(p.escenario)} · ${esc((p.fuente || {}).archivo)} <span class="hash">sha256 ${esc(String((p.fuente || {}).sha256 || "").slice(0, 10))}…</span>`;
-    case "APORTE":
-    case "RETIRO_APORTE":
-      return `${esc(p.actor_nombre)}: ${plata(p.monto)} ${p.tipo_aporte === "DIRIGIDO" ? "dirigido a " + esc(p.rubro_id) : "general"}${p.motivo ? " · " + esc(p.motivo) : ""}`;
-    case "PROPUESTA_APROBADA":
-    case "TOPE_MANUAL":
-      return `${esc(p.motivo)}${p.quedan_en_deficit && p.quedan_en_deficit.length ? ` · <span class="baja">déficit en ${esc(p.quedan_en_deficit.join(", "))}</span>` : ""}`;
-    case "PARAMETROS":
-      return `${esc(p.motivo)} · exponente ${esc(p.parametros.exponente)}`;
-    case "NECESIDAD_REGISTRADA":
-      return `${esc(p.necesidad_id)} · ${esc(p.rubro_id)} ${plata(p.monto)} · ${esc(p.descripcion)}`;
-    case "NECESIDAD_VERIFICADA":
-      return `${esc(p.necesidad_id)}${p.misma_persona ? ' · <span class="baja">misma persona</span>' : ""}`;
-    case "ASIGNACION":
-      return `${esc(p.asignacion_id)} · ${esc(p.rubro_id)} ${plata(p.monto)} · ${esc(p.descripcion)}`;
-    case "CIERRE_ASIGNACION":
-      return `${esc(p.asignacion_id)} facturado ${plata(p.monto_final)}${p.remanente ? ` · ${plata(p.remanente)} vuelven al cupo (${esc(p.barrido)})` : ""}`;
-    default:
-      return "";
   }
 }
 

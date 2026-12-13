@@ -1,0 +1,247 @@
+/* Libro mayor (bloque B2): flujo completo en una cadena SHA-256. Usa /api/caps, /api/caps/eventos y /api/proyectos. */
+"use strict";
+
+const ETAPAS = [
+  ["NEED_UPDATE", "Prioridades y proyectos", "necesidades, proyectos de SECOP II y su rubro"],
+  ["CAP_CHANGE", "Topes por rubro", "aportes, propuesta difusa y ajustes"],
+  ["VENDOR_VET", "Proveedores", "listas, RUES y riesgo (bloque B3, pendiente)"],
+  ["ALLOCATION", "Reservas de cupo", "asignaciones a rubros y proyectos"],
+  ["RECEIPT_GEE", "Recibido y satélite", "bloque B5, pendiente"],
+  ["DISBURSEMENT", "Giros", "pendiente"],
+];
+const NOMBRE_RUBRO = {};
+const P = { desde: 0, limite: 50, filas: [], total: 0, abierto: null, detalle: {} };
+
+function pctConf(c) {
+  return c ? `<span class="chip ${c === "ALTA" ? "e-ACTIVE" : "e-BLOCKED_CAP"}">${esc(c)}</span>` : "";
+}
+
+/* ── Resumen del libro ──────────────────────────────────────────── */
+async function cargarResumen() {
+  const v = await api("GET", "/api/caps");
+  $("b-libro").textContent = `Libro ${v.libro} · versión ${v.version}`;
+  $("b-sim").hidden = !v.simulado;
+  v.rubros.forEach((r) => (NOMBRE_RUBRO[r.rubro_id] = r.nombre));
+  const f = v.proyectos.fuente;
+  $("fuente-proyectos").innerHTML = f
+    ? `${v.proyectos.n} procesos · precio base ${plata(v.proyectos.precio_base)} · ${v.proyectos.sin_clasificar} sin rubro automático. ` +
+      `Fuente: <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.dataset)}</a>, descargado ${esc(fecha(f.descargado))}, ` +
+      `archivo <span class="hash">sha256 ${esc(String(f.sha256).slice(0, 12))}…</span>, reglas ${esc(f.version_reglas_filtro)}.`
+    : "El libro no tiene proyectos: configure CUPOS_PROYECTOS y sincronice.";
+}
+
+async function cargarFlujo() {
+  const d = await api("GET", "/api/caps/eventos?limite=1");
+  $("cadena").innerHTML = chipCadena(d.verificacion);
+  const c = d.conteo_por_ledger || {};
+  $("flujo").innerHTML = ETAPAS.map(
+    ([codigo, nombre, nota]) => `<div class="paso${c[codigo] ? "" : " vacio"}"><div class="lbl">${esc(nombre)}</div>
+      <div class="val">${NUM(0).format(c[codigo] || 0)}</div><div class="muted">${esc(nota)}</div><code>${codigo}</code></div>`
+  ).join("");
+  const sel = $("fe-ledger");
+  if (sel.options.length === 1) ETAPAS.forEach(([codigo, nombre]) => sel.add(new Option(`${nombre} (${codigo})`, codigo)));
+}
+
+/* ── Proyectos ──────────────────────────────────────────────────── */
+function filtrosProyectos() {
+  const q = new URLSearchParams();
+  const val = { rubro: $("fp-rubro").value, departamento: $("fp-depto").value, relacion: $("fp-relacion").value, q: $("fp-q").value.trim() };
+  Object.entries(val).forEach(([k, x]) => x && q.set(k, x));
+  if ($("fp-abiertos").checked) q.set("abierto", "1");
+  return q;
+}
+
+async function cargarProyectos(mas = false, cuantos = P.limite) {
+  P.desde = mas ? P.filas.length : 0;
+  const q = filtrosProyectos();
+  q.set("limite", cuantos);
+  q.set("desde", P.desde);
+  const d = await api("GET", "/api/proyectos?" + q);
+  P.filas = mas ? P.filas.concat(d.proyectos) : d.proyectos;
+  P.total = d.total;
+  llenarFacetas(d.facetas);
+  $("conteo-proyectos").textContent = `${NUM(0).format(d.total)} procesos con estos filtros · mostrando ${P.filas.length}`;
+  $("btn-mas").hidden = P.filas.length >= d.total;
+  pintarProyectos();
+}
+
+function llenarFacetas(f) {
+  const llenar = (id, datos, nombre) => {
+    const sel = $(id);
+    const actual = sel.value;
+    sel.length = 1;
+    Object.entries(datos)
+      .sort((a, b) => b[1] - a[1])
+      .forEach(([k, n]) => sel.add(new Option(`${nombre(k)} (${n})`, k)));
+    sel.value = actual;
+  };
+  llenar("fp-rubro", f.rubros, (k) => (k === "SIN_CLASIFICAR" ? "Sin rubro" : NOMBRE_RUBRO[k] || k));
+  llenar("fp-depto", f.departamentos, (k) => k);
+}
+
+function pintarProyectos() {
+  const filas = [];
+  for (const p of P.filas) {
+    const abierto = P.abierto === p.proyecto_id;
+    filas.push(`<tr class="rubro" data-id="${esc(p.proyecto_id)}" tabindex="0" aria-expanded="${abierto}">
+      <td><b>${esc(p.referencia || p.proyecto_id)}</b><div class="muted">${esc(p.entidad)}</div><div class="muted">${esc(p.descripcion.slice(0, 140))}${p.descripcion.length > 140 ? "…" : ""}</div></td>
+      <td>${esc(p.municipio_nombre || p.ciudad || "—")}<div class="muted">${esc(p.departamento || "")}${p.municipio_divipola ? " · " + esc(p.municipio_divipola) : ""}${p.ubicacion_segun === "descripcion" ? " · según la descripción" : ""}</div></td>
+      <td class="n">${plata(p.precio_base)}</td>
+      <td>${p.rubro_id ? `<span class="chip R-${esc(p.rubro_id)}">${esc(NOMBRE_RUBRO[p.rubro_id] || p.rubro_id)}</span>` : '<span class="chip R-NA">Sin rubro</span>'}
+        <div>${p.reclasificado ? '<span class="chip e-COMPLETED">manual</span>' : pctConf(p.confianza)}</div></td>
+      <td>${esc(p.fase || p.estado || "—")}<div class="muted">${esc(p.modalidad || "")}${p.relacion_sismo === "PROBABLE" ? " · relación probable" : ""}</div></td>
+      <td class="n">${p.reservado ? plata(p.reservado) : "—"}</td>
+    </tr>`);
+    if (abierto) filas.push(`<tr class="detalle"><td colspan="6">${P.detalle[p.proyecto_id] || "Cargando…"}</td></tr>`);
+  }
+  $("t-proyectos").innerHTML = filas.join("") || '<tr><td colspan="6" class="muted">Ningún proceso con estos filtros.</td></tr>';
+  document.querySelectorAll("#t-proyectos tr.rubro").forEach((tr) => {
+    const alternar = () => abrirProyecto(tr.dataset.id);
+    tr.onclick = alternar;
+    tr.onkeydown = (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), alternar());
+  });
+  enlazarDetalle();
+}
+
+async function abrirProyecto(id, recargar = false) {
+  if (P.abierto === id && !recargar) {
+    P.abierto = null;
+    return pintarProyectos();
+  }
+  P.abierto = id;
+  if (recargar) delete P.detalle[id];
+  pintarProyectos();
+  try {
+    P.detalle[id] = htmlDetalle(await api("GET", "/api/proyectos/" + encodeURIComponent(id)));
+  } catch (e) {
+    P.detalle[id] = `<span class="baja">${esc(textoError(e))}</span>`;
+  }
+  if (P.abierto === id) pintarProyectos();
+}
+
+function htmlDetalle(d) {
+  const p = d.proyecto;
+  const c = p.clasificacion;
+  const puntajes = Object.entries(c.puntajes || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `<li><b>${esc(NOMBRE_RUBRO[k] || k)}</b> ${n} pts: ${esc((c.evidencia[k] || []).join(", "))}</li>`)
+    .join("");
+  const historia = d.historia
+    .map((e) => `<div><b>#${e.seq}</b> ${esc(fecha(e.creado))} · ${esc(NOMBRE_EVENTO[e.tipo] || e.tipo)} · ${esc(e.usuario)}<br>${resumenEvento(e)} <span class="hash">${esc(e.hash.slice(0, 12))}…</span></div>`)
+    .join("");
+  const opciones = d.rubros.map((r) => `<option value="${esc(r.rubro_id)}"${r.rubro_id === p.rubro_id ? " selected" : ""}>${esc(r.nombre)}</option>`).join("");
+  const libre = p.precio_base ? Math.max(0, p.precio_base - p.reservado) : null;
+  return `<div class="det" data-proyecto="${esc(p.proyecto_id)}">
+    <div>
+      <p><b>${esc(p.entidad)}</b> (${esc(p.entidad_orden || "")}) · ${esc(p.municipio_nombre || p.ciudad || "")}, ${esc(p.departamento || "")}</p>
+      <p style="margin-top:4px">${esc(p.descripcion)}</p>
+      <p class="muted" style="margin-top:6px">${esc(p.modalidad || "")} · ${esc(p.tipo_contrato || "")} · UNSPSC ${esc(p.unspsc || "—")} · publicado ${esc(fecha(p.fecha_publicacion))}
+        · ${p.respuestas} respuestas · ${p.adjudicado ? "adjudicado por " + plata(p.valor_adjudicado) : "sin adjudicar"}
+        ${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">ver en SECOP II</a>` : ""}</p>
+      <h3>Por qué quedó en este rubro</h3>
+      ${puntajes ? `<ul style="margin-left:18px">${puntajes}</ul>` : '<p class="muted">Ninguna regla encontró palabras de un rubro.</p>'}
+      <p class="muted">Automático: ${esc(c.rubro_id || "sin rubro")} ${c.confianza ? "(confianza " + esc(c.confianza) + ")" : ""} · reglas ${esc(c.version_reglas)}
+        ${p.reclasificado ? `<br>Reclasificado a mano: ${esc(p.reclasificado.antes || "sin rubro")} → ${esc(p.rubro_id || "sin rubro")} por ${esc(p.reclasificado.usuario)} — “${esc(p.reclasificado.motivo)}”` : ""}</p>
+      <h3>Historia en el libro</h3><div class="hist">${historia}</div>
+    </div>
+    <div>
+      <h3>Reservar cupo para este proyecto</h3>
+      <form class="f-reservar">
+        <p class="muted" style="margin-bottom:6px">Rubro ${esc(NOMBRE_RUBRO[p.rubro_id] || "—")} · ${libre === null ? "el proceso no publica precio base" : "falta reservar " + plata(libre) + " del precio base"}</p>
+        <label>Monto (millones de COP)</label><input name="monto" inputmode="decimal" required placeholder="p. ej. 1500" ${p.rubro_id ? "" : "disabled"}>
+        <button class="btn" type="submit" style="margin-top:8px" ${p.rubro_id ? "" : "disabled"}>Reservar</button>
+        ${p.rubro_id ? "" : '<p class="muted">Asigne un rubro antes de reservar.</p>'}
+      </form>
+      <h3>Reclasificar</h3>
+      <form class="f-clasificar">
+        <label>Rubro</label><select name="rubro_id"><option value="">Sin rubro</option>${opciones}</select>
+        <label>Motivo</label><input name="motivo" maxlength="500" required minlength="5" placeholder="Por qué va en ese rubro">
+        <button class="btn btn-sec" type="submit" style="margin-top:8px">Reclasificar</button>
+      </form>
+      ${d.asignaciones.length ? `<h3>Reservas</h3><ul style="margin-left:18px">${d.asignaciones.map((a) => `<li>${esc(a.asignacion_id)} · ${plata(a.monto)} · ${esc(a.estado)}</li>`).join("")}</ul>` : ""}
+    </div>
+  </div>`;
+}
+
+function enlazarDetalle() {
+  const caja = document.querySelector("#t-proyectos .det");
+  if (!caja) return;
+  const id = caja.dataset.proyecto;
+  caja.querySelector(".f-reservar").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      const monto = millonesAPesos(ev.target.monto.value);
+      await api("POST", "/api/caps/reservas", { proyecto_id: id, monto });
+      aviso("Cupo reservado y registrado en el libro");
+      await refrescar(id);
+    } catch (e) {
+      aviso(textoError(e), "err");
+    }
+  };
+  caja.querySelector(".f-clasificar").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await api("POST", `/api/proyectos/${encodeURIComponent(id)}/clasificar`, { rubro_id: ev.target.rubro_id.value || null, motivo: ev.target.motivo.value.trim() });
+      aviso("Reclasificación registrada en el libro");
+      await refrescar(id);
+    } catch (e) {
+      aviso(textoError(e), "err");
+    }
+  };
+}
+
+/* Tras reservar o reclasificar: recarga la lista visible; si el proyecto salió del filtro, se cierra. */
+async function refrescar(id) {
+  await cargarProyectos(false, Math.max(P.filas.length, P.limite));
+  const sigue = P.filas.some((p) => p.proyecto_id === id);
+  await Promise.all([sigue ? abrirProyecto(id, true) : Promise.resolve((P.abierto = null), pintarProyectos()), cargarFlujo(), cargarEventos(), cargarResumen()]);
+}
+
+/* ── Eventos ────────────────────────────────────────────────────── */
+async function cargarEventos() {
+  const q = new URLSearchParams({ limite: 100 });
+  if ($("fe-ledger").value) q.set("tipo_ledger", $("fe-ledger").value);
+  if ($("fe-entidad").value.trim()) q.set("entidad", $("fe-entidad").value.trim());
+  const d = await api("GET", "/api/caps/eventos?" + q);
+  $("conteo-eventos").textContent = `${NUM(0).format(d.total_filtrado)} eventos con este filtro · mostrando los ${d.eventos.length} más recientes`;
+  $("t-eventos").innerHTML = d.eventos
+    .map((e) => `<tr><td class="n">${e.seq}</td><td style="white-space:nowrap">${esc(fecha(e.creado))}</td>
+      <td>${esc(NOMBRE_EVENTO[e.tipo] || e.tipo)}${e.payload && e.payload.simulado ? ' <span class="chip e-BLOCKED_CAP">simulado</span>' : ""}</td>
+      <td><span class="muted">${esc(e.tipo_ledger)}</span></td><td>${esc(e.usuario)}</td><td>${resumenEvento(e)}</td>
+      <td class="hash" title="${esc(e.hash)}">${esc(e.hash.slice(0, 12))}…</td></tr>`)
+    .join("");
+}
+
+/* ── Inicio ─────────────────────────────────────────────────────── */
+function conAviso(fn) {
+  return (...args) => fn(...args).catch((e) => aviso(textoError(e), "err"));
+}
+
+async function iniciar() {
+  const rubro = new URLSearchParams(location.search).get("rubro");
+  await cargarResumen();
+  if (rubro) {
+    $("fp-rubro").add(new Option(NOMBRE_RUBRO[rubro] || rubro, rubro));
+    $("fp-rubro").value = rubro;
+  }
+  await Promise.all([cargarFlujo(), cargarProyectos(), cargarEventos()]);
+  let espera;
+  $("f-proyectos").addEventListener("submit", (ev) => ev.preventDefault());
+  ["fp-rubro", "fp-depto", "fp-relacion", "fp-abiertos"].forEach((id) => $(id).addEventListener("change", conAviso(() => cargarProyectos())));
+  $("fp-q").addEventListener("input", () => {
+    clearTimeout(espera);
+    espera = setTimeout(conAviso(() => cargarProyectos()), 300);
+  });
+  $("btn-mas").onclick = conAviso(() => cargarProyectos(true));
+  $("f-eventos").addEventListener("submit", (ev) => (ev.preventDefault(), conAviso(cargarEventos)()));
+  $("fe-ledger").addEventListener("change", conAviso(cargarEventos));
+  $("fe-entidad").addEventListener("change", conAviso(cargarEventos));
+  $("btn-sincronizar").onclick = conAviso(async () => {
+    const v = await api("POST", "/api/proyectos/sincronizar");
+    const u = v.ultima_operacion;
+    aviso(u.eventos ? `Sincronizado: ${Object.entries(u.por_tipo).map(([t, n]) => `${n} ${NOMBRE_EVENTO[t] || t}`).join(", ")}` : "Sin cambios: el libro ya tiene la última versión del archivo");
+    await Promise.all([cargarResumen(), cargarFlujo(), cargarProyectos(), cargarEventos()]);
+  });
+}
+
+iniciar().catch((e) => aviso(textoError(e), "err"));

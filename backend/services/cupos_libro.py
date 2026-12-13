@@ -1,7 +1,7 @@
-"""Libro de eventos del motor de cupos: estado, operaciones y auditoría.
+"""Libro mayor de la emergencia: cupos, proyectos y reservas en una sola cadena.
 
-Cada cambio (aporte, retiro, necesidad, aprobación de topes, reserva o cierre) es un
-evento con hash SHA-256 encadenado al anterior. El estado se reconstruye siempre a
+Cada cambio (aporte, retiro, necesidad, aprobación de topes, proyecto de SECOP II,
+reclasificación, reserva o cierre) es un evento con hash SHA-256 encadenado al anterior. El estado se reconstruye siempre a
 partir de los eventos: lo que se ve es exactamente lo que quedó registrado. Cada
 operación valida y escribe dentro de una transacción `BEGIN IMMEDIATE`, así que dos
 reservas simultáneas no pueden pasarse del cupo.
@@ -10,6 +10,12 @@ Regla de recálculo: una compra (reserva) solo descuenta del cupo y nunca mueve 
 porcentajes. Los porcentajes cambian solo cuando el coordinador aprueba la propuesta
 difusa o fija un ajuste manual con motivo. Los aportes, retiros y necesidades
 verificadas dejan lista una propuesta nueva para aprobar.
+
+Proyectos: procesos reales de SECOP II (archivo de `scripts/descargar_procesos_secop.py`).
+Al sincronizar, cada proceso nuevo entra como PROYECTO_REGISTRADO con su clasificación por
+rubro y la versión de las reglas; si cambia en SECOP (fase, adjudicación, valores) entra
+un PROYECTO_ACTUALIZADO con lo que cambió. Una reserva puede apuntar a un proyecto: toma
+su rubro y municipio, y no puede pasar el precio base del proceso.
 
 Almacenamiento: SQLite (tabla `cupos_eventos`). Es el mismo modelo de eventos que
 `outbox_events` de la guía, para pasarlo a PostgreSQL sin cambiar la lógica.
@@ -29,6 +35,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from backend.services import budget_engine as be
+from backend.services import proyectos as pr
 
 MILLON = 1_000_000
 MONTO_MAXIMO = 10**16  # tope de cordura: 10.000 billones de pesos
@@ -53,6 +60,11 @@ TIPO_LEDGER = {
     "NECESIDAD_VERIFICADA": "NEED_UPDATE",
     "ASIGNACION": "ALLOCATION",
     "CIERRE_ASIGNACION": "ALLOCATION",
+    # Un proceso de contratación publicado es una necesidad de gasto: NEED_UPDATE.
+    # (Proponer al equipo un evento canónico PROJECT si se quiere separar.)
+    "PROYECTO_REGISTRADO": "NEED_UPDATE",
+    "PROYECTO_ACTUALIZADO": "NEED_UPDATE",
+    "PROYECTO_RECLASIFICADO": "NEED_UPDATE",
 }
 # Eventos que cambian la propuesta y justifican pedir una nueva aprobación
 MOTIVO_RECALCULO = {
@@ -61,6 +73,17 @@ MOTIVO_RECALCULO = {
     "NECESIDAD_VERIFICADA": "Cambió una necesidad verificada",
     "PARAMETROS": "Cambiaron los parámetros del motor",
 }
+
+# Campos de un proyecto que se guardan, y los que se siguen para registrar cambios.
+CAMPOS_PROYECTO = (
+    "proyecto_id", "referencia", "entidad", "entidad_nit", "entidad_orden", "departamento", "ciudad",
+    "municipio_divipola", "municipio_nombre", "lat", "lon", "ubicacion_segun", "descripcion", "relacion_sismo",
+    "fecha_publicacion", "fecha_ultima_publicacion", "precio_base", "modalidad", "tipo_contrato",
+    "unspsc", "fase", "estado", "abierto", "adjudicado", "valor_adjudicado", "respuestas",
+    "proveedores_unicos", "url",
+)  # fmt: skip
+CAMPOS_SEGUIMIENTO = tuple(c for c in CAMPOS_PROYECTO if c not in ("proyecto_id", "lat", "lon"))
+_ID_PROYECTO = re.compile(r"^[A-Za-z0-9._\-]{3,60}$")
 
 
 class ErrorCupo(Exception):
@@ -275,6 +298,8 @@ def _estado_vacio() -> dict:
         "eventos_desde_tope": [],
         "advertencias": [],
         "simulado": False,
+        "proyectos": {},
+        "fuente_proyectos": None,
     }
 
 
@@ -310,6 +335,8 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
         estado["necesidades"] = {}
         estado["eventos_desde_tope"] = []
         estado["simulado"] = bool(p.get("escenario") not in (None, "base"))
+        estado["proyectos"] = {}
+        estado["fuente_proyectos"] = None
     elif tipo in ("APORTE", "RETIRO_APORTE"):
         actor = estado["actores"].setdefault(
             p["actor_id"],
@@ -369,6 +396,7 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
                     "proveedor_nit",
                     "municipio_divipola",
                     "actor_id",
+                    "proyecto_id",
                 )
             },
             "estado": "RESERVED",
@@ -387,6 +415,35 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
         a["remanente"] = p["remanente"]
         a["cerrado"] = {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]}
         estado["rubros"][a["rubro_id"]]["obligado"] -= p["remanente"]
+    elif tipo == "PROYECTO_REGISTRADO":
+        estado["proyectos"][p["proyecto_id"]] = {
+            **p["proyecto"],
+            "clasificacion": p["clasificacion"],
+            "rubro_id": p["clasificacion"]["rubro_id"],
+            "reclasificado": None,
+            "registro": {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]},
+            "actualizado": None,
+        }
+        estado["fuente_proyectos"] = p["fuente"]
+    elif tipo == "PROYECTO_ACTUALIZADO":
+        proyecto = estado["proyectos"][p["proyecto_id"]]
+        for campo, (_antes, despues) in p["cambios"].items():
+            proyecto[campo] = despues
+        if p.get("clasificacion"):
+            proyecto["clasificacion"] = p["clasificacion"]
+            proyecto["rubro_id"] = p["clasificacion"]["rubro_id"]
+        proyecto["actualizado"] = {"usuario": ev["usuario"], "creado": ev["creado"], "seq": ev["seq"]}
+        estado["fuente_proyectos"] = p["fuente"]
+    elif tipo == "PROYECTO_RECLASIFICADO":
+        proyecto = estado["proyectos"][p["proyecto_id"]]
+        proyecto["rubro_id"] = p["rubro_id"]
+        proyecto["reclasificado"] = {
+            "antes": p["antes"],
+            "motivo": p["motivo"],
+            "usuario": ev["usuario"],
+            "creado": ev["creado"],
+            "seq": ev["seq"],
+        }
     else:
         raise ValueError(f"Tipo de evento desconocido: {tipo}")
 
@@ -395,6 +452,81 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
     estado["libro"] = ev["libro"]
     estado["seq"] = ev["seq"]
     estado["hash"] = ev["hash"]
+
+
+def entidades_de(ev: dict) -> set[str]:
+    """Entidades que toca un evento ("rubro:SALUD", "proyecto:CO1.REQ.1"…), para su historia."""
+    p = ev["payload"]
+    claves = (
+        ("rubro", "rubro_id"),
+        ("proyecto", "proyecto_id"),
+        ("asignacion", "asignacion_id"),
+        ("necesidad", "necesidad_id"),
+        ("actor", "actor_id"),
+    )
+    refs = {f"{nombre}:{p[campo]}" for nombre, campo in claves if p.get(campo)}
+    if ev["tipo"] == "PROYECTO_RECLASIFICADO" and p.get("antes"):
+        refs.add(f"rubro:{p['antes']}")
+    if (p.get("clasificacion") or {}).get("rubro_id"):
+        refs.add(f"rubro:{p['clasificacion']['rubro_id']}")
+    return refs
+
+
+def _reservado_por_proyecto(estado: dict) -> dict[str, int]:
+    """Lo comprometido por proyecto: reservas abiertas por su monto, cerradas por lo facturado."""
+    total: dict[str, int] = {}
+    for a in estado["asignaciones"].values():
+        if a.get("proyecto_id"):
+            monto = a["monto"] if a["estado"] == "RESERVED" else (a["monto_final"] or 0)
+            total[a["proyecto_id"]] = total.get(a["proyecto_id"], 0) + monto
+    return total
+
+
+def cargar_proyectos(ruta: str | Path) -> dict:
+    """Lee y valida el archivo de proyectos de SECOP II. No escribe nada."""
+    ruta = Path(ruta)
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        crudos = datos["proyectos"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise ErrorCupo("VALIDATION", f"Archivo de proyectos ilegible: {ruta.name}") from e
+    proyectos, vistos = [], set()
+    for i, c in enumerate(crudos):
+        pid = str(c.get("proyecto_id", ""))
+        if not _ID_PROYECTO.match(pid) or pid in vistos:
+            raise ErrorCupo("VALIDATION", f"Proyecto {i} con id inválido o repetido: {pid!r}")
+        vistos.add(pid)
+        if c.get("relacion_sismo") not in (pr.DIRECTA, pr.PROBABLE):
+            raise ErrorCupo("VALIDATION", f"Proyecto {pid}: relacion_sismo inválida")
+        p = {k: c.get(k) for k in CAMPOS_PROYECTO}
+        for campo in ("precio_base", "valor_adjudicado", "respuestas", "proveedores_unicos"):
+            p[campo] = _entero(c.get(campo) or 0, campo, permitir_cero=True)
+        p["municipio_divipola"] = _divipola(c.get("municipio_divipola"))
+        p["abierto"], p["adjudicado"] = bool(c.get("abierto")), bool(c.get("adjudicado"))
+        p["descripcion"] = pr.limpiar_descripcion(c.get("descripcion"))
+        for campo in (
+            "referencia",
+            "entidad",
+            "departamento",
+            "ciudad",
+            "municipio_nombre",
+            "modalidad",
+            "tipo_contrato",
+            "fase",
+            "estado",
+        ):
+            p[campo] = str(p[campo])[:200] if p[campo] is not None else None
+        proyectos.append(p)
+    fuente = dict(datos.get("fuente") or {})
+    fuente.update(
+        {
+            "archivo": ruta.name,
+            "sha256": _sha256_archivo(ruta),
+            "version_reglas_filtro": (datos.get("filtro") or {}).get("version_reglas"),
+            "simulado": bool(datos.get("simulado")),
+        }
+    )
+    return {"fuente": fuente, "proyectos": proyectos}
 
 
 def _sumar_aporte(actor: dict, tipo_aporte: str, rubro_id: str | None, monto: int) -> None:
@@ -455,6 +587,16 @@ def construir_vista(estado: dict) -> dict:
     total = vig["total"]
     propuesta_por_rubro = {p["rubro_id"]: p for p in prop["rubros"]}
 
+    reservado_proyecto = _reservado_por_proyecto(estado)
+    por_rubro: dict[str | None, dict] = {}
+    for proy in estado["proyectos"].values():
+        x = por_rubro.setdefault(proy["rubro_id"], {"n": 0, "abiertos": 0, "precio_base": 0, "reservado": 0})
+        x["n"] += 1
+        x["abiertos"] += int(proy["abierto"])
+        x["precio_base"] += proy["precio_base"]
+        x["reservado"] += reservado_proyecto.get(proy["proyecto_id"], 0)
+    vacio = {"n": 0, "abiertos": 0, "precio_base": 0, "reservado": 0}
+
     rubros = []
     max_cambio = 0.0
     for k in estado["orden"]:
@@ -485,6 +627,7 @@ def construir_vista(estado: dict) -> dict:
                     "estimadas": r["variables_estimadas"],
                 },
                 "prioridad": p["prioridad"],
+                "proyectos": por_rubro.get(k, vacio),
                 "vigente": {
                     "tope": v["tope"],
                     "pct_total": pct_vigente,
@@ -553,6 +696,13 @@ def construir_vista(estado: dict) -> dict:
             "reserva_propuesta": prop["reserva"],
             "deficit_global": prop["deficit_global"],
         },
+        "proyectos": {
+            "n": len(estado["proyectos"]),
+            "sin_clasificar": por_rubro.get(None, vacio)["n"],
+            "precio_base": sum(x["precio_base"] for x in por_rubro.values()),
+            "con_reserva": len(reservado_proyecto),
+            "fuente": estado["fuente_proyectos"],
+        },
         "rubros": rubros,
         "recalculo": {"sugerido": sugerido, "cambio_max_pp": max_cambio, "motivos": motivos},
         "actores": sorted(
@@ -602,8 +752,11 @@ class Libro:
         ruta_base: str | Path,
         ruta_demo: str | Path | None = None,
         exigir_doble_validacion: bool = False,
+        ruta_proyectos: str | Path | None = None,
     ):
         self.ruta_db = Path(ruta_db)
+        self.ruta_proyectos = Path(ruta_proyectos) if ruta_proyectos else None
+        self._escritos: list[str] = []
         self.ruta_base = Path(ruta_base)
         self.ruta_demo = Path(ruta_demo) if ruta_demo else None
         self.exigir_doble_validacion = exigir_doble_validacion
@@ -649,6 +802,7 @@ class Libro:
             "prev_hash": estado["hash"] if estado["libro"] == libro else self._ultimo_hash(conn),
         }
         ev["hash"] = _hash_evento(ev)
+        self._escritos.append(tipo)
         conn.execute(
             "INSERT INTO cupos_eventos (libro, seq, creado, tipo, tipo_ledger, usuario, payload, prev_hash, hash)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -672,6 +826,9 @@ class Libro:
         estado = _estado_vacio()
         base = cargar_diagnostico(self.ruta_base)
         self._escribir(conn, estado, libro, "ESTADO_INICIAL", {"escenario": escenario, "base": base}, usuario)
+        if self.ruta_proyectos and self.ruta_proyectos.exists():
+            for tipo, payload in self._op_sincronizar_proyectos(estado, {}, usuario):
+                self._escribir(conn, estado, libro, tipo, payload, usuario)
         if escenario == "demo":
             if not self.ruta_demo or not self.ruta_demo.exists():
                 raise ErrorCupo("NOT_FOUND", "No hay escenario de demostración configurado")
@@ -687,19 +844,28 @@ class Libro:
     def _transaccion(self, operacion: str, datos: dict, usuario: str) -> dict:
         usuario = _texto(usuario, "usuario", minimo=1, maximo=120)
         with self._candado, self._conectar() as conn:
+            self._escritos = []
             conn.execute("BEGIN IMMEDIATE")
             try:
                 if operacion == "nuevo_libro":
                     estado = self._abrir_libro(conn, usuario, datos.get("escenario", "base"))
                 else:
                     estado = self._estado_en(conn, usuario)
+                    self._escritos = []  # abrir el libro por primera vez no es parte de la operación
                     for tipo, payload in self._preparar(operacion, estado, datos, usuario):
                         self._escribir(conn, estado, estado["libro"], tipo, payload, usuario)
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
-        return construir_vista(estado)
+            escritos = list(self._escritos)
+        vista = construir_vista(estado)
+        vista["ultima_operacion"] = {
+            "operacion": operacion,
+            "eventos": len(escritos),
+            "por_tipo": {t: escritos.count(t) for t in dict.fromkeys(escritos)},
+        }
+        return vista
 
     def _estado_en(self, conn, usuario: str = "sistema") -> dict:
         libro = self._libro_actual(conn)
@@ -726,20 +892,129 @@ class Libro:
     def vista(self) -> dict:
         return construir_vista(self.estado())
 
-    def eventos(self, limite: int = 200, libro: int | None = None) -> dict:
+    def eventos(
+        self,
+        limite: int = 200,
+        libro: int | None = None,
+        tipo: str | None = None,
+        tipo_ledger: str | None = None,
+        entidad: str | set[str] | None = None,
+        excluir: set[str] | None = None,
+    ) -> dict:
+        """Eventos del libro, del más reciente al más antiguo, con filtros opcionales.
+
+        `entidad` acepta referencias como "proyecto:CO1.REQ.1" o "rubro:SALUD" (ver
+        `entidades_de`); `excluir` quita tipos de evento (p. ej. el registro masivo de proyectos).
+        """
+        limite = max(1, min(int(limite), 1000))
+        entidades = {entidad} if isinstance(entidad, str) else set(entidad or ())
+        excluir = set(excluir or ())
         with self._conectar() as conn:
             libro = libro or self._libro_actual(conn)
-            filas = conn.execute(
-                "SELECT * FROM cupos_eventos WHERE libro = ? ORDER BY seq DESC LIMIT ?",
-                (libro, max(1, min(int(limite), 1000))),
-            ).fetchall()
-        eventos = []
+            filas = conn.execute("SELECT * FROM cupos_eventos WHERE libro = ? ORDER BY seq DESC", (libro,)).fetchall()
+        eventos, total = [], 0
+        por_tipo: dict[str, int] = {}
+        por_ledger: dict[str, int] = {}
         for f in filas:
             ev = self._fila_a_evento(f)
-            if ev["tipo"] == "ESTADO_INICIAL":
-                ev["payload"] = {"escenario": ev["payload"]["escenario"], "fuente": ev["payload"]["base"]["fuente"]}
-            eventos.append(ev)
-        return {"libro": libro, "eventos": eventos, "verificacion": self.verificar_cadena()}
+            por_tipo[ev["tipo"]] = por_tipo.get(ev["tipo"], 0) + 1
+            por_ledger[ev["tipo_ledger"]] = por_ledger.get(ev["tipo_ledger"], 0) + 1
+            if (tipo and ev["tipo"] != tipo) or (tipo_ledger and ev["tipo_ledger"] != tipo_ledger):
+                continue
+            if ev["tipo"] in excluir:
+                continue
+            if entidades and not (entidades & entidades_de(ev)):
+                continue
+            total += 1
+            if len(eventos) < limite:
+                if ev["tipo"] == "ESTADO_INICIAL":
+                    ev["payload"] = {"escenario": ev["payload"]["escenario"], "fuente": ev["payload"]["base"]["fuente"]}
+                eventos.append(ev)
+        return {
+            "libro": libro,
+            "eventos": eventos,
+            "total_filtrado": total,
+            "conteo_por_tipo": por_tipo,
+            "conteo_por_ledger": por_ledger,
+            "verificacion": self.verificar_cadena(),
+        }
+
+    def proyectos(
+        self,
+        rubro: str | None = None,
+        departamento: str | None = None,
+        municipio: str | None = None,
+        relacion: str | None = None,
+        abierto: bool | None = None,
+        texto: str | None = None,
+        limite: int = 100,
+        desde: int = 0,
+    ) -> dict:
+        """Proyectos del libro con filtros, del más costoso al menos costoso."""
+        estado = self.estado()
+        reservado = _reservado_por_proyecto(estado)
+        buscado = pr.normalizar(texto) if texto else ""
+        todos = sorted(estado["proyectos"].values(), key=lambda p: (-p["precio_base"], p["proyecto_id"]))
+        facetas = {"rubros": {}, "departamentos": {}}
+        elegidos = []
+        for p in todos:
+            clave_rubro = p["rubro_id"] or "SIN_CLASIFICAR"
+            facetas["rubros"][clave_rubro] = facetas["rubros"].get(clave_rubro, 0) + 1
+            depto = p["departamento"] or "No Definido"
+            facetas["departamentos"][depto] = facetas["departamentos"].get(depto, 0) + 1
+            if rubro and clave_rubro != rubro:
+                continue
+            if departamento and depto != departamento:
+                continue
+            if municipio and p["municipio_divipola"] != municipio:
+                continue
+            if relacion and p["relacion_sismo"] != relacion:
+                continue
+            if abierto is not None and p["abierto"] != abierto:
+                continue
+            if buscado and buscado not in pr.normalizar(
+                f"{p['descripcion']} {p['entidad']} {p['referencia']} {p['ciudad']}"
+            ):
+                continue
+            elegidos.append(p)
+        limite = max(1, min(int(limite), 500))
+        desde = max(0, int(desde))
+        pagina = [
+            {
+                **{k: p[k] for k in CAMPOS_PROYECTO if k not in ("lat", "lon")},
+                "rubro_id": p["rubro_id"],
+                "confianza": p["clasificacion"]["confianza"],
+                "reclasificado": bool(p["reclasificado"]),
+                "reservado": reservado.get(p["proyecto_id"], 0),
+            }
+            for p in elegidos[desde : desde + limite]
+        ]
+        return {
+            "total": len(elegidos),
+            "desde": desde,
+            "limite": limite,
+            "proyectos": pagina,
+            "facetas": facetas,
+            "fuente": estado["fuente_proyectos"],
+            "libro": estado["libro"],
+        }
+
+    def proyecto(self, proyecto_id: str) -> dict:
+        """Un proyecto con su clasificación, sus reservas y su historia en el libro."""
+        estado = self.estado()
+        p = estado["proyectos"].get(proyecto_id)
+        if p is None:
+            raise ErrorCupo("NOT_FOUND", f"Proyecto desconocido: {proyecto_id}")
+        asignaciones = [a for a in estado["asignaciones"].values() if a.get("proyecto_id") == proyecto_id]
+        refs = {f"proyecto:{proyecto_id}"} | {f"asignacion:{a['asignacion_id']}" for a in asignaciones}
+        historia = self.eventos(limite=200, libro=estado["libro"], entidad=refs)
+        return {
+            "proyecto": {**p, "reservado": _reservado_por_proyecto(estado).get(proyecto_id, 0)},
+            "asignaciones": sorted(asignaciones, key=lambda a: a["seq"], reverse=True),
+            "historia": historia["eventos"],
+            "verificacion": historia["verificacion"],
+            "rubros": [{"rubro_id": k, "nombre": estado["rubros"][k]["nombre"]} for k in estado["orden"]],
+        }
 
     def verificar_cadena(self) -> dict:
         """Recalcula los hashes de todos los libros y verifica el encadenamiento."""
@@ -784,6 +1059,12 @@ class Libro:
 
     def fijar_parametros(self, datos: dict, usuario: str) -> dict:
         return self._transaccion("fijar_parametros", datos, usuario)
+
+    def sincronizar_proyectos(self, usuario: str) -> dict:
+        return self._transaccion("sincronizar_proyectos", {}, usuario)
+
+    def reclasificar_proyecto(self, proyecto_id: str, datos: dict, usuario: str) -> dict:
+        return self._transaccion("reclasificar_proyecto", {**datos, "proyecto_id": proyecto_id}, usuario)
 
     def nuevo_libro(self, escenario: str, usuario: str) -> dict:
         if escenario not in ("base", "demo"):
@@ -906,8 +1187,31 @@ class Libro:
             raise ErrorCupo("VALIDATION", "La corrección dejaría la necesidad del rubro en negativo")
         return [("NECESIDAD_VERIFICADA", {"necesidad_id": nid, "misma_persona": misma})]
 
+    @staticmethod
+    def _proyecto(estado: dict, proyecto_id) -> dict:
+        proyecto = estado["proyectos"].get(proyecto_id)
+        if proyecto is None:
+            raise ErrorCupo("NOT_FOUND", f"Proyecto desconocido: {proyecto_id}")
+        return proyecto
+
     def _op_reservar(self, estado, datos, usuario):
-        rubro_id = self._rubro(estado, datos.get("rubro_id"))
+        proyecto = self._proyecto(estado, datos["proyecto_id"]) if datos.get("proyecto_id") else None
+        if proyecto:
+            if not proyecto["rubro_id"]:
+                raise ErrorCupo(
+                    "VALIDATION",
+                    "El proyecto no tiene rubro: reclasifíquelo (con motivo) antes de reservar",
+                    {"proyecto_id": proyecto["proyecto_id"]},
+                )
+            if datos.get("rubro_id") and datos["rubro_id"] != proyecto["rubro_id"]:
+                raise ErrorCupo(
+                    "VALIDATION",
+                    f"El proyecto está clasificado en {proyecto['rubro_id']}; reclasifíquelo si corresponde a otro rubro",
+                    {"proyecto_id": proyecto["proyecto_id"], "rubro_proyecto": proyecto["rubro_id"]},
+                )
+            rubro_id = proyecto["rubro_id"]
+        else:
+            rubro_id = self._rubro(estado, datos.get("rubro_id"))
         actual = topes_vigentes(estado)["rubros"][rubro_id]
         if "pct_disponible" in datos:  # solo para guiones de demostración
             monto = actual["disponible"] * int(datos["pct_disponible"]) // 100
@@ -929,14 +1233,35 @@ class Libro:
             raise ErrorCupo("HARD_BLOCK", "El monto supera el cupo disponible del rubro", detalle)
         if datos.get("actor_id") and datos["actor_id"] not in estado["actores"]:
             raise ErrorCupo("NOT_FOUND", f"Actor desconocido: {datos['actor_id']}")
+        descripcion = datos.get("descripcion")
+        municipio = datos.get("municipio_divipola")
+        if proyecto:
+            ya = _reservado_por_proyecto(estado).get(proyecto["proyecto_id"], 0)
+            if proyecto["precio_base"] and ya + monto > proyecto["precio_base"]:
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    "La reserva supera el precio base del proceso en SECOP II",
+                    {
+                        "proyecto_id": proyecto["proyecto_id"],
+                        "precio_base": proyecto["precio_base"],
+                        "ya_reservado": ya,
+                        "pedido": monto,
+                        "exceso": ya + monto - proyecto["precio_base"],
+                    },
+                )
+            descripcion = (
+                descripcion or f"{proyecto['referencia'] or proyecto['proyecto_id']}: {proyecto['descripcion']}"[:300]
+            )
+            municipio = municipio or proyecto["municipio_divipola"]
         payload = {
             "asignacion_id": f"A-{len(estado['asignaciones']) + 1:04d}",
             "rubro_id": rubro_id,
             "monto": monto,
-            "descripcion": _texto(datos.get("descripcion"), "descripcion", minimo=5),
+            "descripcion": _texto(descripcion, "descripcion", minimo=5),
             "proveedor_nit": _nit(datos.get("proveedor_nit")),
-            "municipio_divipola": _divipola(datos.get("municipio_divipola")),
+            "municipio_divipola": _divipola(municipio),
             "actor_id": datos.get("actor_id") or None,
+            "proyecto_id": proyecto["proyecto_id"] if proyecto else None,
             "disponible_antes": actual["disponible"],
         }
         return [("ASIGNACION", payload)]
@@ -1020,3 +1345,59 @@ class Libro:
             raise ErrorCupo("VALIDATION", str(e)) from e
         motivo = _texto(datos.get("motivo"), "motivo", minimo=5, maximo=500)
         return [("PARAMETROS", {"parametros": nuevos.a_dict(), "motivo": motivo})]
+
+    def _op_sincronizar_proyectos(self, estado, datos, usuario):
+        if not self.ruta_proyectos or not self.ruta_proyectos.exists():
+            raise ErrorCupo("NOT_FOUND", "No hay archivo de proyectos configurado (CUPOS_PROYECTOS)")
+        archivo = cargar_proyectos(self.ruta_proyectos)
+        fuente = archivo["fuente"]
+        eventos = []
+        for nuevo in archivo["proyectos"]:
+            pid = nuevo["proyecto_id"]
+            actual = estado["proyectos"].get(pid)
+            if actual is None:
+                clasificacion = pr.clasificar(nuevo["descripcion"], nuevo["unspsc"])
+                payload = {"proyecto_id": pid, "proyecto": nuevo, "clasificacion": clasificacion, "fuente": fuente}
+                eventos.append(("PROYECTO_REGISTRADO", payload))
+                continue
+            cambios = {c: [actual.get(c), nuevo[c]] for c in CAMPOS_SEGUIMIENTO if actual.get(c) != nuevo[c]}
+            clasificacion = None
+            if not actual["reclasificado"] and (
+                "descripcion" in cambios
+                or "unspsc" in cambios
+                or actual["clasificacion"]["version_reglas"] != pr.VERSION_REGLAS
+            ):
+                clasificacion = pr.clasificar(nuevo["descripcion"], nuevo["unspsc"])
+                if clasificacion == actual["clasificacion"]:
+                    clasificacion = None
+            if cambios or clasificacion:
+                payload = {"proyecto_id": pid, "cambios": cambios, "clasificacion": clasificacion, "fuente": fuente}
+                eventos.append(("PROYECTO_ACTUALIZADO", payload))
+        if fuente.get("simulado"):
+            for _, payload in eventos:
+                payload["simulado"] = True
+        return eventos
+
+    def _op_reclasificar_proyecto(self, estado, datos, usuario):
+        proyecto = self._proyecto(estado, datos.get("proyecto_id"))
+        rubro_id = datos.get("rubro_id") or None
+        if rubro_id is not None:
+            self._rubro(estado, rubro_id)
+        if rubro_id == proyecto["rubro_id"]:
+            raise ErrorCupo("VALIDATION", "El proyecto ya está en ese rubro")
+        reservado = _reservado_por_proyecto(estado).get(proyecto["proyecto_id"], 0)
+        if reservado:
+            raise ErrorCupo(
+                "VALIDATION",
+                "El proyecto ya tiene cupo reservado en su rubro: cierre o cancele la reserva antes de reclasificar",
+                {"reservado": reservado},
+            )
+        motivo = _texto(datos.get("motivo"), "motivo", minimo=5, maximo=500)
+        payload = {
+            "proyecto_id": proyecto["proyecto_id"],
+            "rubro_id": rubro_id,
+            "antes": proyecto["rubro_id"],
+            "motivo": motivo,
+            "clasificacion_automatica": proyecto["clasificacion"]["rubro_id"],
+        }
+        return [("PROYECTO_RECLASIFICADO", payload)]

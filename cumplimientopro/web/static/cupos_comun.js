@@ -1,0 +1,143 @@
+/* Utilitarios compartidos por /cupos y /libro (bloque B2). */
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+
+const NOMBRE_ESTADO = {
+  ACTIVE: "Activo",
+  BLOCKED_CAP: "Cupo lleno",
+  FROZEN_DEFICIT: "En déficit",
+  COMPLETED: "Cubierto",
+};
+const NOMBRE_EVENTO = {
+  ESTADO_INICIAL: "Libro abierto",
+  APORTE: "Aporte",
+  RETIRO_APORTE: "Retiro de aporte",
+  PROPUESTA_APROBADA: "Propuesta difusa aprobada",
+  TOPE_MANUAL: "Ajuste manual de topes",
+  PARAMETROS: "Parámetros del motor",
+  NECESIDAD_REGISTRADA: "Necesidad registrada",
+  NECESIDAD_VERIFICADA: "Necesidad verificada",
+  ASIGNACION: "Reserva de cupo",
+  CIERRE_ASIGNACION: "Cierre de reserva",
+  PROYECTO_REGISTRADO: "Proyecto SECOP II registrado",
+  PROYECTO_ACTUALIZADO: "Proyecto SECOP II actualizado",
+  PROYECTO_RECLASIFICADO: "Proyecto reclasificado",
+};
+
+function esc(texto) {
+  return String(texto ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+const NUM = (d) => new Intl.NumberFormat("es-CO", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+function plata(pesos) {
+  const x = Number(pesos || 0);
+  const abs = Math.abs(x);
+  if (abs >= 1e12) return "$" + NUM(2).format(x / 1e12) + " bill.";
+  if (abs >= 1e6) return "$" + NUM(0).format(x / 1e6) + " M";
+  return "$" + NUM(0).format(x);
+}
+
+function pct(x, d = 1) {
+  return NUM(d).format(Number(x || 0)) + " %";
+}
+
+/* "1.234,5" o "1234.5" millones -> pesos como texto entero (sin errores de coma flotante). */
+function millonesAPesos(texto) {
+  let t = String(texto || "").trim().replace(/\s/g, "");
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  if (!/^-?\d+(\.\d{1,6})?$/.test(t)) throw { message: "Escriba el monto en millones, por ejemplo 1500 o 2,5" };
+  const negativo = t.startsWith("-");
+  const [entero, fraccion = ""] = t.replace("-", "").split(".");
+  const pesos = (entero + fraccion.padEnd(6, "0")).replace(/^0+(?=\d)/, "");
+  return (negativo && pesos !== "0" ? "-" : "") + pesos;
+}
+
+function aviso(texto, tipo = "ok") {
+  const t = $("toast");
+  t.textContent = texto;
+  t.className = tipo;
+  t.style.display = "block";
+  clearTimeout(aviso._t);
+  aviso._t = setTimeout(() => (t.style.display = "none"), tipo === "ok" ? 3500 : 9000);
+}
+
+async function api(metodo, url, cuerpo) {
+  const r = await fetch(url, {
+    method: metodo,
+    credentials: "same-origin",
+    headers: cuerpo ? { "Content-Type": "application/json" } : {},
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+  });
+  if (r.status === 401) {
+    location.href = "/landing";
+    throw { message: "Sesión vencida" };
+  }
+  const datos = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = datos.error;
+    throw typeof e === "object" && e ? e : { message: e || "Error " + r.status };
+  }
+  return datos;
+}
+
+function textoError(e) {
+  let t = e.message || "Error";
+  const d = e.details || {};
+  if (e.code === "HARD_BLOCK" && d.disponible !== undefined) {
+    t += `\nRubro ${d.rubro_id}: disponible ${plata(d.disponible)}, pedido ${plata(d.pedido)}`;
+    if (d.faltante) t += `, faltan ${plata(d.faltante)}`;
+  }
+  if (e.code === "HARD_BLOCK" && d.precio_base !== undefined) {
+    t += `\nPrecio base ${plata(d.precio_base)}, ya reservado ${plata(d.ya_reservado)}, pedido ${plata(d.pedido)}: se pasa en ${plata(d.exceso)}`;
+  }
+  return (e.code ? e.code + ": " : "") + t;
+}
+
+function resumenEvento(e) {
+  const p = e.payload || {};
+  switch (e.tipo) {
+    case "ESTADO_INICIAL":
+      return `Escenario ${esc(p.escenario)} · ${esc((p.fuente || {}).archivo)} <span class="hash">sha256 ${esc(String((p.fuente || {}).sha256 || "").slice(0, 10))}…</span>`;
+    case "APORTE":
+    case "RETIRO_APORTE":
+      return `${esc(p.actor_nombre)}: ${plata(p.monto)} ${p.tipo_aporte === "DIRIGIDO" ? "dirigido a " + esc(p.rubro_id) : "general"}${p.motivo ? " · " + esc(p.motivo) : ""}`;
+    case "PROPUESTA_APROBADA":
+    case "TOPE_MANUAL":
+      return `${esc(p.motivo)}${p.quedan_en_deficit && p.quedan_en_deficit.length ? ` · <span class="baja">déficit en ${esc(p.quedan_en_deficit.join(", "))}</span>` : ""}`;
+    case "PARAMETROS":
+      return `${esc(p.motivo)} · exponente ${esc(p.parametros.exponente)}`;
+    case "NECESIDAD_REGISTRADA":
+      return `${esc(p.necesidad_id)} · ${esc(p.rubro_id)} ${plata(p.monto)} · ${esc(p.descripcion)}`;
+    case "NECESIDAD_VERIFICADA":
+      return `${esc(p.necesidad_id)}${p.misma_persona ? ' · <span class="baja">misma persona</span>' : ""}`;
+    case "ASIGNACION":
+      return `${esc(p.asignacion_id)} · ${esc(p.rubro_id)} ${plata(p.monto)}${p.proyecto_id ? " · proyecto " + esc(p.proyecto_id) : ""} · ${esc(corto(p.descripcion))}`;
+    case "PROYECTO_REGISTRADO":
+      return `${esc(p.proyecto_id)} · ${esc(p.proyecto.entidad)} · ${plata(p.proyecto.precio_base)} → ${esc(p.clasificacion.rubro_id || "sin rubro")}`;
+    case "PROYECTO_ACTUALIZADO":
+      return `${esc(p.proyecto_id)} · cambió ${esc(Object.keys(p.cambios).join(", ") || "la clasificación")}${p.clasificacion ? " → " + esc(p.clasificacion.rubro_id || "sin rubro") : ""}`;
+    case "PROYECTO_RECLASIFICADO":
+      return `${esc(p.proyecto_id)} · ${esc(p.antes || "sin rubro")} → ${esc(p.rubro_id || "sin rubro")} · ${esc(p.motivo)}`;
+    case "CIERRE_ASIGNACION":
+      return `${esc(p.asignacion_id)} facturado ${plata(p.monto_final)}${p.remanente ? ` · ${plata(p.remanente)} vuelven al cupo (${esc(p.barrido)})` : ""}`;
+    default:
+      return "";
+  }
+}
+
+function corto(texto, n = 120) {
+  const t = String(texto ?? "");
+  return t.length > n ? t.slice(0, n) + "…" : t;
+}
+
+function fecha(iso) {
+  return String(iso || "").replace("T", " ").slice(0, 16);
+}
+
+function chipCadena(ver) {
+  return ver.ok
+    ? `<span class="chip e-ACTIVE">Cadena íntegra · ${ver.eventos} eventos</span>`
+    : `<span class="chip e-FROZEN_DEFICIT">Cadena alterada en el evento ${esc(ver.falla_en.seq)} del libro ${esc(ver.falla_en.libro)}</span>`;
+}

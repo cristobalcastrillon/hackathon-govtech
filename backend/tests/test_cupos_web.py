@@ -21,6 +21,10 @@ M = 1_000_000
 
 @pytest.fixture
 def cliente(tmp_path):
+    return _cliente(tmp_path)
+
+
+def _cliente(tmp_path, ruta_proyectos=None):
     app = flask.Flask(__name__, template_folder=str(WEB / "templates"))
     sesion = {"usuario": None}
 
@@ -37,6 +41,7 @@ def cliente(tmp_path):
         tmp_path / "cupos.db",
         RAIZ / "data" / "diagnostico_actual_sismo_2026.json",
         RAIZ / "data" / "demo" / "cupos_escenario_demo.json",
+        ruta_proyectos=ruta_proyectos,
     )
     app.register_blueprint(cupos_web.crear_blueprint(login_required, lambda: sesion["usuario"], libro=libro))
     c = app.test_client()
@@ -116,3 +121,45 @@ def test_errores_de_validacion_y_formato(cliente):
     assert r.status_code == 422
     r = cliente.post("/api/caps/libros", json={"escenario": "demo"})
     assert r.status_code == 200 and r.get_json()["simulado"] is True
+
+
+def test_libro_mayor_y_proyectos_por_la_api(tmp_path):
+    import json
+
+    ruta = tmp_path / "procesos.json"
+    base = {"departamento": "Caldas", "ciudad": "Manizales", "municipio_divipola": "17001", "relacion_sismo": "DIRECTA"}
+    proyectos = [
+        {**base, "proyecto_id": "CO1.REQ.10", "descripcion": "Reparación del acueducto afectado por el sismo",
+         "precio_base": 200 * M, "unspsc": "83101500", "abierto": True},
+        {**base, "proyecto_id": "CO1.REQ.11", "descripcion": "Arreglo de cubiertas por el sismo", "precio_base": 0},
+    ]  # fmt: skip
+    ruta.write_text(json.dumps({"simulado": True, "fuente": {"dataset": "prueba"}, "proyectos": proyectos}))
+    c = _cliente(tmp_path, ruta)
+    assert c.get("/libro").status_code == 401
+    assert c.get("/api/proyectos").status_code == 401
+    c.sesion["usuario"] = "coordinador@ejemplo.gov.co"
+    assert b"Libro mayor" in c.get("/libro").data
+
+    d = c.get("/api/proyectos?rubro=AGUA_SANEAMIENTO&abierto=1").get_json()
+    assert d["total"] == 1 and d["proyectos"][0]["proyecto_id"] == "CO1.REQ.10"
+    assert c.get("/api/proyectos?limite=x").status_code == 422
+    det = c.get("/api/proyectos/CO1.REQ.10").get_json()
+    assert det["proyecto"]["clasificacion"]["rubro_id"] == "AGUA_SANEAMIENTO" and det["historia"]
+    assert c.get("/api/proyectos/NO-EXISTE").get_json()["error"]["code"] == "NOT_FOUND"
+
+    r = c.post("/api/caps/reservas", json={"proyecto_id": "CO1.REQ.10", "monto": str(300 * M)})
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "HARD_BLOCK"
+    assert c.post("/api/caps/reservas", json={"proyecto_id": "CO1.REQ.10", "monto": str(150 * M)}).status_code == 200
+
+    r = c.post(
+        "/api/proyectos/CO1.REQ.11/clasificar",
+        json={"rubro_id": "VIAS_INFRAESTRUCTURA", "motivo": "Cubiertas de un puente peatonal"},
+    )
+    assert r.status_code == 200 and r.get_json()["ultima_operacion"]["por_tipo"] == {"PROYECTO_RECLASIFICADO": 1}
+    assert c.post("/api/proyectos/sincronizar").get_json()["ultima_operacion"]["eventos"] == 0
+
+    ev = c.get("/api/caps/eventos?entidad=proyecto:CO1.REQ.10").get_json()
+    assert {e["tipo"] for e in ev["eventos"]} == {"PROYECTO_REGISTRADO", "ASIGNACION"}
+    ev = c.get("/api/caps/eventos?excluir=PROYECTO_REGISTRADO&tipo_ledger=NEED_UPDATE").get_json()
+    assert [e["tipo"] for e in ev["eventos"]] == ["PROYECTO_RECLASIFICADO"]
+    assert ev["conteo_por_ledger"]["ALLOCATION"] == 1 and ev["verificacion"]["ok"]

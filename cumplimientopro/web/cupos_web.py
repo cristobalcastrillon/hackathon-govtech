@@ -1,4 +1,4 @@
-"""Pantalla y API del motor de cupos (bloque B2 de RECON-GUARD) dentro de la app web.
+"""Pantallas y API del motor de cupos y del libro mayor (bloque B2 de RECON-GUARD).
 
 La lógica vive en `backend/services` (budget_engine y cupos_libro), en la raíz del
 repositorio; aquí solo hay rutas delgadas. La app le pasa su decorador de login y una
@@ -9,6 +9,8 @@ Variables de entorno (todas opcionales):
     CUPOS_DIAGNOSTICO        datos base (por defecto data/diagnostico_actual_sismo_2026.json)
     CUPOS_ESCENARIO_DEMO     guion simulado (por defecto data/demo/cupos_escenario_demo.json)
     CUPOS_DOBLE_VALIDACION   1 = quien verifica una necesidad debe ser otra persona
+    CUPOS_PROYECTOS          procesos de SECOP II del sismo (por defecto data/demo/secop_procesos_sismo.json;
+                             "0" para no cargar proyectos)
 """
 
 from __future__ import annotations
@@ -39,7 +41,19 @@ def libro_desde_entorno() -> Libro:
         _ruta("CUPOS_DIAGNOSTICO", RAIZ_REPO / "data" / "diagnostico_actual_sismo_2026.json"),
         _ruta("CUPOS_ESCENARIO_DEMO", RAIZ_REPO / "data" / "demo" / "cupos_escenario_demo.json"),
         exigir_doble_validacion=os.environ.get("CUPOS_DOBLE_VALIDACION", "0").strip().lower() in _VERDADERO,
+        ruta_proyectos=_ruta_proyectos(),
     )
+
+
+def _ruta_proyectos() -> Path | None:
+    valor = os.environ.get("CUPOS_PROYECTOS", "").strip()
+    if valor.lower() in ("0", "no", "false"):
+        return None
+    return Path(valor) if valor else RAIZ_REPO / "data" / "demo" / "secop_procesos_sismo.json"
+
+
+def _lista(valor: str | None) -> set[str]:
+    return {x.strip() for x in (valor or "").split(",") if x.strip()}
 
 
 def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True, libro=None) -> Blueprint:
@@ -75,15 +89,67 @@ def crear_blueprint(login_required, usuario_actual, puede_reiniciar=lambda: True
     def ver_estado():
         return jsonify(obtener().vista())
 
+    @bp.route("/libro")
+    @login_required
+    def pagina_libro():
+        return render_template("libro.html")
+
     @bp.route("/api/caps/eventos")
     @login_required
     def ver_eventos():
+        a = request.args
         try:
-            limite = int(request.args.get("limite", 200))
-            libro_id = int(request.args["libro"]) if request.args.get("libro") else None
+            limite = int(a.get("limite", 200))
+            libro_id = int(a["libro"]) if a.get("libro") else None
         except ValueError as e:
             raise ErrorCupo("VALIDATION", "limite y libro deben ser números") from e
-        return jsonify(obtener().eventos(limite=limite, libro=libro_id))
+        return jsonify(
+            obtener().eventos(
+                limite=limite,
+                libro=libro_id,
+                tipo=a.get("tipo") or None,
+                tipo_ledger=a.get("tipo_ledger") or None,
+                entidad=_lista(a.get("entidad")),
+                excluir=_lista(a.get("excluir")),
+            )
+        )
+
+    @bp.route("/api/proyectos")
+    @login_required
+    def ver_proyectos():
+        a = request.args
+        abierto = a.get("abierto", "").strip().lower()
+        try:
+            limite, desde = int(a.get("limite", 100)), int(a.get("desde", 0))
+        except ValueError as e:
+            raise ErrorCupo("VALIDATION", "limite y desde deben ser números") from e
+        return jsonify(
+            obtener().proyectos(
+                rubro=a.get("rubro") or None,
+                departamento=a.get("departamento") or None,
+                municipio=a.get("municipio") or None,
+                relacion=a.get("relacion") or None,
+                abierto=None if not abierto else abierto in _VERDADERO,
+                texto=(a.get("q") or "").strip()[:100] or None,
+                limite=limite,
+                desde=desde,
+            )
+        )
+
+    @bp.route("/api/proyectos/<proyecto_id>")
+    @login_required
+    def ver_proyecto(proyecto_id):
+        return jsonify(obtener().proyecto(proyecto_id))
+
+    @bp.route("/api/proyectos/sincronizar", methods=["POST"])
+    @login_required
+    def sincronizar_proyectos():
+        return jsonify(obtener().sincronizar_proyectos(usuario_actual()))
+
+    @bp.route("/api/proyectos/<proyecto_id>/clasificar", methods=["POST"])
+    @login_required
+    def clasificar_proyecto(proyecto_id):
+        return jsonify(obtener().reclasificar_proyecto(proyecto_id, cuerpo(), usuario_actual()))
 
     @bp.route("/api/caps/recalculate", methods=["POST"])
     @login_required
