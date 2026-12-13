@@ -1,0 +1,64 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cumplimiento-pro
+    restart: unless-stopped
+    # Solo dentro del servidor: el tráfico entra por el túnel de Cloudflare
+    ports:
+      - "127.0.0.1:5050:5050"
+    volumes:
+      - app-uploads:/app/web/uploads
+      - app-db:/app/web/cumpi-data
+      - ./full-oldb.LATEST:/app/full-oldb.LATEST:ro
+      - ./src:/app/src
+      - ./web:/app/web
+      # Listas descargadas: montadas para poder actualizarlas sin reconstruir la imagen
+      - "./bases OFAC:/app/bases OFAC"
+      - "./Bases ONU:/app/Bases ONU"
+      - "./Bases BID:/app/Bases BID"
+      - "./Bases FSF:/app/Bases FSF"
+      - "./Bases DIAN:/app/Bases DIAN"
+      - "./Bases Europol:/app/Bases Europol"
+      - "./Bases Banco Mundial:/app/Bases Banco Mundial"
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+    networks:
+      - default
+      # Red del proxy del ERP (Caddy): sirve el módulo Cumplimiento dentro del ERP
+      - erp_proxy
+    command: ["gunicorn", "--bind", "0.0.0.0:5050", "--workers", "1", "--threads", "8",
+              "--timeout", "300", "--graceful-timeout", "45", "--keep-alive", "5",
+              "--access-logfile", "-", "--error-logfile", "-", "app:app"]
+    # Comparte servidor con el ERP: límites para que esta app nunca lo afecte
+    init: true               # recoge procesos huérfanos de Chromium/Firefox
+    mem_limit: 6g
+    memswap_limit: 6g
+    cpus: 4
+    pids_limit: 1024
+    oom_score_adj: 500       # si el servidor se queda sin RAM, que caiga esta app y no el ERP
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:5050/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  app-uploads:
+  app-db:
+
+networks:
+  default: {}
+  erp_proxy:
+    name: erp_internal_network
+    external: true

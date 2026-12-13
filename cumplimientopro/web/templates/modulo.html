@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ modulo.nombre }} — Forseti</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
+<link rel="stylesheet" href="/static/inicio.css?v=20261213m">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
+<link rel="stylesheet" href="/static/landing.css?v=20261213i">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<link rel="stylesheet" href="/static/intranet.css?v=20261213a">
+</head>
+<body class="inicio landing modulo intranet" data-modulo="{{ modulo.clave }}">
+{% set _transiciones_cargadas = true %}
+{% from "_logo.html" import logo %}
+{% set s = nav_sesion() %}
+{% set MOD_BANNER = {
+  "proveedores": "/static/img/colombia-proveedores.png",
+  "gobierno": "/static/img/colombia-territorio.png",
+  "nacion": "/static/img/colombia-nacion.png",
+} %}
+{% set banner_src = MOD_BANNER.get(modulo.clave, "/static/img/colombia-hero.png") %}
+{% include "_barra_modulo.html" %}
+
+<main class="i-main">
+  <div class="l-in">
+    <section class="i-cab colombia-banner compacto vt-banner" data-curtain>
+      <img class="colombia-banner-bg" src="{{ banner_src }}" alt="" data-parallax="0.14" loading="eager" decoding="async" aria-hidden="true">
+      <div id="cabecera" class="i-cab-contenido" aria-live="polite">
+        <p class="i-eyebrow">Intranet de {{ modulo.nombre }}</p>
+        <h1 class="i-titulo">{{ modulo.nombre }}</h1>
+        <p class="i-sub">Cargando su información…</p>
+      </div>
+    </section>
+    <div id="contenido"></div>
+  </div>
+</main>
+
+<footer class="l-pie">
+  <div class="l-in"><p class="l-fuente" id="pie">Forseti — Intranet de {{ modulo.nombre }}. Procesos: SECOP II (datos.gov.co). Cada acción queda en la actividad encadenada con SHA-256.</p></div>
+</footer>
+
+<div id="toast" role="status"></div>
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+<script src="/static/cupos_comun.js?v=20261213g"></script>
+<script src="/static/inicio.js?v=20261213p"></script>
+</body>
+</html>

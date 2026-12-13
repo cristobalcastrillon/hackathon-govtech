@@ -1,0 +1,140 @@
+/* Reporte de debida diligencia, versión Forseti: el resultado arriba y el detalle desplegable abajo.
+   Usa los tokens --o-* de tema-oscuro.css. */
+.rv-body { background: #000; }
+.rv { max-width: 1080px; margin: 0 auto; padding: 28px 28px 120px; color: var(--o-ink); font-feature-settings: "tnum"; }
+
+.rv-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid var(--o-line); }
+.rv-marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -.03em; }
+.rv-marca em { font-style: normal; font-weight: 400; font-size: 14px; color: var(--o-ink-3); letter-spacing: 0; padding-left: 10px; border-left: 1px solid var(--o-line-2); }
+.rv-iso { width: 22px; height: 22px; fill: var(--o-accent); }
+.rv-meta { font: 500 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--o-ink-3); }
+
+/* ── Veredicto ── */
+.rv-veredicto { --n: var(--o-accent); --n-bg: rgba(0, 229, 153, .10);
+  position: relative; overflow: hidden; margin-top: 28px; padding: 34px 36px; border: 1px solid var(--o-line); border-radius: 18px;
+  background: radial-gradient(70% 120% at 100% 0%, var(--n-bg), transparent 70%), var(--o-panel); }
+.rv-n-medio { --n: var(--o-warn); --n-bg: rgba(245, 183, 74, .12); }
+.rv-n-alto, .rv-n-muy_alto { --n: var(--o-bad); --n-bg: rgba(248, 113, 113, .14); }
+.rv-n-incompleto { --n: var(--o-warn); --n-bg: rgba(245, 183, 74, .10); }
+.rv-v-cab { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.rv-eyebrow { margin: 0 0 10px; font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--o-ink-3); }
+.rv-nivel { margin: 0; font-size: clamp(40px, 6vw, 64px); font-weight: 600; letter-spacing: -.045em; line-height: 1; color: var(--n); }
+.rv-nivel::first-letter { text-transform: uppercase; }
+.rv-quien { margin: 14px 0 0; font-size: 15px; color: var(--o-ink-2); }
+.rv-quien b { color: var(--o-ink); font-weight: 600; }
+
+.rv-escala { list-style: none; display: flex; gap: 4px; margin: 0; padding: 0; }
+.rv-escala li { min-width: 74px; padding: 22px 10px 8px; position: relative; font-size: 12px; color: var(--o-ink-3); text-align: center; }
+.rv-escala li::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 8px; border-radius: 4px; background: var(--o-surface-2); }
+.rv-escala .rv-e-bajo::before { background: rgba(0, 229, 153, .25); }
+.rv-escala .rv-e-medio::before { background: rgba(245, 183, 74, .25); }
+.rv-escala .rv-e-alto::before, .rv-escala .rv-e-muy_alto::before { background: rgba(248, 113, 113, .25); }
+.rv-escala li.activo { color: var(--o-ink); font-weight: 600; }
+.rv-escala li.activo::before { background: var(--n); box-shadow: 0 0 14px var(--n); }
+
+.rv-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-top: 30px; border-top: 1px solid var(--o-line); }
+.rv-cifras div { padding: 18px 16px 0 0; font-size: 13px; color: var(--o-ink-3); }
+.rv-cifras b { display: block; font-size: 30px; font-weight: 500; letter-spacing: -.03em; color: var(--o-ink); margin-bottom: 2px; }
+.rv-cifras .ok b { color: var(--o-accent); }
+.rv-cifras .malo b { color: var(--o-bad); }
+.rv-cifras .alerta b { color: var(--o-warn); }
+
+.rv-hallazgos { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 8px; }
+.rv-hallazgos li { display: flex; gap: 10px; align-items: baseline; font-size: 14px; line-height: 1.5; color: var(--o-ink-2); }
+.rv-hallazgos.chico { margin-top: 14px; }
+.rv-hallazgos .rpt-badge { flex: none; }
+
+.rv-analisis { margin-top: 28px; padding: 22px 24px; border-radius: 14px; background: rgba(0, 0, 0, .35); border: 1px solid var(--o-line); }
+.rv-analisis h2 { margin: 0 0 10px; font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--n); }
+#rpt-ai-summary { white-space: pre-line; font-size: 15px; line-height: 1.65; color: var(--o-ink); }
+.rv-nota { margin: 12px 0 0; font-size: 13px; color: var(--o-warn); }
+
+/* El análisis financiero (include) conserva su diseño, con aire */
+.rv .rpt-section { margin-top: 24px; border: 1px solid var(--o-line); border-radius: 16px; padding: 26px 28px; background: var(--o-panel); }
+
+/* ── Detalle ── */
+.rv-detalle { margin-top: 44px; }
+.rv-d-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.rv-d-cab h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.02em; }
+.rv-d-cab p { margin: 0; font-size: 13px; color: var(--o-ink-3); }
+.rv-sujeto { padding: 20px 22px; border: 1px solid var(--o-line); border-radius: 16px; background: var(--o-panel); }
+.rv-sujeto + .rv-sujeto { margin-top: 14px; }
+.rv-sujeto h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; font-size: 16px; font-weight: 500; }
+.rv-sujeto h3 > span:nth-child(2), .rv-sujeto h3 > span:first-child:not(.rv-ico) { display: flex; flex-direction: column; gap: 2px; }
+.rv-sujeto h3 small { font-size: 13px; color: var(--o-ink-3); font-weight: 400; }
+.rv-sujeto h3 .rpt-badge { margin-left: auto; }
+.rv-ico { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--o-surface-2); color: var(--o-accent); }
+.rv-ico svg { width: 20px; height: 20px; }
+
+.rv-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; align-items: start; }
+.rv-fuente { border: 1px solid var(--o-line); border-radius: 10px; background: var(--o-surface); }
+.rv-fuente[open] { grid-column: 1 / -1; }
+.rv-fuente summary { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; list-style: none; font-size: 14px; }
+.rv-fuente summary::-webkit-details-marker { display: none; }
+.rv-fuente summary::after { content: "+"; margin-left: 6px; color: var(--o-ink-3); font-size: 16px; line-height: 1; }
+.rv-fuente[open] summary::after { content: "−"; }
+.rv-fuente summary:hover { background: var(--o-surface-2); border-radius: 10px; }
+.rv-fuente summary:focus-visible { outline: 2px solid var(--o-accent); outline-offset: 2px; border-radius: 10px; }
+.rv-lista { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-fuente .rpt-badge { flex: none; font-size: 11px; }
+.rv-punto { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--o-accent); }
+.rv-e-coincidencia .rv-punto { background: var(--o-bad); }
+.rv-e-coincidencia_nombre .rv-punto, .rv-e-no_consultada .rv-punto { background: var(--o-warn); }
+.rv-e-omitida .rv-punto { background: var(--o-ink-3); }
+.rv-e-coincidencia { border-color: rgba(248, 113, 113, .45); }
+.rv-cuerpo { padding: 2px 14px 14px 30px; font-size: 13.5px; line-height: 1.55; color: var(--o-ink-2); }
+.rv-cuerpo p { margin: 0; }
+.rv-aviso { color: var(--o-warn); margin-bottom: 8px !important; }
+.rv-captura { margin: 12px 0 0; }
+.rv-captura img { max-width: 100%; border-radius: 8px; border: 1px solid var(--o-line); }
+
+.rv-pie { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--o-line); font-size: 12px; line-height: 1.5; color: var(--o-ink-3); }
+
+@media (max-width: 640px) {
+  .rv { padding: 18px 16px 110px; }
+  .rv-veredicto { padding: 24px 20px; }
+  .rv-escala { width: 100%; }
+  .rv-escala li { flex: 1; min-width: 0; }
+  .rv-rejilla { grid-template-columns: 1fr; }
+  .rv-sujeto { padding: 16px; }
+}
+
+
+
+.rv-limpio { flex: none; font-size: 12px; color: var(--o-accent); }
+.rv-limpio::before { content: "✓ "; }
+html.reporte-html:has(.rv-body), .rv-body { background: #000 !important; }
+.rv-analisis .rpt-executive-summary { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; white-space: pre-line; font-size: 15px; line-height: 1.65; color: var(--o-ink); }
+.rv-origen { margin-top: 8px !important; font-size: 12px; color: var(--o-ink-3); }
+
+/* Impresión / PDF: igual que en pantalla, con fondo negro. Sin margen de página (el navegador lo
+   pintaría en blanco): el aire lo pone el propio reporte. Hay que forzar los colores de fondo,
+   porque por defecto el navegador no imprime fondos. */
+@media print {
+  @page { size: A4; margin: 0; }
+  /* tema-oscuro.css pasa el tema a claro al imprimir; el reporte vuelve a sus colores de pantalla
+     (html.reporte-html pesa más que :root). */
+  html.reporte-html {
+    color-scheme: dark;
+    --o-bg: #000000; --o-panel: #0a0a0b; --o-surface: #111214; --o-surface-2: #18191c;
+    --o-line: #26282c; --o-line-2: #3a3d42;
+    --o-ink: #f4f4f5; --o-ink-2: #a1a1aa; --o-ink-3: #71717a;
+    --o-accent: #00e599;
+    --o-ok: #34d399; --o-ok-bg: rgba(52, 211, 153, .12); --o-warn: #fbbf24; --o-warn-bg: rgba(251, 191, 36, .12);
+    --o-bad: #f87171; --o-bad-bg: rgba(248, 113, 113, .12); --o-info: #93c5fd; --o-info-bg: rgba(147, 197, 253, .12);
+  }
+  html, html.reporte-html, body, .rv-body, .reporte-body { background: #000 !important; color: var(--o-ink) !important; }
+  html, body, body * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  .rv { max-width: none; padding: 12mm 12mm 14mm; color: var(--o-ink); }
+  .rv-veredicto { background: radial-gradient(70% 120% at 100% 0%, var(--n-bg), transparent 70%), var(--o-panel) !important; }
+  .rv-sujeto, .rv .rpt-section { background: var(--o-panel) !important; }
+  .rv-fuente { background: var(--o-surface) !important; }
+  .rv-fuente, .rv-sujeto, .rv-veredicto { break-inside: avoid; }
+  .rv-fuente summary::after { display: none; }
+  .rv-cuerpo, #rpt-ai-summary, .rv-analisis .rpt-executive-summary { color: var(--o-ink-2) !important; }
+  .rv-quien b, .rv-cifras b, .rv-sujeto h3 { color: var(--o-ink) !important; }
+  .rv-cifras .ok b { color: var(--o-accent) !important; }
+  .rv-cifras .malo b { color: var(--o-bad) !important; }
+  .rv-cifras .alerta b { color: var(--o-warn) !important; }
+  .rv-nivel { color: var(--n) !important; }
+}

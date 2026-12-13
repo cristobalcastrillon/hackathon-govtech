@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proyectos con Match — Forseti</title>
+<link rel="stylesheet" href="/static/cupos.css?v=20261213m">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
+<link rel="stylesheet" href="/static/macheo.css?v=20261213e">
+<link rel="stylesheet" href="/static/proyectos_postulacion.css?v=20261213e">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% set _transiciones_cargadas = true %}
+</head>
+<body>
+{% include "_nav.html" %}
+
+<main class="page">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Selección y debida diligencia de proveedores">
+    <img class="colombia-banner-bg" src="/static/img/colombia-proveedores.png" alt="" aria-hidden="true" data-parallax="0.15">
+    <p class="colombia-banner-eyebrow">Selección y debida diligencia de proveedores</p>
+    <h1><span id="titulo-macheo">{{ titulo }}</span> <span id="b-grupo" class="badge" hidden></span></h1>
+    <p class="sub" id="sub-macheo">Proyectos que le encajan, con su puntaje de Match. Primero la debida diligencia (listas restrictivas, Cámara de Comercio y SECOP II); si la pasa, el sistema compara su actividad económica, su experiencia, su objeto social y su ubicación con cada proceso abierto del sismo. Cada recomendación dice por qué.</p>
+  </section>
+
+  <section class="panel" id="panel-proveedores" data-spotlight hidden>
+    <h2>Proveedores postulados</h2>
+    <p class="muted" style="margin-bottom:10px">Estado de cada empresa en la actividad. «Ver» muestra lo que ve la empresa; «Re-evaluar» vuelve a consultar los datos abiertos y deja el resultado en la actividad si cambió.</p>
+    <div class="tabla-wrap"><table><thead><tr><th>Empresa</th><th>Postulación</th><th>Debida diligencia</th><th>Hallazgos</th><th class="n">Postulaciones</th><th></th></tr></thead><tbody id="t-proveedores"></tbody></table></div>
+  </section>
+
+  <section class="mx-estado elevable" id="mx-postulacion" data-spotlight hidden></section>
+  <div id="sin-acceso" class="aviso" hidden></div>
+
+  <div id="informe" hidden>
+    <section class="mx-cab">
+      <div>
+        <p class="mx-eyebrow">Su empresa</p>
+        <h2 id="titulo-empresa"></h2>
+        <div id="mx-dd"></div>
+      </div>
+      <div class="mx-kpis elevable" id="mx-kpis" data-spotlight data-stagger></div>
+    </section>
+
+    <!-- Validación de la empresa (Cámara de Comercio, capacidad financiera, SECOP II, listas): proyectos_postulacion.js -->
+    <section class="panel pp-montaje" id="pp-validacion" data-spotlight hidden></section>
+
+    <div class="mx-layout">
+      <aside class="mx-filtros" aria-label="Filtros de proyectos">
+        <div class="mx-f-cab"><h3>Filtros</h3><button type="button" class="mx-limpiar" id="f-limpiar">Limpiar</button></div>
+        <label class="mx-campo">Buscar
+          <input id="f-q" type="search" placeholder="Entidad, objeto o referencia" autocomplete="off"></label>
+        <label class="mx-campo">Puntaje mínimo <output id="f-pt-v" for="f-pt"></output>
+          <input id="f-pt" type="range" min="50" max="100" step="1" value="50"></label>
+        <label class="mx-campo">Departamento <select id="f-dep"></select></label>
+        <label class="mx-campo">Municipio <select id="f-mun"></select></label>
+        <fieldset class="mx-campo"><legend>Grupos de proyectos donde encaja</legend><div class="mx-chips" id="f-grupos"></div></fieldset>
+        <label class="mx-campo">Ordenar por
+          <select id="f-orden"><option value="pt">Mayor puntaje</option><option value="precio">Mayor precio base</option><option value="precio_asc">Menor precio base</option></select></label>
+      </aside>
+
+      <section class="mx-res" aria-live="polite">
+        <div class="mx-res-cab"><h3 id="n-rec"></h3><span class="muted" id="mx-nota"></span></div>
+        <div class="mx-lista" id="mx-lista" data-stagger></div>
+        <p class="muted mx-explica" id="explica-puntaje"></p>
+      </section>
+    </div>
+
+    <details class="mx-mas" id="pp-todos-caja" hidden>
+      <summary>Todos los procesos abiertos del sismo <span class="muted" id="pp-n-todos"></span></summary>
+      <div class="pp-montaje" id="pp-todos"></div>
+    </details>
+    <details class="mx-mas" id="panel-fuera" hidden>
+      <summary>Le encajan, pero hoy no puede tomarlos <span class="muted" id="n-fuera"></span></summary>
+      <div class="tabla-wrap"><table><thead><tr><th class="n">Puntaje</th><th>Proceso</th><th>Por qué no</th><th class="n">Precio base</th></tr></thead><tbody id="t-fuera"></tbody></table></div>
+    </details>
+    <details class="mx-mas">
+      <summary>Su perfil y su debida diligencia</summary>
+      <div class="det">
+        <section class="panel" style="margin:0" data-spotlight><h2>Debida diligencia</h2><div id="dd"></div></section>
+        <section class="panel" style="margin:0" data-spotlight><h2>Su perfil según datos abiertos</h2><div id="perfil"></div></section>
+      </div>
+    </details>
+    <p class="muted" id="pie" style="font-size:12px"></p>
+  </div>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/static/cupos_comun.js?v=20261213g"></script>
+<script src="/static/macheo.js?v=20261213o"></script>
+<script src="/static/proyectos_postulacion.js?v=20261213e" defer></script>
+</body>
+</html>

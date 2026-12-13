@@ -1,0 +1,2 @@
+30 3 * * * root /usr/local/bin/cumpi-backup.sh >> /var/log/cumpi-backup.log 2>&1
+15 6 * * * root /usr/local/bin/cumpi-listas.sh

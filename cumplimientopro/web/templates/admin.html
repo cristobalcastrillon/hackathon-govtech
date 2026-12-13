@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Forseti — Postulaciones</title>
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213r">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% set _transiciones_cargadas = true %}
+<style>
+  .contenedor { max-width: 1100px; }
+  table.lista { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .lista th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--o-ink-2); padding: 8px 10px; border-bottom: 1px solid var(--s-borde); }
+  .lista td { padding: 10px; border-bottom: 1px solid var(--s-borde); vertical-align: top; transition: background-color .16s ease; }
+  .lista tbody tr:hover td { background: var(--o-surface-2); }
+  .lista .sec { color: var(--o-ink-2); font-size: 12px; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600;
+    background: var(--s-bg); color: var(--o-ink-2); transition: filter .18s ease, box-shadow .18s ease; }
+  .chip.enviada { background: var(--o-surface-2); color: var(--o-accent); }
+  .chip.done { background: var(--o-ok-bg); color: var(--o-ok); }
+  .chip.error { background: var(--o-bad-bg); color: var(--o-bad); }
+  .vacio { text-align: center; color: var(--o-ink-2); padding: 28px; }
+  @media (prefers-reduced-motion: reduce) { .lista td, .chip { transition: none; } }
+</style>
+</head>
+{% from "_logo.html" import isotipo %}<body>
+<header class="barra">
+  <div class="marca">{{ isotipo("iso-marca") }}Forseti <span>Postulaciones de proveedores</span></div>
+  <div class="sesion">
+    <form method="POST" action="/logout"><button type="submit" class="enlace">Cerrar sesión</button></form>
+  </div>
+</header>
+<main class="contenedor">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Panel de cumplimiento nacional">
+    <img class="colombia-banner-bg" src="/static/img/colombia-nacion.png" alt="" aria-hidden="true" data-parallax="0.15">
+    <p class="colombia-banner-eyebrow">Supervisión nacional de cumplimiento</p>
+    <h1>Postulaciones</h1>
+    <p class="sub">Empresas que se postularon como proveedores y el resultado de su verificación en listas restrictivas.</p>
+  </section>
+
+  <section class="tarjeta elevable" data-reveal="fade-up" data-spotlight>
+    <div class="aviso error" id="error" role="alert" hidden></div>
+    <table class="lista">
+      <thead><tr><th>Empresa</th><th>Contacto</th><th>Estado</th><th>Verificación</th><th>Documentos y reporte</th></tr></thead>
+      <tbody id="filas"><tr><td colspan="5" class="vacio">Cargando…</td></tr></tbody>
+    </table>
+  </section>
+</main>
+<script>
+'use strict';
+function celda(tr, principal, secundario) {
+  const td = tr.insertCell();
+  td.textContent = principal || '—';
+  if (secundario) {
+    const s = document.createElement('div');
+    s.className = 'sec';
+    s.textContent = secundario;
+    td.appendChild(s);
+  }
+  return td;
+}
+function chip(td, texto, clase) {
+  const c = document.createElement('span');
+  c.className = 'chip ' + (clase || '');
+  c.textContent = texto;
+  td.textContent = '';
+  td.appendChild(c);
+}
+const fecha = f => f ? new Date(f).toLocaleString('es-CO') : '';
+async function cargar() {
+  const res = await fetch('/api/admin/postulaciones', { credentials: 'same-origin' });
+  if (res.status === 401) { location.href = '/login'; return; }
+  const filas = document.getElementById('filas');
+  if (!res.ok) {
+    const e = document.getElementById('error');
+    e.textContent = 'No se pudo cargar la lista de postulaciones.';
+    e.hidden = false;
+    return;
+  }
+  const lista = await res.json();
+  filas.innerHTML = '';
+  if (!lista.length) {
+    filas.innerHTML = '<tr><td colspan="5" class="vacio">Aún no hay postulaciones.</td></tr>';
+    return;
+  }
+  for (const p of lista) {
+    const tr = filas.insertRow();
+    celda(tr, p.empresa, 'NIT ' + (p.nit || '—') + ' · ' + p.representantes + ' representante(s)');
+    celda(tr, p.contacto, p.email);
+    const est = celda(tr, '', p.enviada ? 'Enviada ' + fecha(p.enviada) : 'Creada ' + fecha(p.creada));
+    const sec = est.querySelector('.sec');
+    chip(est, p.estado === 'borrador' ? 'Borrador' : 'Enviada', p.estado === 'borrador' ? '' : 'enviada');
+    if (sec) est.appendChild(sec);
+    const ver = tr.insertCell();
+    const c = p.consulta;
+    if (!c) chip(ver, 'Sin iniciar');
+    else if (c.status === 'done') chip(ver, 'Terminada', 'done');
+    else if (c.status === 'error') chip(ver, 'Con errores', 'error');
+    else chip(ver, 'En curso ' + c.porcentaje + ' %', 'enviada');
+    if (c && c.fallidas && c.fallidas.length) {
+      const d = document.createElement('div');
+      d.className = 'sec';
+      d.textContent = c.fallidas.length + ' fuente(s) sin consultar: ' + [...new Set(c.fallidas.map(f => f.fuente))].join(', ');
+      ver.appendChild(d);
+    }
+    if (p.intentos_anteriores && p.intentos_anteriores.length) {
+      const d = document.createElement('div');
+      d.className = 'sec';
+      d.textContent = p.intentos_anteriores.length + ' verificación(es) anterior(es) fallida(s), reabierta(s) por el proveedor';
+      ver.appendChild(d);
+    }
+    const acc = tr.insertCell();
+    const docs = p.documentos || {};
+    [['rut', 'RUT'], ['camara_comercio', 'Cámara de Comercio']].forEach(([t, nombre]) => {
+      if (!docs[t]) return;
+      const a = document.createElement('a');
+      a.href = docs[t].url; a.target = '_blank'; a.rel = 'noopener';
+      a.className = 'enlace'; a.textContent = nombre;
+      const linea = document.createElement('div');
+      linea.appendChild(a);
+      acc.appendChild(linea);
+    });
+    (p.intentos_anteriores || []).forEach((v, i) => {
+      if (!v.reporte_url) return;
+      const a = document.createElement('a');
+      a.href = v.reporte_url; a.target = '_blank'; a.rel = 'noopener';
+      a.className = 'enlace'; a.textContent = 'Reporte anterior ' + (i + 1);
+      const linea = document.createElement('div');
+      linea.appendChild(a);
+      acc.appendChild(linea);
+    });
+    if (c && c.reporte_url) {
+      const a = document.createElement('a');
+      a.href = c.reporte_url; a.target = '_blank'; a.rel = 'noopener';
+      a.className = 'enlace'; a.textContent = 'Ver reporte';
+      const linea = document.createElement('div');
+      linea.appendChild(a);
+      acc.appendChild(linea);
+    }
+  }
+}
+cargar();
+setInterval(cargar, 15000);
+</script>
+</body>
+</html>

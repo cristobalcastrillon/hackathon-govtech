@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="es" class="reporte-html">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reporte Due Diligence — {{ nombre }} — Forseti</title>
+<link rel="stylesheet" href="/static/style.css?v=20261213j">
+<link rel="stylesheet" href="/static/reporte.css?v=20261213j">
+{%- set _rid = (reporte_id|default('')|string)|replace('"', '')|replace('\\', '') %}
+<style>
+  @page {
+    @bottom-left { content: "Forseti{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: var(--o-ink-2); }
+  }
+  .rpt-origen-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--o-info, #93c5fd);
+    background: var(--o-info-bg, rgba(147, 197, 253, .12));
+    border: 1px solid rgba(147, 197, 253, .35);
+    vertical-align: middle;
+  }
+  .rpt-btn-retry {
+    background: var(--o-warn-bg, rgba(251, 191, 36, .14));
+    color: var(--o-warn, #fbbf24);
+    border: 1px solid rgba(251, 191, 36, .45);
+    border-radius: 9999px;
+  }
+  .rpt-btn-retry:hover {
+    background: rgba(251, 191, 36, .24);
+    border-color: var(--o-warn, #fbbf24);
+  }
+  .rpt-btn-retry:disabled {
+    opacity: .6;
+    cursor: wait;
+  }
+  .rpt-retry-feedback {
+    position: fixed;
+    bottom: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--o-surface, #111214);
+    color: var(--o-bad, #f87171);
+    border: 1px solid rgba(248, 113, 113, .45);
+    padding: 8px 14px;
+    border-radius: var(--o-radio, 6px);
+    font-size: 13px;
+    font-weight: 500;
+    z-index: 101;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+</style>
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
+<link rel="stylesheet" href="/static/reporte-v2.css?v=20261213f">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213b" media="screen">
+<style>
+  @media screen {
+    .rv-veredicto, .rv-sujeto {
+      animation: rv-screen-in .38s cubic-bezier(.22, 1, .36, 1) both;
+    }
+    .rv-sujeto { animation-delay: 70ms; }
+    .rv-fuente { transition: border-color .2s cubic-bezier(.22, 1, .36, 1), background-color .2s ease; }
+    .rv-fuente:hover { border-color: var(--o-line-2); }
+    .rpt-action-btn { transition: background-color .2s cubic-bezier(.22, 1, .36, 1), border-color .2s ease, transform .15s cubic-bezier(.22, 1, .36, 1); }
+    .rpt-action-btn:active:not(:disabled) { transform: scale(.985); }
+    @keyframes rv-screen-in {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: none; }
+    }
+  }
+  @media (prefers-reduced-motion: reduce), print {
+    .rv-veredicto, .rv-sujeto { animation: none !important; opacity: 1 !important; transform: none !important; }
+    .rv-fuente, .rpt-action-btn { transition: none !important; }
+  }
+</style>
+</head>
+{% from "_logo.html" import isotipo %}<body class="reporte-body rv-body">
+{#- ══════════════════════════════════════════════════════════════════
+    Estados (contrato): limpio | coincidencia | coincidencia_nombre |
+    no_consultada | omitida.  Fallback a los campos viejos si no viene
+    `estado`.  VERDE solo para "limpio".
+    ══════════════════════════════════════════════════════════════════ #}
+{%- macro estado_de(r) -%}
+  {%- if r.estado -%}{{ r.estado }}
+  {%- elif r.error -%}no_consultada
+  {%- elif r.omitida -%}omitida
+  {%- elif (r.encontrados or 0) > 0 -%}{% if r.busca_por_nombre %}coincidencia_nombre{% else %}coincidencia{% endif %}
+  {%- else -%}limpio
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro etiqueta(e, r) -%}
+  {%- if r.estado_texto -%}{{ r.estado_texto }}
+  {%- elif e == 'coincidencia' -%}{% if (r.encontrados or 0) > 0 %}{{ r.encontrados }} coincidencia(s){% else %}Coincidencia{% endif %}
+  {%- elif e == 'coincidencia_nombre' -%}Posible homónimo — revisar
+  {%- elif e == 'no_consultada' -%}No se pudo consultar
+  {%- elif e == 'omitida' -%}Omitida — no consultada
+  {%- else -%}Sin coincidencias
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro badge(r) -%}
+  {%- set e = estado_de(r)|trim -%}
+  <span class="rpt-badge rpt-badge-{{ e }}">{{ etiqueta(e, r)|trim }}</span>
+{%- endmacro -%}
+
+{%- macro valor(v) -%}
+  {%- if v is string and (v.startswith('http://') or v.startswith('https://')) -%}
+    <a href="{{ v }}" target="_blank" rel="noopener" class="rpt-link">{{ v }}</a>
+  {%- else -%}{{ v }}{%- endif -%}
+{%- endmacro -%}
+
+{%- macro evidencia(r) -%}
+  {%- set ns = namespace(ev=(r.detalle or '')) -%}
+  {%- if not ns.ev and r.registros_detalle -%}
+    {%- for reg in r.registros_detalle -%}
+      {%- if not ns.ev and reg.analisis -%}{%- set ns.ev = reg.analisis -%}{%- endif -%}
+    {%- endfor -%}
+  {%- endif -%}
+  {%- if ns.ev -%}
+  <div class="rpt-evidencia"><span class="rpt-evidencia-label">Respuesta de la fuente / análisis:</span> {{ ns.ev }}</div>
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro hallazgos_detalle(r) -%}
+  {%- for reg in r.registros_detalle -%}
+  <div class="rpt-finding-card">
+    {%- if reg.analisis %}<div class="rpt-finding-analysis">{{ reg.analisis }}</div>{% endif -%}
+    {%- if reg.campos %}
+    <div class="rpt-table-scroll">
+      <table class="rpt-detail-table">
+        {%- for key, val in reg.campos.items() %}
+        <tr><th>{{ ETIQUETAS_CAMPO.get(key, key|replace('_', ' ')|capitalize) }}</th><td>{{ valor(val) }}</td></tr>
+        {%- endfor %}
+      </table>
+    </div>
+    {%- endif %}
+  </div>
+  {%- endfor -%}
+{%- endmacro -%}
+
+{%- macro texto_no_consultada(r) -%}
+  <p class="rpt-nc-text"><strong>No se pudo consultar.</strong>
+    {{ r.error_msg or 'La fuente no respondió o su respuesta no pudo interpretarse.' }}
+    El resultado de esta fuente es desconocido: <strong>no equivale a «sin antecedentes»</strong>.</p>
+{%- endmacro -%}
+
+{%- macro bloque_fuente(r, mostrar_captura) -%}
+  {%- set e = estado_de(r)|trim -%}
+  <div class="rpt-subsection rpt-fuente rpt-est-{{ e }}">
+    <h3 class="rpt-subsection-title">
+      <span>{{ r.lista_nombre }}{% if r.origen_fuente %}<span class="rpt-origen-tag">{{ r.origen_fuente }}</span>{% endif %}</span>
+      {{ badge(r) }}
+    </h3>
+    {% if r.sujeto %}<div class="rpt-sujeto">Sujeto consultado: <strong>{{ r.sujeto }}</strong></div>{% endif %}
+    {% if r.portal %}<div class="rpt-list-portal">Fuente: {{ r.portal }}</div>{% endif %}
+    {% if e == 'coincidencia_nombre' %}
+    <div class="rpt-disclaimer rpt-disclaimer-info">
+      <strong>Posible homónimo:</strong> esta fuente se consulta por nombres y apellidos; el resultado puede corresponder
+      a otra persona con el mismo nombre. Verifique la identidad (documento, fecha de nacimiento) antes de considerarlo un hallazgo confirmado.
+    </div>
+    {% endif %}
+    {% if e == 'no_consultada' %}
+      {{ texto_no_consultada(r) }}
+      {{ evidencia(r) }}
+    {% elif e == 'omitida' %}
+      <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos por la fuente o no se solicitó' }}.</p>
+    {% elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}
+      {{ hallazgos_detalle(r) }}
+    {% elif r.lista_id in ['rues_croma', 'supersociedades_croma'] and r.registros_detalle %}
+      {% if e == 'limpio' %}<p class="rpt-status-clean">{{ r.estado_texto or ('Información societaria consultada' if r.lista_id == 'supersociedades_croma' else 'Sin alertas mercantiles') }}</p>{% endif %}
+      {{ evidencia(r) }}
+      {{ hallazgos_detalle(r) }}
+    {% else %}
+      {% if e == 'limpio' %}<p class="rpt-status-clean">{% if r.lista_id == 'rues_croma' %}{{ r.estado_texto or 'Sin alertas mercantiles' }}{% elif r.lista_id == 'supersociedades_croma' %}{{ r.estado_texto or 'Información societaria consultada' }}{% else %}No registra en la fuente{% endif %}</p>{% endif %}
+      {{ evidencia(r) }}
+    {% endif %}
+    {% if mostrar_captura and r.screenshot_url %}
+    <figure class="rpt-screenshot-wrap">
+      <img src="{{ r.screenshot_url }}" alt="Captura del portal: {{ r.lista_nombre }}" class="rpt-screenshot" onclick="this.classList.toggle('rpt-screenshot-expanded')" />
+      <figcaption class="rpt-screenshot-label">Captura del portal oficial{% if r.sujeto %} · {{ r.sujeto }}{% endif %}</figcaption>
+    </figure>
+    {% endif %}
+  </div>
+{%- endmacro -%}
+
+{%- macro tarjeta_sujeto(titulo, meta, s, nombre_sujeto, icono) -%}
+    {%- set _nr = (s.nivel_riesgo|default('bajo')|string|lower)|replace(' ', '_') %}
+    <div class="rpt-rep-card rpt-rep-{{ _nr }}">
+      <h3 class="rpt-rep-title">
+        <span class="rpt-rep-avatar" aria-hidden="true">{% if icono %}{{ icono }}{% else %}{{ nombre_sujeto[0] if nombre_sujeto else '?' }}{% endif %}</span>
+        <span>{{ titulo }}</span>
+        <span class="rpt-badge rpt-badge-{{ _nr }}" style="margin-left:auto">{% if _nr == 'incompleto' %}Incompleto{% else %}Riesgo {{ _nr|replace('_', ' ')|upper }}{% endif %}</span>
+      </h3>
+      <div class="rpt-rep-meta">{{ meta }}</div>
+
+      {% for r in s.resultados|default([]) %}
+      {%- set e = estado_de(r)|trim %}
+      <div class="rpt-subsection rpt-rep-row rpt-est-{{ e }}">
+        <div class="rpt-rep-row-head">
+          <strong>{{ r.lista_nombre }}</strong>
+          {% if r.origen_fuente %}<span class="rpt-origen-tag">{{ r.origen_fuente }}</span>{% endif %}
+          <span class="rpt-rep-sujeto">· {{ r.sujeto or nombre_sujeto }}</span>
+          {{ badge(r) }}
+        </div>
+        {% if e == 'no_consultada' %}
+          {{ texto_no_consultada(r) }}
+          {% if r.detalle %}{{ evidencia(r) }}{% endif %}
+        {% elif e == 'omitida' %}
+          <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos (documento o fecha de expedición)' }}.</p>
+        {% else %}
+          {% if e == 'coincidencia_nombre' %}<p class="rpt-homonimo-text">B&uacute;squeda por nombre: puede ser un hom&oacute;nimo. Verifique la identidad antes de tomarlo como hallazgo.</p>{% endif %}
+          {% if (e in ['coincidencia', 'coincidencia_nombre'] or r.lista_id in ['rues_croma', 'supersociedades_croma']) and r.registros_detalle %}{{ hallazgos_detalle(r) }}{% else %}{{ evidencia(r) }}{% endif %}
+        {% endif %}
+        {% if r.screenshot_url %}
+        <figure class="rpt-screenshot-wrap">
+          <img src="{{ r.screenshot_url }}" alt="Captura {{ r.lista_nombre }} — {{ r.sujeto or nombre_sujeto }}" class="rpt-screenshot" onclick="this.classList.toggle('rpt-screenshot-expanded')" />
+          <figcaption class="rpt-screenshot-label">Captura del portal oficial · {{ r.sujeto or nombre_sujeto }}</figcaption>
+        </figure>
+        {% endif %}
+      </div>
+      {% endfor %}
+
+      {% if s.hallazgos %}
+      <div class="rpt-rep-hallazgos">
+        {% for h in s.hallazgos %}
+        <div class="rpt-rep-hallazgo rpt-rep-hallazgo-{{ h.nivel }}">&bull; {{ h.descripcion }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+{%- endmacro -%}
+
+{#- ── Fuentes no consultadas / omitidas (contrato + fallback a fuentes_error) ── #}
+{%- set _nc = [] -%}
+{%- set _om = [] -%}
+{%- for grupo in [resultados_internacional|default([]), resultados_offshore|default([]), resultados_colombia|default([]), resultados_pep|default([]), resultados_eeuu|default([])] -%}
+  {%- for r in grupo -%}
+    {%- set _e = estado_de(r)|trim -%}
+    {%- if _e == 'no_consultada' -%}{%- if _nc.append(r) -%}{%- endif -%}
+    {%- elif _e == 'omitida' -%}{%- if _om.append(r) -%}{%- endif -%}{%- endif -%}
+  {%- endfor -%}
+{%- endfor -%}
+{%- if not _nc -%}
+  {%- for r in fuentes_error|default([]) -%}{%- if _nc.append(r) -%}{%- endif -%}{%- endfor -%}
+{%- endif -%}
+{%- set _nc_nombres = fuentes_no_consultadas|default([]) -%}
+{%- set _incompleto = reporte_incompleto|default(false) or (_nc|length > 0) or (_om|length > 0) or ((nivel_riesgo|default('')|string|lower) == 'incompleto') -%}
+{%- set _n_nc = _nc|length -%}
+{%- set _n_om = _om|length -%}
+{%- set _ocultar_capturas_cat = es_juridica and (representantes_reporte or empresa_reporte|default(none)) -%}
+{%- set _f_consulta = fecha_consulta|default(fecha_reporte) -%}
+{%- set _f_impresion = fecha_impresion|default('') -%}
+
+{#- ── Rediseño Forseti: el resultado arriba, el detalle desplegable abajo ── #}
+{%- macro rv_cuerpo(r) -%}
+  {%- set e = estado_de(r)|trim -%}
+  {%- set ns = namespace(ev=(r.detalle or '')) -%}
+  {%- if not ns.ev and r.registros_detalle -%}{%- for reg in r.registros_detalle -%}{%- if not ns.ev and reg.analisis -%}{%- set ns.ev = reg.analisis -%}{%- endif -%}{%- endfor -%}{%- endif -%}
+  {%- if e == 'no_consultada' -%}
+    <p>{{ r.error_msg or 'La fuente no respondió.' }} El resultado es desconocido: no equivale a «sin antecedentes».</p>
+  {%- elif e == 'omitida' -%}
+    <p>No se consultó: {{ r.detalle or 'faltan datos requeridos por la fuente' }}.</p>
+  {%- elif r.lista_id in ['rues_croma', 'supersociedades_croma'] and r.registros_detalle and e not in ['coincidencia', 'coincidencia_nombre'] -%}
+    <p>{{ r.estado_texto or ('Información societaria consultada' if r.lista_id == 'supersociedades_croma' else 'Sin alertas mercantiles') }}</p>
+    {{ hallazgos_detalle(r) }}
+  {%- elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle -%}
+    {%- if e == 'coincidencia_nombre' %}<p class="rv-aviso">Búsqueda por nombre: puede ser un homónimo. Verifique la identidad antes de tomarlo como hallazgo.</p>{% endif -%}
+    {{ hallazgos_detalle(r) }}
+  {%- elif ns.ev -%}
+    <p>{{ ns.ev }}</p>
+  {%- else -%}
+    <p>No registra en esta lista.</p>
+  {%- endif -%}
+  {%- if r.origen_fuente %}<p class="rv-origen">Consultado vía {{ r.origen_fuente }}</p>{% endif -%}
+  {%- if r.screenshot_url %}
+  <figure class="rv-captura"><img loading="lazy" src="{{ r.screenshot_url }}" alt="Captura de {{ r.lista_nombre }}" class="rpt-screenshot" onclick="this.classList.toggle('rpt-screenshot-expanded')"></figure>
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro rv_rejilla(resultados) -%}
+  <div class="rv-rejilla">
+  {%- for r in resultados %}
+    {%- set e = estado_de(r)|trim %}
+    <details class="rv-fuente rv-e-{{ e }}"{% if e in ['coincidencia', 'coincidencia_nombre', 'no_consultada'] %} open{% endif %}>
+      <summary title="{{ r.lista_nombre }}"><span class="rv-lista">{{ r.lista_nombre }}</span>{% if e == 'limpio' %}<span class="rv-limpio">Limpio</span>{% else %}{{ badge(r) }}{% endif %}</summary>
+      <div class="rv-cuerpo">{{ rv_cuerpo(r) }}</div>
+    </details>
+  {%- endfor %}
+  </div>
+{%- endmacro -%}
+
+{%- set _empresa = empresa_reporte|default(none) %}
+{%- set _por_sujeto = es_juridica and (_empresa or representantes_reporte) %}
+{%- set _sujetos = [] %}
+{%- if _por_sujeto %}
+  {%- if _empresa %}{% if _sujetos.append({'t': _empresa.nombre or nombre, 'm': 'Empresa · NIT ' ~ (_empresa.nit or nit or 'N/D'), 's': _empresa, 'ico': 'empresa'}) %}{% endif %}{% endif %}
+  {%- for rep in representantes_reporte|default([]) %}{% if _sujetos.append({'t': rep.nombre, 'm': rep.cargo or 'Representante legal', 's': rep, 'ico': 'persona'}) %}{% endif %}{% endfor %}
+{%- endif %}
+{%- set _todas = [] %}
+{%- if _por_sujeto %}
+  {%- for sj in _sujetos %}{% for r in sj.s.resultados|default([]) %}{% if _todas.append(r) %}{% endif %}{% endfor %}{% endfor %}
+{%- else %}
+  {%- for grupo in [resultados_internacional|default([]), resultados_offshore|default([]), resultados_colombia|default([]), resultados_pep|default([]), resultados_eeuu|default([])] %}{% for r in grupo %}{% if _todas.append(r) %}{% endif %}{% endfor %}{% endfor %}
+{%- endif %}
+{%- set _cnt = namespace(limpio=0, coinc=0, nc=0) %}
+{%- for r in _todas %}{% set _e = estado_de(r)|trim %}
+  {%- if _e == 'limpio' %}{% set _cnt.limpio = _cnt.limpio + 1 %}{% elif _e in ['coincidencia', 'coincidencia_nombre'] %}{% set _cnt.coinc = _cnt.coinc + 1 %}{% else %}{% set _cnt.nc = _cnt.nc + 1 %}{% endif %}
+{%- endfor %}
+{%- set _nivel = (nivel_riesgo|default('bajo')|string|lower)|replace(' ', '_') %}
+{%- set _analisis = resumen or resumen_ejecutivo %}
+{%- set ICO = {
+  'empresa': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3"/></svg>',
+  'persona': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>'} %}
+
+<a class="rpt-skip no-print" href="#rpt-contenido">Saltar al contenido</a>
+<div class="rv" id="reporte">
+
+  <header class="rv-top">
+    <div class="rv-marca">{{ isotipo("rv-iso") }}<span>Forseti</span><em>Reporte de debida diligencia</em></div>
+    <div class="rv-meta">Consultado el {{ _f_consulta }}{% if _rid %} · ID {{ _rid }}{% endif %}{% if _f_impresion %} · Impreso el {{ _f_impresion }}{% endif %}</div>
+  </header>
+
+  <main id="rpt-contenido">
+  <!-- ── Resultado: lo primero que se lee ── -->
+  <section class="rv-veredicto rv-n-{{ _nivel }} rpt-risk-{{ _nivel }}">
+    <div class="rv-v-cab">
+      <div>
+        <p class="rv-eyebrow">Resultado del análisis de riesgo</p>
+        <h1 class="rv-nivel">{% if _nivel == 'incompleto' %}Reporte incompleto{% else %}Riesgo {{ (nivel_riesgo_label|default(nivel_riesgo)|string)|lower }}{% endif %}</h1>
+        <p class="rv-quien"><b>{{ nombre }}</b> · {{ tipo_documento }} {{ numero_documento or nit or 'N/D' }} · {{ tipo_persona }}</p>
+      </div>
+      <ol class="rv-escala" aria-label="Escala de riesgo">
+        {% for k, t in [('bajo','Bajo'),('medio','Medio'),('alto','Alto'),('muy_alto','Muy alto')] %}<li class="{{ 'activo' if k == _nivel else '' }} rv-e-{{ k }}">{{ t }}</li>{% endfor %}
+      </ol>
+    </div>
+
+    <div class="rv-cifras">
+      <div><b>{{ _todas|length }}</b>consultas</div>
+      <div class="ok"><b>{{ _cnt.limpio }}</b>sin coincidencias</div>
+      <div class="{{ 'malo' if _cnt.coinc else '' }}"><b>{{ _cnt.coinc }}</b>coincidencias</div>
+      <div class="{{ 'alerta' if _cnt.nc else '' }}"><b>{{ _cnt.nc }}</b>sin consultar</div>
+      {% if _sujetos %}<div><b>{{ _sujetos|length }}</b>{{ 'sujeto' if _sujetos|length == 1 else 'sujetos' }}</div>{% endif %}
+    </div>
+
+    {% if hallazgos %}
+    <ul class="rv-hallazgos">
+      {% for h in hallazgos %}<li><span class="rpt-badge rpt-badge-{{ h.nivel }}">{{ h.nivel_label }}</span>{{ h.descripcion }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if _analisis %}
+    <div class="rv-analisis">
+      <h2>Análisis</h2>
+      <div id="rpt-ai-summary" class="rpt-executive-summary">{{ _analisis|trim|replace("**", "") }}</div>
+      {% if _incompleto %}<p class="rv-nota">Se calculó solo con las fuentes que sí respondieron; {{ _n_nc + _n_om if (_n_nc + _n_om) > 0 else 'algunas' }} quedaron sin consultar.</p>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% if analisis_financiero and not analisis_financiero.error %}
+  {% include "_reporte_financiero.html" %}
+  {% endif %}
+
+  <!-- ── Detalle: se consulta después ── -->
+  <section class="rv-detalle">
+    <div class="rv-d-cab">
+      <h2>Detalle de las consultas</h2>
+      <p>Abra una lista para ver su respuesta. Las coincidencias y las fuentes que no respondieron se muestran abiertas.</p>
+    </div>
+    {% if _por_sujeto %}
+      {% for sj in _sujetos %}
+      {%- set _nr = (sj.s.nivel_riesgo|default('bajo')|string|lower)|replace(' ', '_') %}
+      <article class="rv-sujeto">
+        <h3><span class="rv-ico" aria-hidden="true">{{ ICO[sj.ico]|safe }}</span><span><b>{{ sj.t }}</b><small>{{ sj.m }}</small></span>
+          <span class="rpt-badge rpt-badge-{{ _nr }}">{% if _nr == 'incompleto' %}Incompleto{% else %}Riesgo {{ _nr|replace('_', ' ') }}{% endif %}</span></h3>
+        {{ rv_rejilla(sj.s.resultados|default([])) }}
+        {% if sj.s.hallazgos %}<ul class="rv-hallazgos chico">{% for h in sj.s.hallazgos %}<li><span class="rpt-badge rpt-badge-{{ h.nivel }}">{{ h.nivel }}</span>{{ h.descripcion }}</li>{% endfor %}</ul>{% endif %}
+      </article>
+      {% endfor %}
+    {% else %}
+      {% for titulo, grupo in [('Listas internacionales', resultados_internacional), ('Offshore Leaks (ICIJ)', resultados_offshore), ('Antecedentes en Colombia', resultados_colombia), ('Personas expuestas políticamente', resultados_pep), ('Consultas en EE. UU.', resultados_eeuu)] %}
+      {% if grupo %}
+      <article class="rv-sujeto"><h3><span><b>{{ titulo }}</b></span></h3>{{ rv_rejilla(grupo) }}</article>
+      {% endif %}
+      {% endfor %}
+    {% endif %}
+  </section>
+  </main>
+
+  <footer class="rv-pie">
+    Generado automáticamente por Forseti. Es informativo y debe analizarse según el apetito de riesgo y los procedimientos SARLAFT/SAGRILAFT de la entidad.
+  </footer>
+</div>
+
+<script>
+  /* El análisis llega escapado; solo se convierte **texto** en negrita. Al imprimir se abren todos los detalles. */
+  (function () {
+    var el = document.getElementById('rpt-ai-summary');
+    if (el) el.innerHTML = el.innerHTML.replace(/\*\*([^*<>]+)\*\*/g, '<strong>$1</strong>');
+    window.addEventListener('beforeprint', function () { document.querySelectorAll('details.rv-fuente').forEach(function (d) { d.open = true; }); });
+  })();
+</script>
+
+<!-- ── Barra de acciones (flotante) ──────────────────────────────── -->
+{%- set _job_id = (job_id|default('')|string)|trim %}
+{%- set _puede_reintentar = tiene_fallidas|default(false) or (_n_nc > 0) or (_nc_nombres|length > 0) or (_incompleto and _n_om == 0) %}
+<div class="rpt-actions-bar no-print" data-job-id="{{ _job_id }}">
+  <button type="button" class="rpt-action-btn rpt-btn-back" onclick="volverDesdeReporte()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+    Volver
+  </button>
+  {% if _puede_reintentar %}
+  <button type="button" class="rpt-action-btn rpt-btn-retry" id="btn-rpt-reintentar" onclick="reintentarFallidasReporte(this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+    <span id="btn-rpt-reintentar-txt">Reintentar fallidas</span>
+  </button>
+  {% endif %}
+  <button type="button" class="rpt-action-btn rpt-btn-print" onclick="window.print()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
+    Imprimir / PDF
+  </button>
+</div>
+<div id="rpt-retry-feedback" class="rpt-retry-feedback no-print" role="alert" hidden></div>
+
+<script>
+  function obtenerReferrerSeguro() {
+    if (!document.referrer) return null;
+    try {
+      var ref = new URL(document.referrer);
+      if (ref.origin !== window.location.origin) return null;
+      if (ref.pathname === window.location.pathname && ref.search === window.location.search) return null;
+      return ref;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function obtenerJobIdReporte() {
+    var bar = document.querySelector('.rpt-actions-bar');
+    var desdeData = bar ? (bar.getAttribute('data-job-id') || '').trim() : '';
+    if (desdeData) return desdeData;
+    var partes = window.location.pathname.replace(/\/+$/, '').split('/');
+    var ultimo = partes[partes.length - 1] || '';
+    if (!ultimo || ultimo === 'reporte') return '';
+    try { return decodeURIComponent(ultimo); } catch (e) { return ultimo; }
+  }
+
+  /* Vuelve directo al referrer del mismo origen (/postulacion, /admin, etc.);
+     si no hay referrer válido, cierra la pestaña si se abrió aparte o vuelve a /. */
+  function volverDesdeReporte() {
+    var ref = obtenerReferrerSeguro();
+    if (ref) {
+      window.location.href = ref.href;
+      return;
+    }
+    if (history.length <= 1) {
+      window.close();
+      setTimeout(function () { if (!window.closed) window.location.href = '/'; }, 200);
+    } else {
+      window.location.href = '/';
+    }
+  }
+
+  async function reintentarFallidasReporte(btn) {
+    var jobId = obtenerJobIdReporte();
+    var feedback = document.getElementById('rpt-retry-feedback');
+    var lbl = document.getElementById('btn-rpt-reintentar-txt');
+    function mostrarError(msg) {
+      if (!feedback) return;
+      feedback.textContent = msg || '';
+      feedback.hidden = !msg;
+    }
+    mostrarError('');
+    if (!jobId) {
+      mostrarError('No se pudo identificar la consulta para reintentar.');
+      return;
+    }
+    btn.disabled = true;
+    if (lbl) lbl.textContent = 'Reintentando…';
+    try {
+      var res = await fetch('/api/job/' + encodeURIComponent(jobId) + '/reintentar', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' }
+      });
+      var ct = res.headers.get('content-type') || '';
+      var data = ct.indexOf('application/json') !== -1 ? await res.json().catch(function () { return {}; }) : {};
+      if (res.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      if (!res.ok || data.ok === false) {
+        mostrarError(data.error || 'No se pudieron reintentar las fuentes fallidas.');
+        btn.disabled = false;
+        if (lbl) lbl.textContent = 'Reintentar fallidas';
+        return;
+      }
+      var ref = obtenerReferrerSeguro();
+      if (ref && ref.pathname.indexOf('/admin') === 0) {
+        window.location.href = ref.href;
+      } else {
+        window.location.href = '/postulacion';
+      }
+    } catch (e) {
+      mostrarError('No hay conexión con el servidor. Intenta de nuevo.');
+      btn.disabled = false;
+      if (lbl) lbl.textContent = 'Reintentar fallidas';
+    }
+  }
+</script>
+</body>
+</html>

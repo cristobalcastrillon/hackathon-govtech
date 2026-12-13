@@ -1,0 +1,17 @@
+.git
+__pycache__
+*.pyc
+*.pyo
+bin/
+lib/
+include/
+pyvenv.cfg
+full-oldb.LATEST/
+web/__pycache__
+web/cumpi.db
+web/uploads/*
+web/static/screenshots/*
+web/registraduria_*.png
+.env
+*.pem
+node_modules/

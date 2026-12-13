@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Forseti — Control previo del gasto de la emergencia</title>
+<link rel="stylesheet" href="/static/landing.css?v=20261213i">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<link rel="stylesheet" href="/static/mapa-plano.css?v=20261213b">
+<link rel="stylesheet" href="/static/actividad-publica.css?v=20261213a">
+<style>
+  /* Anclas viejas (#acceso, #modulos-s) llevan a la sección de actores. */
+  #acceso, #modulos-s { display: block; position: relative; top: -90px; }
+</style>
+</head>
+<body class="inicio landing">
+{% set s = nav_sesion() %}
+{% from "_logo.html" import logo %}
+{% set MOD_MEDIA = {
+  "proveedores": ("/static/img/colombia-proveedores.png", "Ingenieros y logística colombiana en obras de reconstrucción"),
+  "gobierno": ("/static/img/colombia-territorio.png", "Infraestructura vial y puente en montaña colombiana"),
+  "nacion": ("/static/img/colombia-nacion.png", "Bogotá y Monserrate, coordinación presupuestal nacional"),
+} %}
+
+<header class="l-nav vt-nav">
+  <div class="l-in l-nav-in">
+    {{ logo(clase="l-marca vt-brand") }}
+    <nav class="l-links" aria-label="Secciones">
+      <a href="#como">Cómo funciona</a>
+      <a href="#actividad">Actividad</a>
+      <a href="#actores">Actores</a>
+    </nav>
+    <div class="l-sesion">
+      {% if s.autenticado %}
+      {% include "_cuenta.html" %}
+      {% else %}
+      <a class="l-btn sec chico" href="/login">Iniciar sesión</a>
+      <a class="l-btn chico" href="/postulacion">Registrarme</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+<nav class="chapter-rail" aria-label="Capítulos de la página">
+  <a class="chapter-item is-active" href="#emergencia" data-chapter="emergencia" aria-current="true">
+    <span class="chapter-label"><span class="chapter-num">01</span> Emergencia</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#cifras-s" data-chapter="cifras-s">
+    <span class="chapter-label"><span class="chapter-num">02</span> Cifras</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#que-hace" data-chapter="que-hace">
+    <span class="chapter-label"><span class="chapter-num">03</span> Qué hace</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#como" data-chapter="como">
+    <span class="chapter-label"><span class="chapter-num">04</span> Flujo</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#actividad" data-chapter="actividad">
+    <span class="chapter-label"><span class="chapter-num">05</span> Actividad</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+  <a class="chapter-item" href="#actores" data-chapter="actores">
+    <span class="chapter-label"><span class="chapter-num">06</span> Actores</span>
+    <span class="chapter-line" aria-hidden="true"></span>
+  </a>
+</nav>
+
+<main>
+  <section class="l-hero" id="emergencia">
+    <div class="l-hero-media" aria-hidden="true">
+      <img class="l-hero-img" src="/static/img/colombia-hero.png" alt="" data-parallax="0.18" loading="eager" decoding="async">
+    </div>
+    <div class="l-fondo" aria-hidden="true"></div>
+    <div class="l-in l-hero-in">
+      <div class="l-hero-txt" data-stagger>
+      <p class="l-tag" data-reveal="fade-up">Sismo del 10 de agosto de 2026</p>
+      <h1 data-reveal="fade-up">Cada peso de la emergencia, <span>donde se necesita</span>.</h1>
+      <p class="l-lead" data-reveal="fade-up">Forseti revisa el gasto <b>antes</b> de pagar: prioriza lo urgente, verifica a quién se contrata y deja cada decisión en un registro que nadie puede alterar.</p>
+      <div class="l-ctas" data-reveal="fade-up">
+        {% if s.autenticado %}
+        <a class="l-btn" href="/entrar">Ir a mi cuenta</a>
+        {% else %}
+        <a class="l-btn" href="/postulacion">Registrarme</a>
+        <a class="l-btn sec" href="/login">Iniciar sesión</a>
+        {% endif %}
+      </div>
+      <p class="l-nota-cta" data-reveal="fade-up">Las empresas se registran solas. Alcaldías, gobernaciones y entidades nacionales entran con la cuenta que les asigna la Nación.</p>
+      </div>
+      <figure class="l-mapa-plano" data-reveal="fade-left">
+        <div class="mp-lienzo" id="mapa-plano">
+          <svg id="mp-svg" class="mp-svg" role="img" aria-labelledby="mp-titulo"><title id="mp-titulo">Mapa político de Colombia con los municipios que tienen procesos del sismo</title></svg>
+          <aside class="mp-ficha" id="mp-ficha" hidden aria-live="polite"></aside>
+          <div class="mp-tip" id="mp-tip" hidden></div>
+        </div>
+        <figcaption class="mp-pie">Límites departamentales: IGAC (geoBoundaries, CC BY 4.0). Procesos: SECOP II.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="l-cifras" id="cifras-s" aria-label="Cifras de la emergencia">
+    <div class="l-in l-cifras-in" id="cifras" data-stagger>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>recursos de la emergencia</span></div>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>de necesidad reportada</span></div>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>proyectos en SECOP II</span></div>
+      <div class="l-cifra-card" data-reveal="fade-up" data-spotlight><b>—</b><span>empresas verificadas</span></div>
+    </div>
+  </section>
+
+  <section class="l-sec" id="que-hace" aria-labelledby="t-valor">
+    <div class="l-in">
+      <p class="l-tag" data-reveal="fade-up">Qué hace</p>
+      <h2 id="t-valor" class="l-h2" data-reveal="fade-up">Control previo, no auditoría tardía.</h2>
+      <div class="l-pilares" data-stagger>
+        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">01</span><h3>Prioriza</h3><p>La plata va primero a lo más urgente, con topes por rubro que se recalculan cuando cambian los aportes.</p></article>
+        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">02</span><h3>Verifica</h3><p>Solo contratan empresas que pasan listas restrictivas, RUES y capacidad probada en SECOP II.</p></article>
+        <article class="l-pilar" data-reveal="fade-up" data-spotlight><span class="l-num">03</span><h3>Rinde cuentas</h3><p>Cada movimiento queda en la actividad pública, encadenado con el anterior. Nada se puede borrar sin que se note.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="l-sec" id="como" aria-labelledby="t-como">
+    <div class="l-in">
+      <p class="l-tag" data-reveal="fade-up">Cómo funciona</p>
+      <h2 id="t-como" class="l-h2" data-reveal="fade-up">Cuatro pasos, del aporte al pago.</h2>
+      <p class="l-sub" id="libro-linea" data-reveal="fade-up"></p>
+      <ol class="l-pasos" id="flujo" data-stagger><li class="cargando">Cargando…</li></ol>
+    </div>
+  </section>
+
+  <section class="l-sec" id="actividad" aria-labelledby="t-act">
+    <div class="l-in">
+      <p class="l-tag" data-reveal="fade-up">Actividad</p>
+      <h2 id="t-act" class="l-h2" data-reveal="fade-up">Todo lo que pasa, a la vista.</h2>
+      <p class="l-sub" data-reveal="fade-up">Cada movimiento de la emergencia queda encadenado con SHA-256 en un libro mayor: nada se borra y cada cambio dice quién y cuándo. <span id="ap-cadena"></span></p>
+      <div class="ap-cifras" id="ap-cifras" data-reveal="fade-up"></div>
+      <h3 class="ap-h3" data-reveal="fade-up">Los tres grupos</h3>
+      <div class="ap-grupos" id="ap-grupos" data-stagger></div>
+      <div class="ap-panel" data-reveal="fade-up">
+        <h3 class="ap-h3">Necesidad de cada rubro frente a los procesos publicados en SECOP II</h3>
+        <p class="ap-ayuda">La necesidad y el tope vienen del diagnóstico y del motor de cupos; los procesos, de SECOP II. Un rubro con mucha necesidad y pocos procesos publicados está atrasado en contratación.</p>
+        <div class="ap-tabla"><table><thead><tr><th>Rubro</th><th class="n">Necesidad</th><th class="n">Tope vigente</th><th class="n">Procesos (abiertos)</th><th class="n">Precio base publicado</th><th class="n">% de la necesidad</th><th class="n">Cupo reservado</th></tr></thead><tbody id="ap-rubros"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="l-sec" id="actores" aria-labelledby="t-mod">
+    <div class="l-in">
+      <span id="modulos-s"></span><span id="acceso"></span>
+      <p class="l-tag" data-reveal="fade-up">Actores</p>
+      <h2 id="t-mod" class="l-h2" data-reveal="fade-up">Quiénes participan en la reconstrucción.</h2>
+      <p class="l-sub" data-reveal="fade-up">Forseti reúne en un mismo registro a quienes ponen la plata, a quienes la ejecutan en el territorio y a las empresas que hacen las obras. Cada uno ve lo mismo y actúa solo en lo suyo.</p>
+      <div class="l-modulos" id="modulos" data-stagger>
+        {% for clave, m in MODULOS.items() %}
+        {% set media_src, media_alt = MOD_MEDIA.get(clave, ("/static/img/colombia-hero.png", "Reconstrucción transparente en Colombia")) %}
+        <article class="l-mod elevable" data-modulo="{{ clave }}" data-reveal="fade-up" data-spotlight>
+          <div class="colombia-card-media l-mod-media">
+            <img src="{{ media_src }}" alt="{{ media_alt }}" loading="lazy" decoding="async">
+          </div>
+          <div class="l-mod-body">
+            <span class="l-num">{{ m.nombre }}</span>
+            <h3>{{ m.quienes }}</h3>
+            <ul>{% for h in m.hace %}<li>{{ h }}</li>{% endfor %}</ul>
+            <p class="l-mod-cifra" data-cifra="{{ clave }}"></p>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="l-cierre">
+    <div class="l-cierre-media" data-curtain aria-hidden="true">
+      <img src="/static/img/colombia-territorio.png" alt="" data-parallax="0.14" loading="lazy" decoding="async">
+    </div>
+    <div class="l-fondo suave" aria-hidden="true"></div>
+    <div class="l-in" data-reveal="scale">
+      <h2>Nada se borra.<br>Todo se puede comprobar.</h2>
+      <div class="l-ctas centro">
+        {% if s.autenticado %}
+        <a class="l-btn" href="/entrar">Ir a mi cuenta</a>
+        {% else %}
+        <a class="l-btn" href="/postulacion">Registrarme</a>
+        <a class="l-btn sec" href="/login">Iniciar sesión</a>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="l-pie">
+  <div class="l-in l-pie-in" data-reveal="fade-up">
+    <div>
+      {{ logo() }}
+      <p>Control previo del gasto en emergencias.</p>
+    </div>
+    <div><h4>Plataforma</h4><a href="#como">Cómo funciona</a><a href="#actividad">Actividad</a><a href="#actores">Actores</a></div>
+    <div><h4>Empresas</h4><a href="/postulacion">Registrar mi empresa</a></div>
+  </div>
+  <div class="l-in"><p class="l-fuente" id="pie"></p></div>
+</footer>
+
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+<script src="/static/cupos_comun.js?v=20261213g"></script>
+<script src="/static/inicio.js?v=20261213r"></script>
+<script defer src="/static/mapa-plano.js?v=20261213b"></script>
+</body>
+</html>

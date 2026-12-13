@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Forseti — Postulación de proveedores</title>
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213f">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213r">
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% set _transiciones_cargadas = true %}
+<!-- Al terminar la verificación: validación y todos los procesos del sismo (macheo, Daniel) -->
+<style>
+  .croma-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px;
+    padding: 12px 14px; border: 1px solid var(--o-line, #26282c); border-radius: var(--o-radio, 6px);
+    background: var(--o-surface-2, #18191c); }
+  .croma-bar-compact { padding: 10px 12px; }
+  .croma-bar .btn.secundario:hover,
+  .rep-croma-bar .btn.secundario:hover { background: var(--o-surface-2, #18191c); border-color: var(--o-line-2, #3a3d42); }
+  .croma-status { font-size: 13px; color: var(--o-ink-2, #a1a1aa); }
+  .croma-status.ok { color: var(--o-ok, #34d399); font-weight: 500; }
+  .croma-status.error { color: var(--o-bad, #f87171); font-weight: 500; }
+  .croma-card { margin: 0 0 18px; padding: 16px; border: 1px solid var(--o-line, #26282c);
+    border-radius: var(--o-radio, 6px); background: var(--o-surface, #111214); }
+  .croma-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 8px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--o-line, #26282c); }
+  .croma-card-title { font-size: 15px; font-weight: 700; color: var(--o-ink, #f4f4f5); }
+  .croma-card-sub { font-size: 12px; color: var(--o-ink-2, #a1a1aa); }
+  .croma-alerts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .croma-alert { padding: 8px 12px; border-radius: var(--o-radio, 6px); font-size: 13px; font-weight: 600; }
+  .croma-alert-danger { background: var(--o-bad-bg, rgba(248, 113, 113, .12)); color: var(--o-bad, #f87171);
+    border: 1px solid rgba(248, 113, 113, .35); }
+  .croma-alert-warn { background: var(--o-warn-bg, rgba(251, 191, 36, .12)); color: var(--o-warn, #fbbf24);
+    border: 1px solid rgba(251, 191, 36, .35); }
+  .croma-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+  .croma-kv { padding: 8px 10px; border-radius: var(--o-radio, 6px); background: var(--o-surface-2, #18191c);
+    border: 1px solid var(--o-line, #26282c); }
+  .croma-k { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--o-ink-2, #a1a1aa); }
+  .croma-v { font-size: 13px; font-weight: 600; color: var(--o-ink, #f4f4f5); margin-top: 2px; word-break: break-word; }
+  .croma-fin { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--o-line, #26282c); }
+  .croma-fin-title { font-size: 12px; font-weight: 700; color: var(--o-ink-2, #a1a1aa); margin-bottom: 8px; }
+  .croma-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 6px;
+    font-size: 12px; font-weight: 600; line-height: 1.3; }
+  .croma-badge-ok { background: var(--o-ok-bg, rgba(52, 211, 153, .12)); color: var(--o-ok, #34d399);
+    border: 1px solid rgba(52, 211, 153, .35); }
+  .croma-badge-warn { background: var(--o-warn-bg, rgba(251, 191, 36, .12)); color: var(--o-warn, #fbbf24);
+    border: 1px solid rgba(251, 191, 36, .35); }
+  .croma-badge-danger { background: var(--o-bad-bg, rgba(248, 113, 113, .12)); color: var(--o-bad, #f87171);
+    border: 1px solid rgba(248, 113, 113, .35); }
+  .croma-badge-info { background: var(--o-info-bg, rgba(147, 197, 253, .12)); color: var(--o-info, #93c5fd);
+    border: 1px solid rgba(147, 197, 253, .35); }
+  .rep select { width: 100%; padding: 10px 12px; font: inherit; font-size: 15px; color: var(--o-ink, #f4f4f5);
+    border: 1px solid var(--o-line, #26282c); border-radius: var(--o-radio, 6px); background: var(--o-surface, #111214); }
+  .rep select:focus { outline: 2px solid var(--o-accent, #2fb67c); outline-offset: -1px; }
+  .rep-croma-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 0 0 14px; margin-top: -4px; }
+  .btn-verificar-rep { padding: 6px 12px; font-size: 13px; }
+  .rep-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+  .barra-der { display: flex; align-items: center; gap: 14px; }
+  .barra-der > .enlace { color: #fff; text-decoration: none; }
+  .barra-der > .enlace:hover { text-decoration: underline; }
+</style>
+</head>
+{% from "_logo.html" import isotipo %}<body>
+{% set s = nav_sesion() %}
+{% if s.autenticado %}
+{# Con sesión, la misma barra de la intranet del proveedor. postulacion.js sigue escribiendo en
+   #sesion y #sesion-nombre: aquí quedan ocultos y la cuenta va en el chip. #}
+<span id="sesion-nombre" hidden></span><span id="sesion" hidden></span>
+{% set modulo = MODULOS.proveedores %}{% set activo = 'postulacion' %}{% include "_barra_modulo.html" %}
+{% else %}
+<header class="barra">
+  <div class="marca">{{ isotipo("iso-marca") }}Forseti <span>Postulación de proveedores</span></div>
+  <div class="sesion">
+    <span id="sesion-nombre"></span>
+    <form method="POST" action="/logout" id="sesion" hidden><button type="submit" class="enlace">Cerrar sesión</button></form>
+  </div>
+</header>
+{% endif %}
+
+<main class="contenedor">
+  <section class="colombia-banner compacto vt-banner" data-reveal="fade-up" data-curtain aria-label="Postulación de proveedores en Colombia">
+    <img class="colombia-banner-bg" src="/static/img/colombia-proveedores.png" alt="" aria-hidden="true" data-parallax="0.15">
+    <p class="colombia-banner-eyebrow">Registro de proveedores</p>
+    <p class="colombia-banner-title">Postulación con debida diligencia automatizada</p>
+    <p class="colombia-banner-sub">Valida tu empresa una sola vez en RUES y listas oficiales para acceder a procesos abiertos con trazabilidad pública.</p>
+  </section>
+
+  <ol class="pasos" id="pasos" aria-label="Pasos de la postulación" data-reveal="fade-up">
+    <li data-paso="cuenta"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Cuenta</span></button></li>
+    <li data-paso="empresa"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Empresa</span></button></li>
+    <li data-paso="representantes"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2A6.5 6.5 0 0 1 21.5 20"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Representantes</span></button></li>
+    <li data-paso="enviar"><button type="button" disabled><span class="paso-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg><svg class="paso-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="paso-txt">Revisión y envío</span></button></li>
+  </ol>
+
+  <section class="enviada elevable" id="enviada" data-spotlight hidden>
+    <div class="enviada-txt">
+      <span class="enviada-sello" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+      <div><b>Postulación enviada</b><span id="estado-fecha"></span>
+        <div class="estado-detalle"><span id="estado-titulo">Verificación en listas restrictivas</span> · <span id="estado-detalle"></span></div>
+        <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Avance de la verificación" id="progreso"><div id="progreso-relleno"></div></div>
+      </div>
+    </div>
+    <ul class="fallas" id="estado-fallas" hidden></ul>
+    <div class="acciones-estado" id="acciones-falla" hidden>
+      <button type="button" class="btn" id="btn-reintentar-fallidas">Reintentar solo las fallidas</button>
+      <button type="button" class="btn secundario" id="btn-reintentar">Volver a enviar todo</button>
+      <button type="button" class="btn secundario" id="btn-corregir">Corregir mis datos</button>
+    </div>
+    <div class="enviada-acc">
+      <a class="btn secundario" id="btn-reporte" href="#" target="_blank" rel="noopener" hidden>Ver reporte</a>
+      <a class="btn" href="/macheo?m=proveedores">Ver mis proyectos con Match</a>
+    </div>
+    <p class="nota">Ya no se puede modificar: puede revisar cada paso en modo lectura.</p>
+  </section>
+
+  <div class="aviso error" id="error-general" role="alert" hidden></div>
+  <div id="cargando" class="tarjeta centro" role="status">Cargando…</div>
+
+  <!-- Paso 1: crear la cuenta -->
+  <section class="tarjeta elevable" id="paso-cuenta" data-spotlight hidden>
+    <h1 id="cuenta-h1">Postúlate como proveedor</h1>
+    <p class="sub" id="cuenta-sub">Crea la cuenta de tu empresa. Con ella completas la postulación y luego consultas su estado y el reporte de verificación.
+      Solo para <strong>personas jurídicas</strong> con NIT colombiano.</p>
+    <div id="cuenta-lista" hidden>
+      <dl class="cuenta-datos">
+        <div><dt>Empresa</dt><dd id="cl-empresa"></dd></div>
+        <div><dt>NIT</dt><dd id="cl-nit"></dd></div>
+        <div><dt>Contacto</dt><dd id="cl-nombre"></dd></div>
+        <div><dt>Correo</dt><dd id="cl-email"></dd></div>
+      </dl>
+      <div class="acciones"><span class="nota">La cuenta ya está creada. Para cambiar el correo o la contraseña, escriba a soporte.</span>
+        <button type="button" class="btn" data-ir="empresa">Ir a Empresa →</button></div>
+    </div>
+    <form id="form-cuenta" novalidate>
+      <div class="fila">
+        <div class="campo ancho">
+          <label for="c-razon">Razón social *</label>
+          <input id="c-razon" name="razon_social" maxlength="150" autocomplete="organization" placeholder="Ej: ABC Suministros SAS">
+          <div class="err" data-err="razon_social"></div>
+        </div>
+        <div class="campo">
+          <label for="c-nit">NIT *</label>
+          <input id="c-nit" name="nit" inputmode="numeric" maxlength="20" placeholder="900123456">
+          <div class="ayuda">Sin dígito de verificación.</div>
+          <div class="err" data-err="nit"></div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="c-nombre">Tu nombre (contacto) *</label>
+          <input id="c-nombre" name="nombre" maxlength="100" autocomplete="name">
+          <div class="err" data-err="nombre"></div>
+        </div>
+        <div class="campo">
+          <label for="c-email">Correo electrónico *</label>
+          <input id="c-email" name="email" type="email" autocomplete="email" placeholder="contacto@empresa.com">
+          <div class="err" data-err="email"></div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="c-pass">Contraseña *</label>
+          <input id="c-pass" name="password" type="password" autocomplete="new-password">
+          <div class="ayuda">Mínimo 10 caracteres, con letras y números.</div>
+          <div class="err" data-err="password"></div>
+        </div>
+        <div class="campo">
+          <label for="c-pass2">Repite la contraseña *</label>
+          <input id="c-pass2" name="password2" type="password" autocomplete="new-password">
+          <div class="err" data-err="password2"></div>
+        </div>
+      </div>
+      <div class="acciones">
+        <span class="nota">¿Ya tienes cuenta? <a href="/login">Inicia sesión</a></span>
+        <button type="submit" class="btn">Crear cuenta y continuar</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Paso 2: datos de la empresa -->
+  <section class="tarjeta elevable" id="paso-empresa" data-spotlight hidden>
+    <h1>Documentos y datos de la empresa</h1>
+    <p class="sub">Sube en PDF el <strong>RUT</strong> y el <strong>certificado de Cámara de Comercio</strong> (de no más de 30 días). Los dos son obligatorios: con ellos se llenan los datos de la empresa y de sus representantes. Revisa lo que se llene antes de seguir.</p>
+    <div class="croma-bar" id="croma-rues-bar" hidden>
+      <button type="button" class="btn secundario" id="btn-croma-rues">Autocompletar con RUES (Croma)</button>
+      <span class="croma-status" id="croma-rues-status" role="status"></span>
+    </div>
+    <div class="croma-card" id="croma-rues-card" hidden aria-live="polite"></div>
+    <div class="documentos">
+      <div class="doc" data-doc="rut">
+        <div class="doc-titulo">RUT <span class="doc-estado"></span></div>
+        <label class="zona-carga">
+          <input type="file" accept=".pdf,application/pdf" hidden>
+          <strong>Subir RUT (PDF)</strong>
+          <span>Formulario 001 de la DIAN · máx. 20 MB</span>
+        </label>
+        <div class="aviso" role="status" hidden></div>
+        <div class="err" data-err="documentos.rut"></div>
+      </div>
+      <div class="doc" data-doc="camara_comercio">
+        <div class="doc-titulo">Cámara de Comercio <span class="doc-estado"></span></div>
+        <label class="zona-carga">
+          <input type="file" accept=".pdf,application/pdf" hidden>
+          <strong>Subir certificado (PDF)</strong>
+          <span>Existencia y representación legal · máx. 20 MB</span>
+        </label>
+        <div class="aviso" role="status" hidden></div>
+        <div class="err" data-err="documentos.camara_comercio"></div>
+      </div>
+    </div>
+    <form id="form-empresa" novalidate>
+      <div class="fila">
+        <div class="campo ancho">
+          <label for="e-razon">Razón social *</label>
+          <input id="e-razon" data-k="razon_social" maxlength="150">
+          <div class="err" data-err="datos.razon_social"></div>
+        </div>
+        <div class="campo">
+          <label for="e-nit">NIT</label>
+          <input id="e-nit" readonly aria-describedby="ayuda-nit">
+          <div class="ayuda" id="ayuda-nit">Es el NIT de la cuenta; no se puede cambiar.</div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="e-ciudad">Ciudad *</label>
+          <input id="e-ciudad" data-k="ciudad" maxlength="100">
+          <div class="err" data-err="datos.ciudad"></div>
+        </div>
+        <div class="campo">
+          <label for="e-direccion">Dirección</label>
+          <input id="e-direccion" data-k="direccion" maxlength="200">
+          <div class="err" data-err="datos.direccion"></div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="e-tipo">Tipo de sociedad</label>
+          <input id="e-tipo" data-k="tipo_empresa" maxlength="50" placeholder="SAS, LTDA, SA…">
+          <div class="err" data-err="datos.tipo_empresa"></div>
+        </div>
+        <div class="campo">
+          <label for="e-fecha">Fecha de constitución</label>
+          <input id="e-fecha" data-k="fecha_constitucion" maxlength="10" placeholder="DD/MM/AAAA">
+          <div class="err" data-err="datos.fecha_constitucion"></div>
+        </div>
+      </div>
+      <div class="campo">
+        <label for="e-objeto">Objeto social</label>
+        <textarea id="e-objeto" data-k="objeto_social" maxlength="300" rows="3"></textarea>
+        <div class="err" data-err="datos.objeto_social"></div>
+      </div>
+      <div class="acciones">
+        <div style="display:flex;align-items:center;gap:12px">
+          <button type="button" class="btn secundario" data-ir="cuenta">← Volver</button>
+          <span class="nota" id="guardado-empresa"></span>
+        </div>
+        <button type="submit" class="btn">Guardar y continuar</button>
+        <button type="button" class="btn solo-lect" data-ir="representantes">Siguiente →</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Paso 3: representantes legales -->
+  <section class="tarjeta elevable" id="paso-representantes" data-spotlight hidden>
+    <h1>Representantes legales</h1>
+    <p class="sub">Agrega al menos uno. Cada representante se verifica en listas restrictivas, antecedentes y vigencia de la cédula; por eso se pide la fecha de expedición.</p>
+    <div class="croma-bar croma-bar-compact" id="croma-reps-bar" hidden>
+      <button type="button" class="btn secundario" id="btn-croma-rues-reps">Autocompletar con RUES (Croma)</button>
+      <span class="croma-status" id="croma-reps-status" role="status"></span>
+    </div>
+    <div class="err" data-err="representantes"></div>
+    <div id="lista-reps"></div>
+    <button type="button" class="btn secundario" id="btn-agregar-rep">+ Agregar representante</button>
+    <div class="acciones">
+      <button type="button" class="btn secundario" data-ir="empresa">← Volver</button>
+      <button type="button" class="btn" id="btn-reps-continuar">Guardar y continuar</button>
+      <button type="button" class="btn solo-lect" data-ir="enviar">Siguiente →</button>
+    </div>
+  </section>
+
+  <!-- Paso 4: revisión y envío -->
+  <section class="tarjeta elevable" id="paso-enviar" data-spotlight hidden>
+    <h1 id="enviar-h1">Revisa y envía tu postulación</h1>
+    <p class="sub" id="enviar-sub">Al enviarla se consulta a la empresa y a sus representantes en las listas restrictivas (OFAC, ONU, Procuraduría, Contraloría, Policía, entre otras). Después de enviarla ya no se puede modificar.</p>
+    <div id="resumen"></div>
+    <label class="declaracion">
+      <input type="checkbox" id="acepto">
+      <span>Declaro que la información es veraz y autorizo la consulta de la empresa y de sus representantes legales en listas restrictivas y fuentes públicas, según la Ley 1581 de 2012.</span>
+    </label>
+    <div class="acciones">
+      <button type="button" class="btn secundario" data-ir="representantes">← Volver</button>
+      <button type="button" class="btn" id="btn-enviar" disabled>Enviar postulación</button>
+      <a class="btn solo-lect" href="/macheo?m=proveedores">Ver mis proyectos con Match →</a>
+    </div>
+  </section>
+
+  <!-- La validación de la empresa y los procesos abiertos del sismo viven en «Proyectos con Match» (/macheo). -->
+  <div id="paso-estado" hidden></div>
+</main>
+
+<div class="modal-envio" id="modal-envio" role="dialog" aria-modal="true" aria-labelledby="me-titulo" hidden>
+  <div class="me-caja">
+    <svg class="me-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><path d="m20 33 8 8 16-17"/></svg>
+    <h2 id="me-titulo">¡Postulación enviada!</h2>
+    <p>Ya empezamos a verificar a su empresa y a sus representantes en listas restrictivas. Mientras tanto, le mostramos los proyectos del sismo con los que hace Match.</p>
+    <div class="me-barra" aria-hidden="true"><i></i></div>
+    <a class="btn" id="me-ir" href="/macheo?m=proveedores">Ver mis proyectos con Match</a>
+  </div>
+</div>
+
+<template id="tpl-rep">
+  <fieldset class="rep">
+    <legend>Representante <span class="rep-num"></span></legend>
+    <button type="button" class="enlace quitar" aria-label="Quitar representante">Quitar</button>
+    <div class="fila">
+      <div class="campo ancho">
+        <label>Nombre completo *</label>
+        <input data-r="nombre" maxlength="120">
+        <div class="err" data-err-r="nombre"></div>
+      </div>
+      <div class="campo">
+        <label>Cargo</label>
+        <input data-r="cargo" maxlength="80" placeholder="Representante legal">
+      </div>
+    </div>
+    <div class="fila">
+      <div class="campo">
+        <label>Tipo de documento</label>
+        <select data-r="tipo_documento">
+          <option value="CC">CC — Cédula</option>
+          <option value="CE">CE — Extranjería</option>
+          <option value="PA">PA — Pasaporte</option>
+          <option value="PPT">PPT</option>
+          <option value="PEP">PEP</option>
+          <option value="TI">TI</option>
+        </select>
+        <div class="err" data-err-r="tipo_documento"></div>
+      </div>
+      <div class="campo">
+        <label>Número de documento *</label>
+        <input data-r="cedula" inputmode="numeric" maxlength="20">
+        <div class="err" data-err-r="cedula"></div>
+      </div>
+      <div class="campo">
+        <label>Fecha de expedición *</label>
+        <input data-r="fecha_expedicion" maxlength="10" placeholder="DD/MM/AAAA">
+        <div class="err" data-err-r="fecha_expedicion"></div>
+      </div>
+    </div>
+    <div class="rep-croma-bar" hidden>
+      <button type="button" class="btn secundario btn-verificar-rep">Verificar CC/PEP</button>
+      <div class="rep-badges" role="status"></div>
+    </div>
+  </fieldset>
+</template>
+
+<script src="/static/postulacion.js?v=20261213j"></script>
+</body>
+</html>

@@ -268,6 +268,42 @@ Cada evento de la tabla `outbox_events` de PostgreSQL dispara dos acciones idemp
 * `POST /api/actors/contributions` — Registra aporte `GENERAL` o `DIRIGIDO` de un actor y dispara recálculo cero-colas.
 * `POST /api/needs` / `PATCH /api/needs/{id}/verify` — Registra/verifica necesidad EDAN (`2343-nuqp`) y recalcula prioridades Fuzzy.
 * `POST /api/caps/recalculate` — Aplica porcentajes sugeridos Fuzzy o override manual (activando `FROZEN_DEFICIT` si aplica).
+* Extra del motor de cupos (B2, ver `docs/componentes/motor-cupos.md`):
+  * `GET /api/caps`: estado de cupos vigentes y propuesta difusa.
+  * `GET /api/caps/eventos`: libro de eventos con verificación de la cadena de hashes.
+  * `POST /api/caps/parametros`: exponente, pisos y fase del motor.
+  * `POST /api/caps/reservas` y `POST /api/caps/reservas/{id}/cerrar`: reservar cupo y devolver el remanente.
+  * `POST /api/caps/libros`: abrir un libro nuevo, con los datos base o el escenario demo.
+  * `POST /api/actors/withdrawals`: retiro de un aporte.
+  * `GET /api/caps/eventos?tipo=&tipo_ledger=&entidad=&excluir=`: filtros del libro mayor (`entidad` = `proyecto:<id>`, `rubro:<id>`, `asignacion:<id>`…).
+  * `GET /api/proyectos` y `GET /api/proyectos/{id}`: procesos de SECOP II del sismo (`p6dx-8zbt`) con su rubro, reservas e historia en el libro.
+  * `POST /api/proyectos/actualizar-secop`: baja de datos.gov.co los procesos del sismo y registra en el libro lo nuevo o cambiado, más un evento con el hash de lo descargado.
+  * `POST /api/proyectos/sincronizar`: lo mismo sin internet, releyendo la última copia guardada.
+  * `POST /api/proyectos/{id}/clasificar`: reclasificación manual de rubro, con motivo.
+  * `GET /api/grupos/yo`, `GET /api/grupos` y `POST /api/grupos`: grupo del usuario (GOBIERNO, NACION o PROVEEDOR), miembros y asignación. Cada ruta de escritura exige el grupo que dice `PERMISOS`; sin grupo, solo consulta (403 `FORBIDDEN`).
+  * `GET /api/proyectos?grupo=` y `GET /api/caps/eventos?grupo=`: separar por grupo.
+  * `GET /` (entrada: se elige el módulo y se ve el flujo completo), `GET /proveedores`, `GET /gobierno` y `GET /nacion` (un módulo por grupo, con su barra y sus pestañas), `GET /entrar` (destino del login, por grupo) y `GET /api/inicio` (público, solo cifras agregadas).
+  * Macheo proveedor → proyecto (pantalla `/macheo`):
+    * `GET /api/macheo/yo`: para la empresa que entró, su debida diligencia, su perfil según datos abiertos, sus grupos de proyectos y los proyectos recomendados con el porqué.
+    * `GET /api/macheo/yo/proyectos` y `GET /api/macheo/yo/proyecto/{id}`: lo que ve la empresa en su postulación al terminar la verificación. Trae su validación (Cámara de Comercio, capacidad financiera con sus indicadores, SECOP II, listas), los segmentos financieros por precio base y todos los procesos abiertos, del que más le encaja al que menos. El segundo da el porqué de un proceso. `POST /api/macheo/postular` rechaza lo que pasa la capacidad financiera de la empresa.
+    * `POST /api/macheo/postular {proyecto_id}`: la empresa se postula; queda `PROVEEDOR_POSTULADO` (`VENDOR_VET`) con su puntaje.
+    * `GET /api/macheo/proveedores`, `GET /api/macheo/proveedor/{nit}` y `POST /api/macheo/proveedor/{nit}/evaluar`: vista de la Nación y re-evaluación.
+    * `GET /api/macheo/proyecto/{id}`: proveedores habilitados que encajan con un proceso, y los postulados (Gobierno y Nación).
+  * `POST /api/caps/reservas` acepta `proyecto_id`: toma rubro y municipio del proceso y bloquea si se pasa del precio base.
+  * Ejecución de contratos y PMO (pantallas `/portal` para la empresa y `/ejecucion` para Gobierno y Nación):
+    * `GET /api/ejecucion/yo`: contratos de la empresa que entró, con su PMO, y sus postulaciones con su situación.
+    * `GET /api/ejecucion/contratos`: cartera de la entidad, avances y cierres por auditar, contratos y procesos por adjudicar con sus postulantes.
+    * `GET /api/ejecucion/contrato/{id}`: detalle con hitos, documentos, avances, estados y gastos que reporta la empresa, pagos, cierre, PMO (presupuesto, consumo, gastado, SPI, alertas), curva S, Gantt y seguimiento con hash. La empresa solo ve los suyos.
+    * `POST /api/ejecucion/aval {proyecto_id, nit, decision, observacion}`: la Nación avala o no la postulación de una empresa con alertas (`SOFT_ALERT_AUDIT`); sin aval no se adjudica.
+    * `POST /api/ejecucion/adjudicar {proyecto_id, nit, valor?, plazo_dias?, fecha_inicio?, hitos?}`: reserva el cupo y crea el contrato.
+    * `POST /api/ejecucion/contrato/{id}/documentos` (multipart `archivo`, `tipo_documento`, `hito_id?`) y `GET /api/ejecucion/documento/{sha256}`: soportes; al libro va solo el hash.
+    * `POST /api/ejecucion/contrato/{id}/avance`, `/auditar`, `/pago`, `/cierre` y `/finalizar`: la empresa reporta y pide el cierre; la entidad audita, paga hasta lo menor entre lo aprobado y lo recibido, y finaliza.
+    * `POST /api/ejecucion/contrato/{id}/recibido {valor, fecha?, hito_id?, descripcion, documentos, gps{lat, lon, fuente?}}`: constancia de recibido (equivale a `POST /api/allocations/{id}/deliveries` de §4.3.3). La firma Gobierno o Nación, nunca quien adjudicó el contrato; lleva un acta o fotos ya cargadas y la ubicación (al libro va redondeada, con la huella SHA-256 del punto exacto).
+    * `POST /api/ejecucion/contrato/{id}/estado {semaforo, corte?, resumen, logros?, problemas?, pct_estimado?, documentos?}`: la empresa reporta cómo va el proyecto (historial que ve la entidad).
+    * `POST /api/ejecucion/contrato/{id}/gasto {concepto, monto, fecha?, descripcion, hito_id?, documentos}`: la empresa reporta lo que lleva gastado, con factura o soporte ya cargado.
+    * `POST /api/ejecucion/fraccionamiento/aval {proyecto_id, nit, decision, observacion, valor?}`: la Nación avala o no un posible fraccionamiento (la misma entidad le da a la misma empresa contratos de lo mismo en 30 días y juntos pasan la mínima cuantía, la menor cuantía o el RUP). Sin aval no se adjudica, y quien avaló no adjudica.
+    * `GET /api/ejecucion/conciliacion`: cuadre por rubro, contrato y factura (lo asignado no pasa el tope, lo facturado no pasa lo contratado, lo pagado no pasa lo facturado, lo aprobado ni lo recibido), con las facturas cruzadas con la DIAN (simulada), RUES por Croma y las demás facturas del libro. Equivale a `GET /api/dashboard/reconciliation` sin ClickHouse. Solo Gobierno (procesos territoriales) y Nación.
+    * `GET /api/ejecucion/verificar?hash={sha256}|cufe={cufe}`: dice si un archivo (por su huella, calculada en el navegador) o una factura (por su CUFE) ya está en el libro, en qué contrato y evento, con el estado de la cadena. Otra empresa solo sabe que ya está.
 * `POST /api/docs/extract` — Extractor IA de RUT o Factura PDF/XML.
 * `POST /api/vendors/validate` — Ejecuta tu app de restrictivas + RUES real (`c82u-588k`) + RUB simulado + SECOP II $\to$ devuelve riesgo y cupo máximo del proveedor.
 * `POST /api/allocations` — Compuerta pre-asignación (cupo rubro + tope proveedor + 3W/4W + Clustering VP + Gráfico Control + Fuzzy).

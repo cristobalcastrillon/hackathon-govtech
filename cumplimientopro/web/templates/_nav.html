@@ -1,0 +1,9 @@
+{# Barra de un módulo (Proveedores, Gobierno territorial o Nación), la misma de su intranet (_barra_modulo.html).
+   Recibe `modulo` (un elemento de inicio_web.MODULOS) y `activo` (la pestaña abierta). #}
+{% set s = nav_sesion() %}
+{% if not _transiciones_cargadas %}
+{% set _transiciones_cargadas = true %}
+<link rel="stylesheet" href="/static/transiciones.css?v=20261213c">
+<script defer src="/static/transiciones.js?v=20261213b"></script>
+{% endif %}
+{% include "_barra_modulo.html" %}

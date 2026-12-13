@@ -1,0 +1,16 @@
+{
+  "simulado": true,
+  "descripcion": "Guion de demostración del motor de cupos. Cada paso lleva el grupo de quien lo hace (por defecto NACION). Parte del diagnóstico real (data/diagnostico_actual_sismo_2026.json) y le agrega operaciones SIMULADAS: reservas, un cierre con remanente, una necesidad nueva verificada y un aporte general. Ningún monto de este archivo es un dato real.",
+  "operaciones": [
+    {"op": "aprobar_propuesta", "motivo": "Aplicar la priorización difusa sobre el diagnóstico (demo)"},
+    {"op": "reservar", "rubro_id": "SALUD", "pct_disponible": 100, "descripcion": "Medicamentos e insumos para urgencias (simulado)", "municipio_divipola": "27001"},
+    {"op": "reservar", "rubro_id": "AGUA_SANEAMIENTO", "pct_disponible": 100, "descripcion": "Carrotanques y plantas de potabilización (simulado)", "municipio_divipola": "27660"},
+    {"op": "reservar", "rubro_id": "VIVIENDA_ALBERGUE", "pct_disponible": 40, "descripcion": "Subsidios de arriendo y albergues temporales (simulado)", "municipio_divipola": "76001"},
+    {"op": "reservar", "rubro_id": "VIAS_INFRAESTRUCTURA", "pct_disponible": 50, "descripcion": "Demolición segura y remoción de escombros (simulado)", "municipio_divipola": "66001"},
+    {"op": "reservar", "rubro_id": "EDUCACION", "pct_disponible": 30, "descripcion": "Aulas temporales para el retorno a clases (simulado)", "municipio_divipola": "17001"},
+    {"op": "cerrar_reserva", "asignacion_id": "A-0004", "pct_final": 80},
+    {"op": "registrar_necesidad", "usuario": "alcaldia-san-jose-del-palmar (simulado)", "grupo": "GOBIERNO", "rubro_id": "AGUA_SANEAMIENTO", "monto": 400000000000, "municipio_divipola": "27660", "descripcion": "Censo tardío: acueductos rurales adicionales en Chocó (simulado)"},
+    {"op": "verificar_necesidad", "usuario": "coordinacion-ungrd (simulado)", "grupo": "NACION", "necesidad_id": "N-0001"},
+    {"op": "aportar", "actor_nombre": "Cooperación internacional (simulado)", "tipo_actor": "ONG", "tipo_aporte": "GENERAL", "monto": 2000000000000}
+  ]
+}
