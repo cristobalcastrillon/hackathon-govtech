@@ -12,7 +12,7 @@ const ETIQUETAS = {
   nombre: 'Nombre', cargo: 'Cargo', cedula: 'Cédula', fecha_expedicion: 'Fecha de expedición',
 };
 
-const state = { estado: null, nit: '', datos: {}, reps: [], consulta: null, sondeo: null };
+const state = { estado: null, nit: '', datos: {}, reps: [], documentos: {}, consulta: null, sondeo: null };
 
 // ── Utilidades ─────────────────────────────────────────────────────
 async function api(url, { method = 'GET', json, form } = {}) {
@@ -62,6 +62,9 @@ function mostrarErroresCampos(campos) {
     } else if (clave === 'representantes') {
       marcarError($('[data-err="representantes"]'), null, msg);
       paso = paso || 'representantes';
+    } else if (clave.startsWith('documentos.')) {
+      marcarError($(`[data-err="${clave}"]`), null, msg);
+      paso = 'empresa';
     } else if (clave.startsWith('datos.')) {
       marcarError($(`[data-err="${clave}"]`), $(`[data-k="${clave.slice(6)}"]`), msg);
       paso = 'empresa';
@@ -153,6 +156,18 @@ function pintarResumen(raiz) {
   raiz.innerHTML = '';
   const d = state.datos;
   raiz.appendChild(tablaResumen([['NIT', state.nit], ...CAMPOS_EMPRESA.map(k => [ETIQUETAS[k], d[k]])]));
+  const docs = state.documentos || {};
+  const tablaDocs = tablaResumen([['RUT', ''], ['Cámara de Comercio', '']]);
+  ['rut', 'camara_comercio'].forEach((t, i) => {
+    const td = tablaDocs.rows[i].cells[1];
+    td.textContent = docs[t] ? '' : 'Falta';
+    if (docs[t]) td.appendChild(enlaceDocumento(docs[t]));
+  });
+  const hd = document.createElement('div');
+  hd.className = 'resumen-sub';
+  hd.textContent = 'Documentos';
+  raiz.appendChild(hd);
+  raiz.appendChild(tablaDocs);
   state.reps.forEach((r, i) => {
     const h = document.createElement('div');
     h.className = 'resumen-sub';
@@ -185,59 +200,109 @@ async function guardarBorrador() {
 // ── Autocompletar con RUT o Cámara de Comercio ─────────────────────
 function soloDigitos(s) { return String(s || '').split('-')[0].replace(/\D/g, ''); }
 
-async function subirDocumento(archivo) {
-  const aviso = $('#estado-carga');
+const NOMBRE_DOC = { rut: 'RUT', camara_comercio: 'certificado de Cámara de Comercio' };
+
+// Mismo nombre aunque cambie el orden ("PEREZ GOMEZ ANA" en el RUT, "ANA PEREZ GOMEZ" en la Cámara)
+function claveNombre(n) {
+  return String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+    .split(/\s+/).filter(Boolean).sort().join(' ');
+}
+
+function enlaceDocumento(d) {
+  const a = document.createElement('a');
+  a.href = d.url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'doc-enlace';
+  a.textContent = d.archivo || 'documento.pdf';
+  return a;
+}
+
+function pintarDocumentos() {
+  const docs = state.documentos || {};
+  $$('[data-doc]').forEach(caja => {
+    const d = docs[caja.dataset.doc];
+    const estado = $('.doc-estado', caja);
+    caja.classList.toggle('listo', !!d);
+    $('.zona-carga strong', caja).textContent = d ? 'Reemplazar PDF'
+      : `Subir ${caja.dataset.doc === 'rut' ? 'RUT' : 'certificado'} (PDF)`;
+    estado.className = 'doc-estado' + (d ? ' ok' : '');
+    estado.textContent = '';
+    if (d) {
+      estado.append('· ');
+      estado.appendChild(enlaceDocumento(d));
+    }
+  });
+}
+
+async function subirDocumento(tipo, archivo) {
+  const caja = $(`[data-doc="${tipo}"]`);
+  const aviso = $('.aviso', caja);
+  const input = $('input[type=file]', caja);
   if (!archivo) return;
-  if (archivo.size > 20 * 1024 * 1024) {
-    aviso.className = 'aviso error'; aviso.textContent = 'El archivo supera 20 MB.'; aviso.hidden = false; return;
-  }
-  aviso.className = 'aviso'; aviso.textContent = `Leyendo ${archivo.name}…`; aviso.hidden = false;
+  limpiarErrores(caja);
+  const mostrar = (clase, msg) => {
+    aviso.className = 'aviso' + (clase ? ' ' + clase : '');
+    aviso.textContent = msg;
+    aviso.hidden = false;
+  };
+  if (!/\.pdf$/i.test(archivo.name)) { mostrar('error', 'El documento debe ser un PDF.'); input.value = ''; return; }
+  if (archivo.size > 20 * 1024 * 1024) { mostrar('error', 'El archivo supera 20 MB.'); input.value = ''; return; }
+  mostrar('', `Leyendo ${archivo.name}… puede tardar hasta un minuto.`);
   const form = new FormData();
+  form.append('tipo', tipo);
   form.append('file', archivo);
-  const { ok, data } = await api('/api/upload', { method: 'POST', form });
-  $('#archivo').value = '';
-  const d = (ok && data.datos) || {};
-  if (!ok || d.error) {
-    aviso.className = 'aviso error';
-    aviso.textContent = (d.error || data.error || 'No se pudo leer el documento.') + ' Puedes escribir los datos a mano.';
+  const { ok, status, data } = await api('/api/postulacion/documento', { method: 'POST', form });
+  input.value = '';
+  if (status === 409) { await cargar(); return; }
+  if (!ok) { mostrar('error', data.error); return; }
+  state.documentos = Object.assign({}, state.documentos, { [tipo]: data.documento });
+  pintarDocumentos();
+  const d = data.datos || {};
+  if (d.error) {
+    const motivo = d.error.replace(/^No se pudieron extraer los datos: /, '');
+    mostrar('error', `El ${NOMBRE_DOC[tipo]} quedó guardado, pero no se pudieron leer sus datos (${motivo}). Escríbelos a mano.`);
     return;
   }
-  if (!['rut', 'camara_comercio'].includes(data.tipo)) {
-    aviso.className = 'aviso error';
-    aviso.textContent = 'El documento no parece un RUT ni un certificado de Cámara de Comercio. Escribe los datos a mano.';
-    return;
-  }
+
+  // Empresa: solo se llenan los campos vacíos; lo que el proveedor escribió no se pisa
   let llenados = 0;
   const empresa = leerEmpresa();
   CAMPOS_EMPRESA.forEach(k => {
     const v = String(d[k] || '').trim();
-    if (v) { empresa[k] = v; llenados++; }
+    if (v && !empresa[k]) { empresa[k] = v; llenados++; }
   });
   state.datos = empresa;
   pintarEmpresa();
 
-  // Representantes: se agregan los que no estén ya (mismo nombre)
+  // Representantes: el mismo nombre se completa (p. ej. la cédula de la Cámara); los demás se agregan
   const extraidos = (Array.isArray(d.representantes_legales) ? d.representantes_legales : [])
     .filter(r => r && String(r.nombre || '').trim())
     .map(r => ({ nombre: String(r.nombre).trim(), cargo: String(r.cargo || '').trim(),
                  cedula: soloDigitos(r.cedula || r.numero_documento) }));
-  const actuales = leerReps().filter(r => Object.keys(r).length);
-  const nombres = new Set(actuales.map(r => (r.nombre || '').toUpperCase()));
-  const nuevos = extraidos.filter(r => !nombres.has(r.nombre.toUpperCase()));
-  state.reps = actuales.concat(nuevos);
+  const reps = leerReps().filter(r => Object.keys(r).length);
+  let nuevos = 0, completados = 0;
+  extraidos.forEach(x => {
+    const igual = reps.find(r => claveNombre(r.nombre) === claveNombre(x.nombre));
+    if (!igual) { reps.push(x); nuevos++; return; }
+    let cambio = false;
+    ['cedula', 'cargo'].forEach(k => { if (x[k] && !igual[k]) { igual[k] = x[k]; cambio = true; } });
+    if (cambio) completados++;
+  });
+  state.reps = reps;
   pintarReps();
 
-  const partes = [`Se llenaron ${llenados} campo(s) de la empresa`];
-  if (nuevos.length) partes.push(`${nuevos.length} representante(s) legal(es)`);
-  let msg = partes.join(' y ') + '. Revísalos antes de seguir.';
+  const partes = [];
+  if (llenados) partes.push(`${llenados} campo(s) de la empresa`);
+  if (nuevos) partes.push(`${nuevos} representante(s) legal(es)`);
+  if (completados) partes.push(`datos de ${completados} representante(s) ya agregado(s)`);
+  const msg = partes.length ? `Se llenaron ${partes.join(', ')}. Revísalos antes de seguir.`
+    : 'Documento guardado. No había campos vacíos por llenar.';
   const nitDoc = soloDigitos(d.nit);
   if (nitDoc && state.nit && nitDoc !== state.nit) {
-    msg += ` Atención: el NIT del documento (${nitDoc}) no coincide con el de tu cuenta (${state.nit}).`;
-    aviso.className = 'aviso error';
+    mostrar('error', `El NIT del documento (${nitDoc}) no coincide con el de tu cuenta (${state.nit}): con este ${NOMBRE_DOC[tipo]} no podrás enviar la postulación.`);
+  } else if (data.documento && data.documento.reconocido === false) {
+    mostrar('error', `${msg} No se reconoció como ${NOMBRE_DOC[tipo]}: revisa que sea el documento correcto.`);
   } else {
-    aviso.className = 'aviso ok';
+    mostrar('ok', msg);
   }
-  aviso.textContent = msg;
 }
 
 // ── Estado después del envío ───────────────────────────────────────
@@ -293,12 +358,14 @@ async function cargar() {
   }
   Object.assign(state, {
     estado: data.estado, nit: data.nit || '', datos: data.datos || {},
-    reps: data.representantes || [], consulta: data.consulta, enviada_at: data.enviada_at,
+    reps: data.representantes || [], documentos: data.documentos || {}, consulta: data.consulta,
+    enviada_at: data.enviada_at,
   });
   $('#sesion').hidden = false;
   $('#sesion-nombre').textContent = (data.contacto && data.contacto.nombre) || '';
   if (state.estado === 'borrador') {
     pintarEmpresa();
+    pintarDocumentos();
     pintarReps();
     irA('empresa');
   } else {
@@ -376,10 +443,13 @@ $('#btn-enviar').addEventListener('click', async () => {
   sondear();
 });
 
-const zona = $('#zona-carga');
-$('#archivo').addEventListener('change', e => subirDocumento(e.target.files[0]));
-['dragenter', 'dragover'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add('sobre'); }));
-['dragleave', 'drop'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.remove('sobre'); }));
-zona.addEventListener('drop', e => subirDocumento(e.dataTransfer.files[0]));
+$$('[data-doc]').forEach(caja => {
+  const tipo = caja.dataset.doc;
+  const zona = $('.zona-carga', caja);
+  $('input[type=file]', caja).addEventListener('change', e => subirDocumento(tipo, e.target.files[0]));
+  ['dragenter', 'dragover'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add('sobre'); }));
+  ['dragleave', 'drop'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.remove('sobre'); }));
+  zona.addEventListener('drop', e => subirDocumento(tipo, e.dataTransfer.files[0]));
+});
 
 cargar();
