@@ -11,6 +11,19 @@
   @page {
     @bottom-left { content: "Forseti{% if _rid %} · Reporte {{ _rid }}{% endif %}"; font-size: 8pt; color: var(--o-ink-2); }
   }
+  .rpt-origen-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--o-info, #93c5fd);
+    background: var(--o-info-bg, rgba(147, 197, 253, .12));
+    border: 1px solid rgba(147, 197, 253, .35);
+    vertical-align: middle;
+  }
 </style>
 <link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213d">
 </head>
@@ -89,7 +102,7 @@
   {%- set e = estado_de(r)|trim -%}
   <div class="rpt-subsection rpt-fuente rpt-est-{{ e }}">
     <h3 class="rpt-subsection-title">
-      <span>{{ r.lista_nombre }}</span>
+      <span>{{ r.lista_nombre }}{% if r.origen_fuente %}<span class="rpt-origen-tag">{{ r.origen_fuente }}</span>{% endif %}</span>
       {{ badge(r) }}
     </h3>
     {% if r.sujeto %}<div class="rpt-sujeto">Sujeto consultado: <strong>{{ r.sujeto }}</strong></div>{% endif %}
@@ -107,8 +120,12 @@
       <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos por la fuente o no se solicitó' }}.</p>
     {% elif e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}
       {{ hallazgos_detalle(r) }}
+    {% elif r.lista_id in ['rues_croma', 'supersociedades_croma'] and r.registros_detalle %}
+      {% if e == 'limpio' %}<p class="rpt-status-clean">{{ r.estado_texto or ('Información societaria consultada' if r.lista_id == 'supersociedades_croma' else 'Sin alertas mercantiles') }}</p>{% endif %}
+      {{ evidencia(r) }}
+      {{ hallazgos_detalle(r) }}
     {% else %}
-      {% if e == 'limpio' %}<p class="rpt-status-clean">No registra en la fuente</p>{% endif %}
+      {% if e == 'limpio' %}<p class="rpt-status-clean">{% if r.lista_id == 'rues_croma' %}{{ r.estado_texto or 'Sin alertas mercantiles' }}{% elif r.lista_id == 'supersociedades_croma' %}{{ r.estado_texto or 'Información societaria consultada' }}{% else %}No registra en la fuente{% endif %}</p>{% endif %}
       {{ evidencia(r) }}
     {% endif %}
     {% if mostrar_captura and r.screenshot_url %}
@@ -135,6 +152,7 @@
       <div class="rpt-subsection rpt-rep-row rpt-est-{{ e }}">
         <div class="rpt-rep-row-head">
           <strong>{{ r.lista_nombre }}</strong>
+          {% if r.origen_fuente %}<span class="rpt-origen-tag">{{ r.origen_fuente }}</span>{% endif %}
           <span class="rpt-rep-sujeto">· {{ r.sujeto or nombre_sujeto }}</span>
           {{ badge(r) }}
         </div>
@@ -145,7 +163,7 @@
           <p class="rpt-omitida-text">Omitida — no consultada: {{ r.detalle or 'faltan datos requeridos (documento o fecha de expedición)' }}.</p>
         {% else %}
           {% if e == 'coincidencia_nombre' %}<p class="rpt-homonimo-text">B&uacute;squeda por nombre: puede ser un hom&oacute;nimo. Verifique la identidad antes de tomarlo como hallazgo.</p>{% endif %}
-          {% if e in ['coincidencia', 'coincidencia_nombre'] and r.registros_detalle %}{{ hallazgos_detalle(r) }}{% else %}{{ evidencia(r) }}{% endif %}
+          {% if (e in ['coincidencia', 'coincidencia_nombre'] or r.lista_id in ['rues_croma', 'supersociedades_croma']) and r.registros_detalle %}{{ hallazgos_detalle(r) }}{% else %}{{ evidencia(r) }}{% endif %}
         {% endif %}
         {% if r.screenshot_url %}
         <figure class="rpt-screenshot-wrap">
@@ -592,19 +610,24 @@
 
   <!-- ── PEP ──────────────────────────────────────────────────────── -->
   {% if resultados_pep %}
-  {%- set PEP_LABELS = {'nombre_pep': 'Nombre', 'numero_documento': 'Documento', 'denominacion_cargo': 'Cargo',
-                        'nombre_entidad': 'Entidad', 'fecha_vinculacion': 'Fecha de vinculación',
-                        'enlace_hoja_vida_sigep': 'Hoja de vida (SIGEP)'} %}
+  {%- set PEP_LABELS = {'nombre_pep': 'Nombre', 'nombre': 'Nombre', 'numero_documento': 'Documento',
+                        'denominacion_cargo': 'Cargo', 'cargo': 'Cargo',
+                        'nombre_entidad': 'Entidad', 'entidad': 'Entidad',
+                        'fecha_vinculacion': 'Fecha de vinculación',
+                        'exposed_now': 'PEP activo', 'pep_activo': 'PEP activo',
+                        'related_to_exposed_now': 'Familiar / relacionado PEP', 'familiar_pep': 'Familiar PEP',
+                        'fuente': 'Fuente', 'enlace_hoja_vida_sigep': 'Hoja de vida (SIGEP)'} %}
   <section class="rpt-section">
     <h2 class="rpt-section-title rpt-cat-pep">Personas Expuestas Pol&iacute;ticamente (PEP)</h2>
     <div class="rpt-disclaimer rpt-disclaimer-info">
-      B&uacute;squeda por documento y nombre en la base SIGEP de Colombia.
+      B&uacute;squeda por documento y nombre en SIGEP y Funci&oacute;n P&uacute;blica de Colombia.
     </div>
     {% for r in resultados_pep %}
     {%- set e = estado_de(r)|trim %}
     <div class="rpt-subsection rpt-fuente rpt-est-{{ e }}">
-      <h3 class="rpt-subsection-title"><span>{{ r.lista_nombre }}</span> {{ badge(r) }}</h3>
+      <h3 class="rpt-subsection-title"><span>{{ r.lista_nombre }}{% if r.origen_fuente %}<span class="rpt-origen-tag">{{ r.origen_fuente }}</span>{% endif %}</span> {{ badge(r) }}</h3>
       {% if r.sujeto %}<div class="rpt-sujeto">Sujeto consultado: <strong>{{ r.sujeto }}</strong></div>{% endif %}
+      {% if r.portal %}<div class="rpt-list-portal">Fuente: {{ r.portal }}</div>{% endif %}
       {% if e == 'no_consultada' %}
         {{ texto_no_consultada(r) }}
       {% elif e == 'omitida' %}
@@ -632,7 +655,7 @@
         {% endif %}
         {% for reg in r.registros_detalle %}{% if reg.analisis %}<div class="rpt-finding-card"><div class="rpt-finding-analysis">{{ reg.analisis }}</div></div>{% endif %}{% endfor %}
       {% else %}
-        {% if e == 'limpio' %}<p class="rpt-status-clean">No registra como PEP en SIGEP</p>{% endif %}
+        {% if e == 'limpio' %}<p class="rpt-status-clean">No registra como PEP</p>{% endif %}
         {{ evidencia(r) }}
       {% endif %}
     </div>

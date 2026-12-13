@@ -69,8 +69,27 @@ DD_LIMPIA = {
 }
 
 
+# Estados financieros reportados a la Cámara de Comercio (RUES por Croma): endeudamiento 30 %,
+# rentabilidad 10 %, patrimonio 1.400 millones → procesos de hasta 2.800 millones.
+FIN_OK = {
+    "ano": 2025,
+    "activos": 2_000 * M,
+    "pasivos": 600 * M,
+    "patrimonio": 1_400 * M,
+    "ingresos": 3_000 * M,
+    "utilidad": 140 * M,
+}
+
+
 def _abiertos(
-    ciiu=("4290",), estado="ACTIVA", renovado=2026, matricula="2010-03-01", contratos=None, sanciones=(), rup=True
+    ciiu=("4290",),
+    estado="ACTIVA",
+    renovado=2026,
+    matricula="2010-03-01",
+    contratos=None,
+    sanciones=(),
+    rup=True,
+    financieros=FIN_OK,
 ):
     return {
         "nit": "900111222",
@@ -82,6 +101,10 @@ def _abiertos(
             "fecha_matricula": matricula,
             "inscrito_proponente": rup,
             "ciiu": list(ciiu),
+            "financieros": financieros,
+            "fuente": "croma_rues",
+            # Con Croma, RUES también trae representantes: nunca deben salir por la API.
+            "representantes_legales": [{"nombre": "Ana Ficticia", "numero_documento": "1000000001"}],
         },
         "contratos": contratos
         if contratos is not None
@@ -181,7 +204,7 @@ def test_recomienda_lo_suyo_respeta_reglas_y_agrupa():
     assert ids[:2] == ["PRY1", "PRY2"] or set(ids[:2]) == {"PRY1", "PRY2"}
     assert "PRY4" not in ids and "PRY5" not in ids and "PRY6" not in ids
     fuera = {r["proyecto_id"]: [m["codigo"] for m in r["motivos"]] for r in rec["fuera_de_alcance"]}
-    assert fuera["PRY7"] == ["CAPACIDAD", "SIN_RUP"]
+    assert fuera["PRY7"] == ["PATRIMONIO", "CAPACIDAD", "SIN_RUP"]
     top = rec["recomendados"][0]["componentes"]
     assert set(top) == {"actividad", "experiencia", "texto", "cercania"} and "CIIU 4290" in top["actividad"]["detalle"]
     assert top["cercania"]["s"] == 1.0
@@ -197,6 +220,105 @@ def test_recomienda_lo_suyo_respeta_reglas_y_agrupa():
     # bloqueado: sin recomendaciones
     bloqueado = mc.compuertas(dd, _abiertos(estado="CANCELADA"))
     assert mc.recomendar(perfil, bloqueado, modelo)["recomendados"] == []
+
+
+def test_listado_trae_todos_los_abiertos_ordenados():
+    modelo = mc.Modelo([dict(p) for p in PROYECTOS], mc.Afinidad(AFINIDAD), k=2)
+    dd = mc.debida_diligencia(DD_LIMPIA)
+    abiertos = _abiertos(rup=False)
+    puerta = mc.compuertas(dd, abiertos, date(2026, 12, 13))
+    perfil = mc.perfil(POST, abiertos, dd, date(2026, 12, 13))
+    d = mc.listado(perfil, puerta, modelo, {"PRY2"})
+    filas = {f["proyecto_id"]: f for f in d["proyectos"]}
+    # todos los abiertos, también los de puntaje bajo y los que no puede tomar; el cerrado no
+    assert set(filas) == {"PRY1", "PRY2", "PRY3", "PRY4", "PRY5", "PRY7"} and d["cerrados"] == 1
+    puntajes = [f["puntaje"] for f in d["proyectos"]]
+    assert puntajes == sorted(puntajes, reverse=True)
+    assert filas["PRY4"]["puntaje"] < mc.PARAMETROS["umbral_recomendacion"] and not filas["PRY4"]["recomendado"]
+    assert filas["PRY7"]["motivos"] and not filas["PRY7"]["recomendado"]
+    assert filas["PRY1"]["recomendado"] and set(filas["PRY1"]["similitudes"]) == {
+        "actividad",
+        "experiencia",
+        "texto",
+        "cercania",
+    }
+    assert filas["PRY2"]["postulado"] and not filas["PRY1"]["postulado"]
+    assert sum(g["abiertos"] for g in d["grupos"]) == 6 and d["grupos"][0]["afinidad"] >= d["grupos"][-1]["afinidad"]
+    # sin habilitar no hay lista
+    bloqueado = mc.compuertas(dd, _abiertos(estado="CANCELADA"))
+    assert mc.listado(perfil, bloqueado, modelo)["proyectos"] == []
+
+
+def test_capacidad_financiera_con_estados_de_la_camara():
+    hoy = date(2026, 12, 13)
+    dd = mc.debida_diligencia(DD_LIMPIA)
+    f = mc.financiero({"financieros": FIN_OK}, dd, hoy)
+    assert f["verificado"] and f["apto"] and f["capacidad"] == 2_800 * M and f["segmento"]["id"] == "S4"
+    assert f["endeudamiento"] == 0.3 and f["rentabilidad_patrimonio"] == 0.1 and len(f["hash"]) == 64
+    assert [i["cumple"] for i in f["indicadores"]] == [True, True, True]
+    # el caso real de la primera empresa: 20 millones de patrimonio, sin pasivos ni utilidad
+    real = mc.financiero(
+        {"financieros": {"ano": 2026, "activos": 20 * M, "pasivos": 0, "patrimonio": 20 * M, "utilidad": 0}}, dd, hoy
+    )
+    assert real["apto"] and real["capacidad"] == 40 * M and real["segmento"]["id"] == "S1"
+    perfil = mc.perfil(POST, dict(_abiertos(financieros=None), rues={"financieros": real_fin(20)}), dd, hoy)
+    motivos = mc.reglas_proyecto(perfil, PROYECTOS[0])  # 50 millones
+    assert [m["codigo"] for m in motivos] == ["PATRIMONIO"] and "hasta $40.000.000" in motivos[0]["mensaje"]
+    # muy endeudada, con pérdidas, sin datos o con datos viejos: no apta y lo dice
+    endeudada = mc.financiero({"financieros": {**FIN_OK, "pasivos": 1_700 * M, "patrimonio": 300 * M}}, dd, hoy)
+    assert not endeudada["apto"] and "endeudamiento de 85%" in endeudada["motivo"] and endeudada["capacidad"] == 0
+    perdidas = mc.financiero({"financieros": {**FIN_OK, "utilidad": -50 * M}}, dd, hoy)
+    assert not perdidas["apto"] and "pérdidas" in perdidas["motivo"]
+    sin = mc.financiero({}, dd, hoy)
+    assert not sin["verificado"] and "no reporta estados financieros" in sin["motivo"]
+    viejo = mc.financiero({"financieros": {**FIN_OK, "ano": 2020}}, dd, hoy)
+    assert not viejo["verificado"] and "se exigen de 2024" in viejo["motivo"]
+    sin_perfil = mc.perfil(POST, _abiertos(financieros=None), dd, hoy)
+    assert {m["codigo"] for p in PROYECTOS for m in mc.reglas_proyecto(sin_perfil, p)} >= {"SIN_FINANCIEROS"}
+    assert all(any(m["codigo"] == "SIN_FINANCIEROS" for m in mc.reglas_proyecto(sin_perfil, p)) for p in PROYECTOS)
+    # sin RUES en los datos abiertos, toma las cifras que trajo la verificación (sin los representantes)
+    consulta = {
+        "status": "done",
+        "resultados": DD_LIMPIA["resultados"]
+        + [
+            {
+                "lista_id": "rues_croma",
+                "estado": "limpio",
+                "es_empresa": True,
+                "registros": [{"financieros": FIN_OK, "representantes_legales": [{"nombre": "Ana Ficticia"}]}],
+            }
+        ],
+    }
+    dd2 = mc.debida_diligencia(consulta)
+    assert dd2["financieros_rues"]["patrimonio"] == 1_400 * M and "Ana" not in json.dumps(dd2)
+    f2 = mc.financiero(None, dd2, hoy)
+    assert f2["apto"] and "en la verificación" in f2["fuente"] and f2["hash"] == f["hash"]
+
+
+def real_fin(millones):
+    return {"ano": 2026, "activos": millones * M, "pasivos": 0, "patrimonio": millones * M, "utilidad": 0}
+
+
+def test_listado_por_segmento_financiero():
+    sin_precio = _proyecto("PRY8", "Demolición de vivienda afectada por el sismo", "72141100", precio=0)
+    modelo = mc.Modelo([dict(p) for p in [*PROYECTOS, sin_precio]], mc.Afinidad(AFINIDAD), k=2)
+    dd = mc.debida_diligencia(DD_LIMPIA)
+    hoy = date(2026, 12, 13)
+    abiertos = _abiertos(financieros=real_fin(60))  # hasta 120 millones: S1 y S2
+    puerta = mc.compuertas(dd, abiertos, hoy)
+    perfil = mc.perfil(POST, abiertos, dd, hoy)
+    d = mc.listado(perfil, puerta, modelo)
+    segs = {x["id"]: x for x in d["segmentos"]}
+    # 50 millones cae en «hasta $50 millones»; 5.000 millones, en «de $1.000 a $5.000 millones»
+    assert set(segs) == {"S1", "S4", "SP"} and segs["S1"]["alcanza"] and not segs["S4"]["alcanza"]
+    assert segs["S1"]["aptos"] == 5 and segs["S4"]["aptos"] == 0
+    assert {f["proyecto_id"]: f["segmento"] for f in d["proyectos"]}["PRY7"] == "S4"
+    # sin precio publicado: sin tope que medir, basta con ser apta; los segmentos suman todo
+    assert segs["SP"] == {**segs["SP"], "abiertos": 1, "aptos": 1, "alcanza": True}
+    assert sum(x["abiertos"] for x in d["segmentos"]) == len(d["proyectos"])
+    no_apta = mc.perfil(POST, _abiertos(financieros=None), dd, hoy)
+    segs = {x["id"]: x for x in mc.listado(no_apta, puerta, modelo)["segmentos"]}
+    assert not any(x["alcanza"] or x["aptos"] for x in segs.values())
 
 
 # ── Libro ─────────────────────────────────────────────────────────────
@@ -354,6 +476,40 @@ def _cliente_macheo(tmp_path, monkeypatch):
     return c
 
 
+def test_libro_guarda_y_hace_cumplir_la_capacidad_financiera(tmp_path):
+    from backend.services.cupos_libro import ErrorCupo
+
+    libro = _libro(tmp_path)
+    libro.vista()
+    fin = {
+        "verificado": True,
+        "apto": True,
+        "ano": 2026,
+        "endeudamiento": 0.0,
+        "rentabilidad_patrimonio": 0.0,
+        "capacidad": 40 * M,
+        "segmento": "S1",
+        "hash": "b" * 64,
+    }
+    libro.evaluar_proveedor({**EVAL, "financiero": fin}, "sistema")
+    assert libro.proveedor("900111222")["financiero"]["capacidad"] == 40 * M
+    assert libro.evaluar_proveedor({**EVAL, "financiero": fin}, "sistema")["ultima_operacion"]["eventos"] == 0
+    with pytest.raises(ErrorCupo) as e:  # 50 millones > 40 millones, aunque se llame al libro directamente
+        libro.postular({"nit": "900111222", "proyecto_id": "PRY1", "puntaje": 90, "version_reglas": "x"}, "e@x.co")
+    assert e.value.code == "HARD_BLOCK" and e.value.details["capacidad_financiera"] == 40 * M
+    libro.evaluar_proveedor({**EVAL, "financiero": {**fin, "apto": False, "capacidad": 0}}, "sistema")
+    with pytest.raises(ErrorCupo) as e:
+        libro.postular({"nit": "900111222", "proyecto_id": "PRY1", "puntaje": 90, "version_reglas": "x"}, "e@x.co")
+    assert e.value.code == "HARD_BLOCK"
+    libro.evaluar_proveedor({**EVAL, "financiero": {**fin, "capacidad": 100 * M}}, "sistema")
+    libro.postular({"nit": "900111222", "proyecto_id": "PRY1", "puntaje": 90, "version_reglas": "x"}, "e@x.co")
+    for malo in ({"hash": "xyz"}, {"endeudamiento": "alto"}, {"ano": "2026"}, {"segmento": "grande"}):
+        with pytest.raises(ErrorCupo) as e:
+            libro.evaluar_proveedor({**EVAL, "financiero": {**fin, **malo}}, "sistema")
+        assert e.value.code == "VALIDATION"
+    assert libro.verificar_cadena()["ok"]
+
+
 def test_api_macheo(tmp_path, monkeypatch):
     c = _cliente_macheo(tmp_path, monkeypatch)
     c.sesion["usuario"] = "constructora@ejemplo.com"
@@ -372,7 +528,7 @@ def test_api_macheo(tmp_path, monkeypatch):
     assert r.status_code == 200 and r.get_json()["puntaje"] >= 50
     assert c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"}).status_code == 409
     r = c.post("/api/macheo/postular", json={"proyecto_id": "PRY7"})
-    assert r.status_code == 422 and r.get_json()["error"]["details"]["motivos"][0]["codigo"] == "CAPACIDAD"
+    assert r.status_code == 422 and r.get_json()["error"]["details"]["motivos"][0]["codigo"] == "PATRIMONIO"
     assert c.get("/api/macheo/proveedores").status_code == 403
     assert c.get("/api/macheo/proyecto/PRY1").status_code == 403
     ev = c.get("/api/caps/eventos?entidad=proveedor:900111222").get_json()["eventos"]
@@ -396,6 +552,41 @@ def test_api_macheo(tmp_path, monkeypatch):
     r = c.post("/api/macheo/proveedor/900111222/evaluar")
     assert r.status_code == 200 and c.llamadas.count("900111222") == 2  # forzó la consulta
     assert c.get("/api/macheo/proveedor/123456789").status_code == 404
+
+
+def test_api_lista_completa_en_la_postulacion(tmp_path, monkeypatch):
+    c = _cliente_macheo(tmp_path, monkeypatch)
+    c.sesion["usuario"] = "constructora@ejemplo.com"
+    r = c.get("/api/macheo/yo/proyectos")
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["estado"] == "VALIDADO" and d["validacion"]["semaforo"] == "PASS"
+    assert d["validacion"]["camara"]["estado_matricula"] == "ACTIVA" and d["validacion"]["camara"]["ciiu"]
+    assert d["validacion"]["libro"]["evidence_hash"] and d["cerrados"] == 1
+    assert d["validacion"]["financiero"]["apto"] and d["validacion"]["financiero"]["capacidad"] == 2_800 * M
+    assert {x["id"] for x in d["segmentos"]} == {"S1", "S4"} and d["reglas_financieras"]["endeudamiento_max"] == 0.7
+    assert len(d["proyectos"]) == 6 and "Ana" not in r.get_data(as_text=True)
+    assert c.post("/api/macheo/postular", json={"proyecto_id": "PRY1"}).status_code == 200
+    filas = {f["proyecto_id"]: f for f in c.get("/api/macheo/yo/proyectos").get_json()["proyectos"]}
+    assert filas["PRY1"]["postulado"] and not filas["PRY2"]["postulado"]
+    det = c.get("/api/macheo/yo/proyecto/PRY7").get_json()
+    assert [m["codigo"] for m in det["motivos"]] == ["PATRIMONIO", "CAPACIDAD"]
+    assert "patrimonio ($1.400.000.000)" in det["motivos"][0]["mensaje"] and det["componentes"]["actividad"]["detalle"]
+    assert c.get("/api/macheo/yo/proyecto/NO-EXISTE").status_code == 404
+
+    c.sesion["usuario"] = "sancionada@ejemplo.com"
+    d = c.get("/api/macheo/yo/proyectos").get_json()
+    assert d["estado"] == "BLOQUEADO" and d["proyectos"] == [] and "Persona Ficticia" not in json.dumps(d)
+
+    c.sesion["usuario"] = "otra@ejemplo.gov.co"
+    assert c.get("/api/macheo/yo/proyectos").status_code == 404
+    c.sesion["usuario"] = None
+    assert c.get("/api/macheo/yo/proyectos").status_code == 401
+
+    # la página de postulación carga la lista cuando termina la verificación
+    web = RAIZ / "cumplimientopro" / "web"
+    html = (web / "templates" / "postulacion.html").read_text(encoding="utf-8")
+    assert "proyectos_postulacion.js" in html and 'id="btn-reporte"' in html and 'id="paso-estado"' in html
 
 
 def test_inicio_publico_solo_cifras_agregadas(tmp_path, monkeypatch):

@@ -18,7 +18,10 @@ LIMPIO = "LIMPIO"
 HALLAZGO = "HALLAZGO"
 INDETERMINADO = "INDETERMINADO"
 
-_VEREDICTO_RE = re.compile(r"VEREDICTO\s*:?\s*\**\s*(LIMPIO|HALLAZGO|INDETERMINADO)", re.I)
+_VEREDICTO_RE = re.compile(
+    r"^\s*\**\s*VEREDICTO\s*:?\s*\**\s*(LIMPIO|HALLAZGO|INDETERMINADO)\b\**",
+    re.I | re.M,
+)
 
 INSTRUCCION_VEREDICTO = (
     "La PRIMERA línea de tu respuesta debe ser exactamente una de estas tres:\n"
@@ -93,15 +96,28 @@ def _log_error_ia(e, contenido):
 
 def con_llm(model, contenido):
     """Pide el análisis al LLM (texto, o lista de partes con imagen/PDF) y garantiza
-    que empiece con la línea de veredicto."""
+    que empiece con la línea de veredicto. No muta `contenido` in-place."""
     if isinstance(contenido, str):
-        contenido = contenido + "\n\n" + INSTRUCCION_VEREDICTO
+        payload = contenido + "\n\n" + INSTRUCCION_VEREDICTO
+    elif isinstance(contenido, list) and contenido:
+        payload = list(contenido)
+        primero = payload[0]
+        if isinstance(primero, str):
+            payload[0] = primero + "\n\n" + INSTRUCCION_VEREDICTO
+        elif isinstance(primero, dict) and isinstance(primero.get("parts"), list) and primero["parts"]:
+            partes = list(primero["parts"])
+            p0 = partes[0]
+            if isinstance(p0, dict) and "text" in p0:
+                partes[0] = {**p0, "text": p0["text"] + "\n\n" + INSTRUCCION_VEREDICTO}
+            elif isinstance(p0, str):
+                partes[0] = p0 + "\n\n" + INSTRUCCION_VEREDICTO
+            payload[0] = {**primero, "parts": partes}
     else:
-        contenido[0]["parts"][0]["text"] += "\n\n" + INSTRUCCION_VEREDICTO
+        payload = contenido
     try:
-        return asegurar(model.generate_content(contenido).text)
+        return asegurar(model.generate_content(payload).text)
     except Exception as e:
-        _log_error_ia(e, contenido)
+        _log_error_ia(e, payload)
         return formatear(INDETERMINADO, f"{ERROR_IA}: {e}")
 
 

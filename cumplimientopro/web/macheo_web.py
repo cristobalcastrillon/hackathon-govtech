@@ -24,7 +24,10 @@ import threading
 import time
 from pathlib import Path
 
-import inicio_web
+try:
+    from . import inicio_web
+except ImportError:
+    import inicio_web
 from flask import jsonify
 
 from backend.services import macheo as mc
@@ -32,6 +35,36 @@ from backend.services import proveedores_secop as ps
 from backend.services.cupos_libro import GOBIERNO, NACION, PROVEEDOR, ErrorCupo
 
 RAIZ_REPO = Path(__file__).resolve().parents[2]
+# Lo único de RUES que sale por la API: con Croma, RUES también trae representantes legales
+# (nombres y documentos), que no se muestran ni se guardan aquí.
+CAMPOS_RUES_PUBLICOS = (
+    "estado_matricula",
+    "ultimo_ano_renovado",
+    "fecha_matricula",
+    "inscrito_proponente",
+    "ciiu",
+    "camara_comercio",
+    "organizacion_juridica",
+    "fuente",
+)
+
+
+def rues_publico(rues: dict | None) -> dict | None:
+    return {k: rues.get(k) for k in CAMPOS_RUES_PUBLICOS if k in rues} if isinstance(rues, dict) else None
+
+
+def financiero_libro(fin: dict) -> dict:
+    """Lo que queda en el libro de la capacidad financiera: indicadores, tope y el hash de las cifras."""
+    return {
+        "verificado": fin["verificado"],
+        "apto": fin["apto"],
+        "ano": fin.get("ano"),
+        "endeudamiento": fin.get("endeudamiento"),
+        "rentabilidad_patrimonio": fin.get("rentabilidad_patrimonio"),
+        "capacidad": fin["capacidad"],
+        "segmento": (fin.get("segmento") or {}).get("id"),
+        "hash": fin.get("hash"),
+    }
 
 
 class Servicio:
@@ -50,34 +83,60 @@ class Servicio:
         self._candado = threading.Lock()
 
     def afinidad(self) -> mc.Afinidad:
-        if self._afinidad is None:
-            try:
-                self._afinidad = mc.Afinidad(json.loads(self.ruta_afinidad.read_text(encoding="utf-8")))
-            except (OSError, ValueError):
-                self._afinidad = mc.Afinidad(None)
-        return self._afinidad
+        with self._candado:
+            if self._afinidad is None:
+                try:
+                    self._afinidad = mc.Afinidad(json.loads(self.ruta_afinidad.read_text(encoding="utf-8")))
+                except (OSError, ValueError):
+                    self._afinidad = mc.Afinidad(None)
+            return self._afinidad
 
     def modelo(self) -> mc.Modelo:
         proyectos = list(self.obtener().estado()["proyectos"].values())
         firma = hashlib.sha256(
             json.dumps(
                 sorted(
-                    (p["proyecto_id"], p.get("rubro_id"), bool(p.get("abierto")), p.get("unspsc")) for p in proyectos
-                )
-            ).encode()
+                    (
+                        p["proyecto_id"],
+                        p.get("rubro_id"),
+                        bool(p.get("abierto")),
+                        p.get("unspsc"),
+                        p.get("precio_base"),
+                        p.get("descripcion"),
+                        p.get("tipo_contrato"),
+                        p.get("municipio_nombre"),
+                        p.get("ciudad"),
+                        p.get("departamento"),
+                        p.get("entidad"),
+                        p.get("referencia"),
+                        p.get("url"),
+                    )
+                    for p in proyectos
+                ),
+                ensure_ascii=False,
+            ).encode("utf-8")
         ).hexdigest()
+        afinidad = self.afinidad()
         with self._candado:
             if self._modelo[0] != firma:
-                self._modelo = (firma, mc.Modelo([dict(p) for p in proyectos], self.afinidad()))
+                self._modelo = (firma, mc.Modelo([dict(p) for p in proyectos], afinidad))
             return self._modelo[1]
 
     def abiertos(self, nit: str, forzar: bool = False) -> dict:
+        ahora = time.time()
         with self._candado:
             guardado = self._abiertos.get(nit)
-        if guardado and not forzar and time.time() - guardado[0] < self.ttl and not guardado[1].get("errores"):
+        if guardado and not forzar and ahora - guardado[0] < self.ttl and not guardado[1].get("errores"):
             return guardado[1]
         datos = self.datos_abiertos(nit)
         with self._candado:
+            if len(self._abiertos) >= 500:
+                expirados = [k for k, (ts, _) in self._abiertos.items() if ahora - ts >= self.ttl]
+                for k in expirados:
+                    del self._abiertos[k]
+                if len(self._abiertos) >= 500:
+                    mas_viejo = min(self._abiertos, key=lambda k: self._abiertos[k][0])
+                    del self._abiertos[mas_viejo]
             self._abiertos[nit] = (time.time(), datos)
         return datos
 
@@ -102,6 +161,7 @@ class Servicio:
                     "capacidad": perfil["capacidad"],
                     "evidence_hash": dd.get("evidence_hash"),
                     "version_reglas": mc.VERSION_REGLAS,
+                    "financiero": financiero_libro(perfil["financiero"]),
                 },
                 usuario,
             )
@@ -138,7 +198,7 @@ class Servicio:
             "datos_abiertos": {
                 "consultado": abiertos.get("consultado"),
                 "errores": abiertos.get("errores"),
-                "rues": abiertos.get("rues"),
+                "rues": rues_publico(abiertos.get("rues")),
                 "registro_secop": abiertos.get("registro_secop"),
                 "sanciones": abiertos.get("sanciones") or [],
             },
@@ -147,6 +207,66 @@ class Servicio:
             "parametros": {**mc.PARAMETROS, "version_reglas": mc.VERSION_REGLAS},
             "afinidad_fuente": modelo.afinidad.fuente,
         }
+
+    def lista(self, post: dict, consulta: dict | None) -> dict:
+        """Lo que ve la empresa en su postulación: su validación y, si quedó habilitada, todos los procesos."""
+        ev = self.evaluar(post, consulta)
+        modelo = self.modelo()
+        dd, puerta, perfil = ev["diligencia"], ev["puerta"], ev["perfil"]
+        validado = dd["estado"] == "TERMINADA" and puerta["habilitado"]
+        estado = "VALIDADO" if validado else "BLOQUEADO" if puerta["semaforo"] == mc.HARD else "PENDIENTE"
+        libro = ev["libro"] or {}
+        datos = mc.listado(
+            perfil,
+            puerta if validado else {**puerta, "habilitado": False},
+            modelo,
+            set(libro.get("postulaciones") or []),
+        )
+        rues = ev["abiertos"].get("rues")
+        exp = perfil["experiencia"]
+        return {
+            "estado": estado,
+            "validacion": {
+                **{k: puerta[k] for k in ("semaforo", "riesgo", "requiere_aval", "hallazgos")},
+                "camara": {
+                    **{
+                        k: rues.get(k)
+                        for k in ("estado_matricula", "ultimo_ano_renovado", "fecha_matricula", "inscrito_proponente")
+                    },
+                    "ciiu": perfil["ciiu"],
+                    "ciiu_secciones": perfil["ciiu_secciones"],
+                }
+                if rues
+                else None,
+                "camara_error": "rues" in (ev["abiertos"].get("errores") or {}),
+                "financiero": perfil["financiero"],
+                "secop": {
+                    "contratos": exp["contratos"],
+                    "mayor_contrato": exp["mayor_contrato"],
+                    "capacidad": perfil["capacidad"],
+                    "empresa_nueva": perfil["empresa_nueva"],
+                },
+                "libro": {"seq": libro["evaluado"]["seq"], "evidence_hash": libro.get("evidence_hash")}
+                if libro.get("evaluado")
+                else None,
+            },
+            **datos,
+            "umbral": mc.PARAMETROS["umbral_recomendacion"],
+            "pesos": mc.PARAMETROS["pesos"],
+            "reglas_financieras": mc.PARAMETROS["financiero"],
+            "version_reglas": mc.VERSION_REGLAS,
+        }
+
+    def porque(self, post: dict, consulta: dict | None, proyecto_id: str) -> dict:
+        """El porqué de un proceso para esta empresa: cada similitud en palabras y lo que le impide tomarlo."""
+        ev = self.evaluar(post, consulta)
+        modelo = self.modelo()
+        i = modelo.indice.get(proyecto_id)
+        if i is None:
+            raise ErrorCupo("NOT_FOUND", f"Proyecto desconocido: {proyecto_id}")
+        p, perfil = modelo.proyectos[i], ev["perfil"]
+        r = mc.puntuar(perfil, p, modelo, modelo.vector_texto(perfil["texto"]) if perfil["texto"] else None)
+        return {"proyecto_id": proyecto_id, **r, "motivos": mc.reglas_proyecto(perfil, p)}
 
 
 def agregar_rutas(
@@ -186,6 +306,22 @@ def agregar_rutas(
         if not post:
             raise ErrorCupo("NOT_FOUND", "Esta cuenta no tiene una postulación de proveedor")
         return jsonify(servicio.informe(post, consulta_de(post.get("job_id"))))
+
+    @bp.route("/api/macheo/yo/proyectos")
+    @login_required
+    def macheo_yo_proyectos():
+        post = proveedor_actual()
+        if not post:
+            raise ErrorCupo("NOT_FOUND", "Esta cuenta no tiene una postulación de proveedor")
+        return jsonify(servicio.lista(post, consulta_de(post.get("job_id"))))
+
+    @bp.route("/api/macheo/yo/proyecto/<proyecto_id>")
+    @login_required
+    def macheo_yo_proyecto(proyecto_id):
+        post = proveedor_actual()
+        if not post:
+            raise ErrorCupo("NOT_FOUND", "Esta cuenta no tiene una postulación de proveedor")
+        return jsonify(servicio.porque(post, consulta_de(post.get("job_id")), proyecto_id))
 
     @bp.route("/api/macheo/postular", methods=["POST"])
     @login_required

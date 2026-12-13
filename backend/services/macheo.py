@@ -7,9 +7,14 @@ Tres pasos, en este orden:
    RUES no activa o sin renovar = HARD_BLOCK. Listas no vinculantes (PEP, OFAC, …),
    multas en SECOP, empresa creada cerca del sismo o sin registro en RUES =
    SOFT_ALERT_AUDIT: se recomienda, pero un auditor debe dar el aval.
-2. **Reglas por proyecto**: abierto; dentro de la capacidad probada del proveedor
-   (`capacidad_factor` × su mayor contrato, o `capacidad_piso` si no tiene historial);
-   las obras grandes exigen inscripción como proponente (RUP).
+2. **Reglas por proyecto**: abierto; dentro de su **capacidad financiera**, calculada con los
+   estados financieros que la empresa reporta a la Cámara de Comercio (RUES): patrimonio
+   positivo, índice de endeudamiento y rentabilidad del patrimonio (indicadores del RUP,
+   Decreto 1082 de 2015) y un patrimonio de al menos `patrimonio_min_fraccion` del precio
+   base. Sin estados financieros verificables no se puede postular a nada. Además, dentro
+   de la capacidad probada en SECOP (`capacidad_factor` × su mayor contrato, o
+   `capacidad_piso` si no tiene historial); las obras grandes exigen inscripción como
+   proponente (RUP). Los umbrales son parámetros de esta plataforma, a la vista de todos.
 3. **Puntaje 0–100**, suma ponderada de cuatro similitudes, cada una con su explicación:
    - actividad: qué familias UNSPSC contratan en la práctica las empresas con su CIIU
      (aprendido de contratos reales SECOP II × RUES, `data/demo/afinidad_ciiu_unspsc.json`);
@@ -30,14 +35,14 @@ import json
 import math
 import re
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from typing import ClassVar
 
 import numpy as np
 
 from backend.services import proyectos as pr
 
-VERSION_REGLAS = "macheo-2026-12-13.1"
+VERSION_REGLAS = "macheo-2026-12-13.2"
 FECHA_EVENTO = date(2026, 8, 10)
 
 PARAMETROS = {
@@ -48,12 +53,35 @@ PARAMETROS = {
     "rup_desde": 1_000_000_000,
     "empresa_nueva_dias": 90,
     "grupos": 14,
+    # Capacidad financiera (RUES). Cada entidad fija estos umbrales en su pliego; aquí son
+    # fijos para todo el sismo y se muestran a la empresa junto con su resultado.
+    "financiero": {
+        "patrimonio_min_fraccion": 0.5,  # el patrimonio debe ser al menos la mitad del precio base
+        "endeudamiento_max": 0.70,  # pasivo total / activo total
+        "rentabilidad_min": 0.0,  # utilidad / patrimonio: sin pérdidas
+        "antiguedad_max_anos": 2,  # estados financieros más viejos no cuentan
+    },
 }
+
+# Segmentos financieros: tamaño de un proceso por su precio base (pesos COP). Una empresa
+# alcanza los segmentos que cubre su capacidad financiera.
+SEGMENTOS = (
+    ("S1", "Hasta $50 millones", 50_000_000),
+    ("S2", "De $50 a $200 millones", 200_000_000),
+    ("S3", "De $200 a $1.000 millones", 1_000_000_000),
+    ("S4", "De $1.000 a $5.000 millones", 5_000_000_000),
+    ("S5", "Más de $5.000 millones", None),
+)
+# Los procesos sin precio base publicado en SECOP II van aparte: a ellos no se les puede
+# medir el tope, así que solo se exige que la empresa sea financieramente apta.
+SIN_PRECIO = ("SP", "Sin precio base publicado")
+CIFRAS_FINANCIERAS = ("ano", "activos", "pasivos", "patrimonio", "ingresos", "utilidad")
 
 # Mismo criterio que el adaptador de listas de B3 (backend/services/restrictive_lists.py,
 # rama feat/vendors): ONU, SIRI (Procuraduría) y Contraloría son vinculantes.
 LISTAS_VINCULANTES = {"onu": "ONU", "procuraduria": "SIRI", "contraloria": "CONTRALORIA"}
 HIT = {"coincidencia", "coincidencia_nombre"}
+ESTADOS_EN_CURSO = {"pending", "running", "queued"}
 
 PASS, SOFT, HARD, PENDIENTE = "PASS", "SOFT_ALERT_AUDIT", "HARD_BLOCK", "PENDIENTE"
 RIESGO = {PASS: "BAJO", SOFT: "MEDIO", HARD: "ALTO"}
@@ -103,10 +131,13 @@ def debida_diligencia(consulta: dict | None) -> dict:
     """
     if not consulta:
         return {"estado": "SIN_CONSULTA"}
-    if consulta.get("status") != "done":
-        return {"estado": "EN_CURSO", "status": consulta.get("status")}
+    status = consulta.get("status")
+    if status in ESTADOS_EN_CURSO:
+        return {"estado": "EN_CURSO", "status": status}
+    if status != "done":
+        return {"estado": "ERROR", "status": status}
     resultados = consulta.get("resultados") or []
-    vinculantes_hit, no_vinculantes_hit, sin_consultar = set(), set(), set()
+    vinculantes_hit, no_vinculantes_hit, sin_consultar, consultadas = set(), set(), set(), set()
     conteo: Counter = Counter()
     for r in resultados:
         lista, estado = str(r.get("lista_id") or ""), r.get("estado")
@@ -114,21 +145,176 @@ def debida_diligencia(consulta: dict | None) -> dict:
         sujeto = "empresa" if r.get("es_empresa") else "representante"
         if estado in HIT:
             (vinculantes_hit if lista in LISTAS_VINCULANTES else no_vinculantes_hit).add(f"{lista}:{sujeto}")
-        elif lista in LISTAS_VINCULANTES and estado == "no_consultada":
-            sin_consultar.add(lista)
+            if lista in LISTAS_VINCULANTES:
+                consultadas.add(lista)
+        elif lista in LISTAS_VINCULANTES:
+            if estado == "limpio":
+                consultadas.add(lista)
+            elif estado == "no_consultada" or not estado:
+                sin_consultar.add(lista)
+    faltantes = sorted(set(LISTAS_VINCULANTES) - consultadas - sin_consultar)
     evidencia = sorted(
         (str(r.get("lista_id")), str(r.get("estado")), int(r.get("encontrados") or 0), bool(r.get("es_empresa")))
         for r in resultados
     )
     return {
         "estado": "TERMINADA",
+        "financieros_rues": financieros_consulta(consulta),
         "vinculante_hit": bool(vinculantes_hit),
         "vinculantes": sorted(vinculantes_hit),
         "no_vinculantes": sorted(no_vinculantes_hit),
         "vinculantes_sin_consultar": sorted(sin_consultar),
+        "vinculantes_faltantes": faltantes,
         "listas": dict(sorted(conteo.items())),
         "evidence_hash": hashlib.sha256(json.dumps(evidencia, separators=(",", ":")).encode()).hexdigest(),
     }
+
+
+def _numero(v) -> int | None:
+    if v in (None, "") or isinstance(v, bool):
+        return None
+    try:
+        f = float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+    return round(f) if math.isfinite(f) else None
+
+
+def _limpiar_financieros(fin) -> dict | None:
+    """Solo las cifras de la empresa (persona jurídica), como enteros en pesos."""
+    if not isinstance(fin, dict):
+        return None
+    out = {k: _numero(fin.get(k)) for k in CIFRAS_FINANCIERAS}
+    return out if any(out[k] is not None for k in ("activos", "pasivos", "patrimonio")) else None
+
+
+def financieros_consulta(consulta: dict | None) -> dict | None:
+    """Estados financieros que trajo la consulta de RUES por Croma dentro de la verificación."""
+    for r in (consulta or {}).get("resultados") or []:
+        if not isinstance(r, dict) or r.get("lista_id") != "rues_croma":
+            continue
+        candidatos = [(r.get("rues") or {}).get("financieros") if isinstance(r.get("rues"), dict) else None]
+        candidatos += [x.get("financieros") for x in r.get("registros") or [] if isinstance(x, dict)]
+        for fin in candidatos:
+            limpio = _limpiar_financieros(fin)
+            if limpio:
+                return limpio
+    return None
+
+
+def segmento(valor) -> dict | None:
+    """Segmento financiero de un valor en pesos (precio base de un proceso o capacidad de una empresa)."""
+    v = _numero(valor)
+    if not v or v <= 0:
+        return None
+    for sid, nombre, hasta in SEGMENTOS:
+        if hasta is None or v <= hasta:
+            return {"id": sid, "nombre": nombre}
+    return None
+
+
+def _pesos(v: int) -> str:
+    return f"${v:,}".replace(",", ".")
+
+
+def financiero(rues: dict | None, diligencia: dict, hoy: date | None = None) -> dict:
+    """Capacidad financiera con los estados financieros reportados a la Cámara de Comercio (RUES).
+
+    Indicadores del RUP: patrimonio, índice de endeudamiento (pasivo / activo) y rentabilidad
+    del patrimonio (utilidad / patrimonio). Si cumple, puede tomar procesos cuyo precio base
+    no pase de patrimonio / `patrimonio_min_fraccion`. Cada indicador dice su valor, su regla
+    y si cumple; `hash` es el SHA-256 de las cifras usadas, para verificarlas después.
+    """
+    hoy = hoy or date.today()
+    p = PARAMETROS["financiero"]
+    fin, fuente = None, None
+    if isinstance(rues, dict) and _limpiar_financieros(rues.get("financieros")):
+        fin, fuente = _limpiar_financieros(rues.get("financieros")), "RUES (Cámara de Comercio) por Croma"
+    elif (diligencia or {}).get("financieros_rues"):
+        fin, fuente = diligencia["financieros_rues"], "RUES (Cámara de Comercio) por Croma, en la verificación"
+    base = {
+        "verificado": False,
+        "apto": False,
+        "capacidad": 0,
+        "segmento": None,
+        "fuente": fuente,
+        "indicadores": [],
+        "hash": None,
+        "endeudamiento": None,
+        "rentabilidad_patrimonio": None,
+        **{k: (fin or {}).get(k) for k in CIFRAS_FINANCIERAS},
+    }
+    if not fin:
+        return {**base, "motivo": "La Cámara de Comercio (RUES) no reporta estados financieros de la empresa."}
+    base["hash"] = hashlib.sha256(
+        json.dumps({k: fin.get(k) for k in CIFRAS_FINANCIERAS}, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    ano, desde = fin.get("ano"), hoy.year - p["antiguedad_max_anos"]
+    if ano and ano < desde:
+        return {**base, "motivo": f"Los estados financieros reportados son de {ano}; se exigen de {desde} en adelante."}
+
+    activos, pasivos, patrimonio, utilidad = (fin.get(k) for k in ("activos", "pasivos", "patrimonio", "utilidad"))
+    if patrimonio is None and activos is not None and pasivos is not None:
+        patrimonio = activos - pasivos
+    endeudamiento = round(pasivos / activos, 4) if activos and activos > 0 and pasivos is not None else None
+    rentabilidad = round(utilidad / patrimonio, 4) if utilidad is not None and patrimonio and patrimonio > 0 else None
+    tope_end, tope_rent = p["endeudamiento_max"], p["rentabilidad_min"]
+    indicadores = [
+        {
+            "clave": "patrimonio",
+            "nombre": "Patrimonio",
+            "valor": patrimonio,
+            "regla": "mayor que $0",
+            "requerido": True,
+            "cumple": None if patrimonio is None else patrimonio > 0,
+            "detalle": "RUES no reporta el patrimonio"
+            if patrimonio is None
+            else f"patrimonio de {_pesos(patrimonio)}" + ("" if patrimonio > 0 else " (negativo o en cero)"),
+        },
+        {
+            "clave": "endeudamiento",
+            "nombre": "Índice de endeudamiento",
+            "valor": endeudamiento,
+            "regla": f"pasivo / activo de {tope_end:.0%} o menos",
+            "requerido": True,
+            "cumple": None if endeudamiento is None else endeudamiento <= tope_end,
+            "detalle": "RUES no reporta activos y pasivos para calcularlo"
+            if endeudamiento is None
+            else f"endeudamiento de {endeudamiento:.0%}"
+            + ("" if endeudamiento <= tope_end else f" (máximo {tope_end:.0%})"),
+        },
+        {
+            "clave": "rentabilidad_patrimonio",
+            "nombre": "Rentabilidad del patrimonio",
+            "valor": rentabilidad,
+            "regla": f"utilidad / patrimonio de {tope_rent:.0%} o más (sin pérdidas)",
+            "requerido": False,
+            "cumple": None if rentabilidad is None else rentabilidad >= tope_rent,
+            "detalle": "RUES no reporta la utilidad: no se evaluó"
+            if rentabilidad is None
+            else f"rentabilidad del patrimonio de {rentabilidad:.1%}"
+            + ("" if rentabilidad >= tope_rent else " (reporta pérdidas)"),
+        },
+    ]
+    apto = all(i["cumple"] is True for i in indicadores if i["requerido"]) and not any(
+        i["cumple"] is False for i in indicadores
+    )
+    capacidad = int(patrimonio / p["patrimonio_min_fraccion"]) if apto else 0
+    resultado = {
+        **base,
+        "patrimonio": patrimonio,
+        "verificado": True,
+        "apto": apto,
+        "endeudamiento": endeudamiento,
+        "rentabilidad_patrimonio": rentabilidad,
+        "indicadores": indicadores,
+        "capacidad": capacidad,
+        "segmento": segmento(capacidad),
+    }
+    if not apto:
+        fallas = [i["detalle"] for i in indicadores if i["cumple"] is False or (i["requerido"] and i["cumple"] is None)]
+        resultado["motivo"] = "No cumple los indicadores financieros: " + "; ".join(fallas) + "."
+    return resultado
 
 
 def compuertas(diligencia: dict, abiertos: dict, hoy: date | None = None) -> dict:
@@ -144,13 +330,28 @@ def compuertas(diligencia: dict, abiertos: dict, hoy: date | None = None) -> dic
         hallazgo("DD_PENDIENTE", PENDIENTE, "Falta enviar la postulación para consultar las listas restrictivas.")
     elif est == "EN_CURSO":
         hallazgo("DD_PENDIENTE", PENDIENTE, "La consulta de listas restrictivas está en curso.")
+    elif est != "TERMINADA":
+        hallazgo(
+            "DD_ERROR",
+            PENDIENTE,
+            "La consulta de listas restrictivas terminó con error y no pudo verificarse: repita la consulta.",
+        )
     else:
         if diligencia.get("vinculante_hit"):
             nombres = sorted({LISTAS_VINCULANTES[x.split(":")[0]] for x in diligencia["vinculantes"]})
             hallazgo("LISTA_VINCULANTE", HARD, f"Coincidencia en lista vinculante: {', '.join(nombres)}.")
-        if diligencia.get("vinculantes_sin_consultar"):
-            nombres = sorted(LISTAS_VINCULANTES[x] for x in diligencia["vinculantes_sin_consultar"])
+        incompletas = sorted(
+            set(diligencia.get("vinculantes_sin_consultar") or []) | set(diligencia.get("vinculantes_faltantes") or [])
+        )
+        if incompletas:
+            nombres = sorted(LISTAS_VINCULANTES[x] for x in incompletas if x in LISTAS_VINCULANTES)
             hallazgo("DD_INCOMPLETA", PENDIENTE, f"No se pudo consultar {', '.join(nombres)}: repita la consulta.")
+        elif not diligencia.get("listas"):
+            hallazgo(
+                "DD_INCOMPLETA",
+                PENDIENTE,
+                "La consulta de listas restrictivas no devolvió resultados verificables: repita la consulta.",
+            )
         if diligencia.get("no_vinculantes"):
             listas = sorted({x.split(":")[0] for x in diligencia["no_vinculantes"]})
             hallazgo(
@@ -174,15 +375,21 @@ def compuertas(diligencia: dict, abiertos: dict, hoy: date | None = None) -> dic
                 HARD,
                 f"Matrícula mercantil {str(rues.get('estado_matricula') or 'sin estado').lower()}.",
             )
-        renovado = rues.get("ultimo_ano_renovado") or 0
-        if renovado and renovado < hoy.year - 1:
-            hallazgo("RUES_SIN_RENOVAR", HARD, f"La matrícula no se renueva desde {renovado}.")
+        renovado = rues.get("ultimo_ano_renovado")
+        try:
+            renovado_int = int(renovado) if renovado not in (None, "") and not isinstance(renovado, bool) else 0
+        except (TypeError, ValueError):
+            renovado_int = 0
+        if renovado_int <= 0:
+            hallazgo("RUES_SIN_RENOVAR", HARD, "La matrícula no registra año de renovación en RUES.")
+        elif renovado_int < hoy.year - 1:
+            hallazgo("RUES_SIN_RENOVAR", HARD, f"La matrícula no se renueva desde {renovado_int}.")
         fm = _fecha(rues.get("fecha_matricula"))
-        if fm and abs((fm - FECHA_EVENTO).days) <= PARAMETROS["empresa_nueva_dias"]:
+        if fm and fm >= FECHA_EVENTO - timedelta(days=PARAMETROS["empresa_nueva_dias"]):
             hallazgo(
                 "EMPRESA_NUEVA",
                 SOFT,
-                f"Matriculada el {fm.isoformat()}, cerca del sismo: solo proyectos pequeños y con aval.",
+                f"Matriculada el {fm.isoformat()}, cerca o después del sismo: solo proyectos pequeños y con aval.",
             )
     sanciones = abiertos.get("sanciones") or []
     if sanciones:
@@ -240,6 +447,7 @@ def perfil(postulacion: dict, abiertos: dict, diligencia: dict, hoy: date | None
         "municipios": ubic,
         "capacidad": _capacidad(max(valores) if valores else 0, nueva),
         "empresa_nueva": nueva,
+        "financiero": financiero(rues, diligencia, hoy),
         "texto": " ".join(
             [postulacion.get("objeto_social") or ""] * 2 + [c.get("objeto") or "" for c in contratos[:40]]
         ).strip(),
@@ -355,7 +563,9 @@ class Modelo:
         docs = [Counter(tokens(p.get("descripcion") or "")) for p in self.proyectos]
         df = Counter(t for d in docs for t in d)
         n = max(len(docs), 1)
-        self.vocab = {t: i for i, t in enumerate(sorted(t for t, c in df.items() if c >= 2 and c <= 0.6 * n))}
+        min_df = 2 if n >= 4 else 1
+        max_df = 0.6 * n if n >= 4 else n
+        self.vocab = {t: i for i, t in enumerate(sorted(t for t, c in df.items() if min_df <= c <= max_df))}
         self.idf = np.zeros(len(self.vocab), dtype=np.float32)
         for t, i in self.vocab.items():
             self.idf[i] = math.log((1 + n) / (1 + df[t])) + 1
@@ -445,13 +655,30 @@ def reglas_proyecto(perfil_: dict, p: dict) -> list[dict]:
     if not p.get("abierto"):
         motivos.append({"codigo": "PROYECTO_CERRADO", "mensaje": "El proceso no está recibiendo ofertas."})
     precio = int(p.get("precio_base") or 0)
+    fin = perfil_.get("financiero")
+    if fin is not None:
+        if not fin["verificado"]:
+            motivos.append(
+                {"codigo": "SIN_FINANCIEROS", "mensaje": "Sin estados financieros verificables. " + fin["motivo"]}
+            )
+        elif not fin["apto"]:
+            motivos.append({"codigo": "FINANCIERO", "mensaje": fin["motivo"]})
+        elif precio and precio > fin["capacidad"]:
+            fraccion = PARAMETROS["financiero"]["patrimonio_min_fraccion"]
+            motivos.append(
+                {
+                    "codigo": "PATRIMONIO",
+                    "mensaje": f"Precio base {_pesos(precio)} sobre su capacidad financiera: su patrimonio "
+                    f"({_pesos(fin['patrimonio'])}) alcanza para procesos de hasta {_pesos(fin['capacidad'])} "
+                    f"(el patrimonio debe ser al menos el {fraccion:.0%} del precio base).",
+                }
+            )
     if precio and precio > perfil_["capacidad"]:
         motivos.append(
             {
                 "codigo": "CAPACIDAD",
-                "mensaje": f"Precio base ${precio:,} sobre su capacidad probada (${perfil_['capacidad']:,}).".replace(
-                    ",", "."
-                ),
+                "mensaje": f"Precio base {_pesos(precio)} sobre su capacidad probada en SECOP "
+                f"({_pesos(perfil_['capacidad'])}).",
             }
         )
     if (
@@ -592,6 +819,78 @@ def recomendar(perfil_: dict, puerta: dict, modelo: Modelo, limite: int = 30, po
     }
 
 
+def listado(perfil_: dict, puerta: dict, modelo: Modelo, postulados: set[str] | frozenset = frozenset()) -> dict:
+    """Todos los procesos abiertos para un proveedor habilitado, del que más le encaja al que menos.
+
+    A diferencia de `recomendar`, no corta por umbral ni por cantidad: cada fila dice su puntaje,
+    sus cuatro similitudes (0–100) y, si no puede tomarlo, por qué. El porqué en palabras de cada
+    similitud sale de `puntuar` cuando se abre un proceso. Sin habilitar, la lista va vacía.
+    """
+    cerrados = sum(1 for p in modelo.proyectos if not p.get("abierto"))
+    if not puerta["habilitado"]:
+        return {"proyectos": [], "grupos": [], "segmentos": [], "cerrados": cerrados}
+    v = modelo.vector_texto(perfil_["texto"]) if perfil_["texto"] else None
+    umbral = PARAMETROS["umbral_recomendacion"]
+    filas = []
+    for p in modelo.proyectos:
+        if not p.get("abierto"):
+            continue
+        r = puntuar(perfil_, p, modelo, v)
+        motivos = [m["mensaje"] for m in reglas_proyecto(perfil_, p)]
+        resumen = _resumen_proyecto(p, modelo)
+        resumen["descripcion"] = (resumen["descripcion"] or "")[:220]
+        filas.append(
+            {
+                **{k: resumen[k] for k in resumen if k not in ("tipo_contrato", "unspsc", "familia")},
+                "puntaje": r["puntaje"],
+                "similitudes": {k: round(c["s"] * 100) for k, c in r["componentes"].items() if c},
+                "motivos": motivos,
+                "recomendado": r["puntaje"] >= umbral and not motivos,
+                "postulado": p["proyecto_id"] in postulados,
+                "segmento": (segmento(p.get("precio_base")) or {}).get("id") or SIN_PRECIO[0],
+            }
+        )
+    filas.sort(key=lambda x: (-x["puntaje"], -int(x["precio_base"] or 0), x["proyecto_id"]))
+    por_grupo: dict[str, list[dict]] = defaultdict(list)
+    for f in filas:
+        por_grupo[f["grupo_id"]].append(f)
+    grupos = []
+    for g in modelo.grupos:
+        fs = por_grupo.get(g["grupo_id"])
+        if fs:
+            mejores = [f["puntaje"] for f in fs[:5]]
+            grupos.append(
+                {
+                    **{k: g[k] for k in ("grupo_id", "nombre", "terminos", "familia_nombre")},
+                    "abiertos": len(fs),
+                    "afinidad": round(sum(mejores) / len(mejores)),
+                    "recomendados": sum(1 for f in fs if f["recomendado"]),
+                }
+            )
+    grupos.sort(key=lambda g: -g["afinidad"])
+    # Segmentos financieros: cuántos procesos hay de cada tamaño y cuántos puede tomar.
+    fin = perfil_.get("financiero") or {}
+    alcance = (fin.get("segmento") or {}).get("id") if fin.get("apto") else None
+    orden = [sid for sid, _, _ in SEGMENTOS]
+    segmentos = []
+    for sid, nombre, hasta in (*SEGMENTOS, (*SIN_PRECIO, None)):
+        fs = [f for f in filas if f["segmento"] == sid]
+        if fs:
+            segmentos.append(
+                {
+                    "id": sid,
+                    "nombre": nombre,
+                    "hasta": hasta,
+                    "abiertos": len(fs),
+                    "aptos": sum(1 for f in fs if not f["motivos"]),
+                    "alcanza": bool(fin.get("apto"))
+                    if sid == SIN_PRECIO[0]
+                    else alcance is not None and orden.index(sid) <= orden.index(alcance),
+                }
+            )
+    return {"proyectos": filas, "grupos": grupos, "segmentos": segmentos, "cerrados": cerrados}
+
+
 def candidatos(p: dict, perfiles: list[tuple[dict, dict]], modelo: Modelo) -> list[dict]:
     """Proveedores habilitados que encajan con un proyecto, del mejor al peor."""
     out = []
@@ -635,4 +934,9 @@ def _resumen_proyecto(p: dict, modelo: Modelo) -> dict:
 
 def _fecha(v) -> date | None:
     m = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(v or ""))
-    return date(int(m[1]), int(m[2]), int(m[3])) if m else None
+    if not m:
+        return None
+    try:
+        return date(int(m[1]), int(m[2]), int(m[3]))
+    except ValueError:
+        return None

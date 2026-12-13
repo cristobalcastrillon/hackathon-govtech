@@ -1,3 +1,5 @@
+import sys
+import tempfile
 import uuid
 import time
 import os
@@ -43,7 +45,7 @@ def resolver_recaptcha_2captcha(page, twocaptcha_api_key: str) -> bool:
 
         # ── 2. Enviar tarea a 2Captcha ────────────────────────────────
         r = requests.post(
-            "http://2captcha.com/in.php",
+            "https://2captcha.com/in.php",
             data={
                 "key": twocaptcha_api_key,
                 "method": "userrecaptcha",
@@ -66,7 +68,7 @@ def resolver_recaptcha_2captcha(page, twocaptcha_api_key: str) -> bool:
         for _ in range(40):
             time.sleep(3)
             poll = requests.get(
-                "http://2captcha.com/res.php",
+                "https://2captcha.com/res.php",
                 params={"key": twocaptcha_api_key, "action": "get",
                         "id": captcha_id, "json": 1},
                 timeout=15,
@@ -152,10 +154,11 @@ def _intentar_contraloria(tipo_id_codigo: str, numero_documento: str) -> dict:
     url = "https://cfiscal.contraloria.gov.co/certificados/certificadopersonanatural.aspx"
     pw = sync_playwright().start()
     try:
-        browser = pw.chromium.launch(headless=True)
+        browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
         context = browser.new_context(
             viewport={'width': 1280, 'height': 800},
-            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            ignore_https_errors=True,
         )
         page = context.new_page()
 
@@ -190,7 +193,9 @@ def _intentar_contraloria(tipo_id_codigo: str, numero_documento: str) -> dict:
 
         time.sleep(3)
 
-        pdf_tmp = f"/tmp/contraloria_{numero_documento}_{ts}.pdf"
+        _tmp_f = tempfile.NamedTemporaryFile(prefix="contraloria_", suffix=".pdf", delete=False)
+        pdf_tmp = _tmp_f.name
+        _tmp_f.close()
         _analisis = ""
 
         try:
@@ -251,17 +256,18 @@ def _intentar_contraloria(tipo_id_codigo: str, numero_documento: str) -> dict:
                     pass
 
             _analisis = analizar_pdf(pdf_tmp, numero_documento)
-            try:
-                Path(pdf_tmp).unlink()
-            except Exception:
-                pass
 
         except Exception as err:
-            _analisis = f"Error al generar certificado: {err}"
+            _analisis = vd.formatear(vd.INDETERMINADO, f"Error al generar certificado: {err}")
             print(f"   ❌ Error descarga: {err}")
             try:
                 page.screenshot(path=screenshot_path, full_page=True)
                 screenshot_url = f"/static/screenshots/{fname}"
+            except Exception:
+                pass
+        finally:
+            try:
+                Path(pdf_tmp).unlink(missing_ok=True)
             except Exception:
                 pass
 

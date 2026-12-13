@@ -24,12 +24,12 @@ function porQue(r) {
 function pintarDiligencia(d) {
   const p = d.puerta;
   const dd = d.diligencia;
-  const listas = dd.listas ? Object.entries(dd.listas).map(([k, n]) => `${n} ${esc(k.replace("_", " "))}`).join(" · ") : "";
+  const listas = dd.listas ? Object.entries(dd.listas).map(([k, n]) => `${n} ${esc(k.replaceAll("_", " "))}`).join(" · ") : "";
   const hall = p.hallazgos.length
     ? `<ul class="porque">${p.hallazgos.map((h) => `<li>${chipSemaforo(h.nivel)} ${esc(h.mensaje)}</li>`).join("")}</ul>`
     : '<p class="muted">Sin hallazgos.</p>';
   const libro = d.libro
-    ? `Registrada en el libro (evento ${NUM(0).format(d.libro.evaluado.seq)}, ${esc(fecha(d.libro.evaluado.creado))}) <span class="hash">evidencia sha256 ${esc(String(d.libro.evidence_hash || "").slice(0, 12))}…</span>`
+    ? `Registrada en la actividad (evento ${NUM(0).format(d.libro.evaluado.seq)}, ${esc(fecha(d.libro.evaluado.creado))}) <span class="hash">evidencia sha256 ${esc(String(d.libro.evidence_hash || "").slice(0, 12))}…</span>`
     : "Aún no está en la actividad: se registra cuando termina la consulta de listas.";
   $("dd").innerHTML = `
     <div style="margin-bottom:8px">${chipSemaforo(p.semaforo)} ${p.riesgo ? `<span class="chip r-${esc(p.riesgo)}">Riesgo ${esc(p.riesgo.toLowerCase())}</span>` : ""}
@@ -37,6 +37,16 @@ function pintarDiligencia(d) {
     ${hall}
     ${listas ? `<p class="muted" style="margin-top:8px">Listas consultadas: ${listas}</p>` : ""}
     <p class="muted" style="margin-top:6px;font-size:12px">${libro}</p>`;
+}
+
+function textoFinanciero(f) {
+  if (!f) return '<span class="muted">sin evaluar</span>';
+  if (!f.verificado) return `<span class="baja">sin estados financieros verificables</span> <span class="muted">· ${esc(f.motivo || "")}</span>`;
+  const ind = f.indicadores.map((i) => `${i.cumple === true ? "✓" : i.cumple === false ? "✗" : "–"} ${esc(i.nombre.toLowerCase())}`).join(" · ");
+  const cifras = `patrimonio ${plata(f.patrimonio)} · endeudamiento ${f.endeudamiento === null ? "—" : Math.round(f.endeudamiento * 100) + " %"}${f.ano ? ` · año ${esc(f.ano)}` : ""}`;
+  return f.apto
+    ? `procesos de hasta <b>${plata(f.capacidad)}</b> <span class="muted">· ${cifras} · ${ind} · ${esc(f.fuente || "")}</span>`
+    : `<span class="baja">no apta: ${esc(f.motivo || "")}</span> <span class="muted">· ${cifras}</span>`;
 }
 
 function pintarPerfil(d) {
@@ -47,10 +57,20 @@ function pintarPerfil(d) {
     ? pf.familias.map((f) => `<li>${esc(f.nombre || "Familia " + f.familia)} <span class="muted">(${esc(f.familia)}) · ${NUM(0).format(f.contratos)} contrato(s)</span></li>`).join("")
     : '<li class="muted">Sin contratos en SECOP II.</li>';
   const errores = Object.keys(d.datos_abiertos.errores || {});
+  const ruesTexto = rues
+    ? [
+        `matrícula ${esc((rues.estado_matricula || "sin estado").toLowerCase())}`,
+        rues.ultimo_ano_renovado ? `renovada en ${esc(rues.ultimo_ano_renovado)}` : "sin año de renovación",
+        rues.fecha_matricula ? `desde ${esc(rues.fecha_matricula)}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ") + ` · ${rues.inscrito_proponente ? "inscrita como proponente (RUP)" : "sin inscripción como proponente"}`
+    : '<span class="muted">sin registro</span>';
   $("perfil").innerHTML = `
     <p><b>CIIU</b> ${pf.ciiu.length ? pf.ciiu.map((c) => `<span class="chip b-azul">${esc(c)}</span>`).join(" ") : '<span class="muted">no encontrado en RUES</span>'}
       ${pf.ciiu_secciones.length ? `<span class="muted"> · ${esc(pf.ciiu_secciones.join(", "))}</span>` : ""}</p>
-    <p style="margin-top:6px"><b>RUES</b> ${rues ? `matrícula ${esc((rues.estado_matricula || "").toLowerCase())}, renovada en ${esc(rues.ultimo_ano_renovado)}, desde ${esc(rues.fecha_matricula)} · ${rues.inscrito_proponente ? "inscrita como proponente (RUP)" : "sin inscripción como proponente"}` : '<span class="muted">sin registro</span>'}</p>
+    <p style="margin-top:6px"><b>RUES</b> ${ruesTexto}</p>
+    <p style="margin-top:6px"><b>Capacidad financiera</b> ${textoFinanciero(pf.financiero)}</p>
     <p style="margin-top:6px"><b>SECOP II</b> ${NUM(0).format(exp.contratos)} contratos · el mayor ${plata(exp.mayor_contrato)} · capacidad probada ${plata(pf.capacidad)}${pf.empresa_nueva ? ' <span class="baja">(empresa nueva: tope reducido)</span>' : ""}</p>
     <ul class="porque" style="margin-top:6px">${familias}</ul>
     <p class="muted" style="margin-top:6px;font-size:12px">Datos abiertos consultados ${esc(fecha(d.datos_abiertos.consultado))}${errores.length ? ` · <span class="baja">no respondió: ${esc(errores.join(", "))}</span>` : ""}</p>`;
@@ -90,7 +110,7 @@ function pintarRecomendados(d) {
         <td>${esc(r.familia_nombre || r.familia || "—")}<div class="muted">${esc(r.unspsc || "")} · ${esc(r.grupo_id || "")}</div></td>
         <td class="n">${plata(r.precio_base)}</td>
         <td>${r.postulado ? '<span class="chip e-ACTIVE">Postulado</span>' : PROPIO ? `<button class="btn btn-pq" type="button" data-postular="${esc(r.proyecto_id)}" data-permiso="postular">Postularme</button>` : ""}
-          ${r.url ? `<div><a class="muted" href="${esc(r.url)}" target="_blank" rel="noopener">Ver en SECOP II</a></div>` : ""}</td>
+          ${urlSegura(r.url) ? `<div><a class="muted" href="${esc(urlSegura(r.url))}" target="_blank" rel="noopener noreferrer">Ver en SECOP II</a></div>` : ""}</td>
       </tr>
       <tr class="det-fila" hidden><td colspan="6">${porQue(r)}</td></tr>`,
       )
@@ -104,9 +124,15 @@ function pintarRecomendados(d) {
   document.querySelectorAll("[data-postular]").forEach((b) => {
     b.onclick = conAviso(async () => {
       if (!confirm("¿Postularse a este proceso? Queda registrado en la actividad con su puntaje.")) return;
-      const r = await api("POST", "/api/macheo/postular", { proyecto_id: b.dataset.postular });
-      aviso(`Postulación registrada en la actividad (puntaje ${r.puntaje})`);
-      await cargarPropio();
+      b.disabled = true;
+      try {
+        const r = await api("POST", "/api/macheo/postular", { proyecto_id: b.dataset.postular });
+        aviso(`Postulación registrada en la actividad (puntaje ${r.puntaje})`);
+        await cargarPropio();
+      } finally {
+        b.disabled = false;
+        aplicarPermisos();
+      }
     });
   });
   aplicarPermisos();
@@ -125,6 +151,7 @@ function pintarFuera(d) {
 function mostrar(d, propio) {
   INFORME = d;
   PROPIO = propio;
+  GRUPO = "";
   $("informe").hidden = false;
   $("titulo-empresa").textContent = `${d.proveedor.razon_social} · NIT ${d.proveedor.nit}`;
   pintarDiligencia(d);
@@ -171,9 +198,15 @@ async function cargarProveedores() {
   });
   document.querySelectorAll("[data-reevaluar]").forEach((b) => {
     b.onclick = conAviso(async () => {
-      mostrar(await api("POST", `/api/macheo/proveedor/${encodeURIComponent(b.dataset.reevaluar)}/evaluar`), false);
-      aviso("Datos abiertos consultados de nuevo");
-      await cargarProveedores();
+      b.disabled = true;
+      try {
+        mostrar(await api("POST", `/api/macheo/proveedor/${encodeURIComponent(b.dataset.reevaluar)}/evaluar`), false);
+        aviso("Datos abiertos consultados de nuevo");
+        await cargarProveedores();
+      } finally {
+        b.disabled = false;
+        aplicarPermisos();
+      }
     });
   });
   aplicarPermisos();

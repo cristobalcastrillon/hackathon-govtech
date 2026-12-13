@@ -1,3 +1,4 @@
+import sys
 import uuid
 import os
 import time
@@ -113,10 +114,11 @@ def _intentar_policia(tipo_id_codigo: str, numero_documento: str) -> dict:
     asyncio.set_event_loop(asyncio.new_event_loop())
     p = sync_playwright().start()
     try:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
         context = browser.new_context(
             viewport={'width': 1280, 'height': 800},
-            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            ignore_https_errors=True,
         )
         page = context.new_page()
 
@@ -147,7 +149,7 @@ def _intentar_policia(tipo_id_codigo: str, numero_documento: str) -> dict:
 
         # Resolver CAPTCHA
         time.sleep(random.uniform(1.0, 1.5))
-        exito_captcha = cu.resolver_recaptcha_2captcha(page)
+        exito_captcha = cu.resolver_recaptcha_2captcha(page, enterprise=True)
 
         screenshots_dir = Path(__file__).parent.parent / "web" / "static" / "screenshots"
         screenshots_dir.mkdir(parents=True, exist_ok=True)
