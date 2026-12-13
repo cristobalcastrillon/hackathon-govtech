@@ -33,12 +33,12 @@ MODULOS: dict[str, dict] = {
         "pestanas": [
             ("inicio", "/proveedores", "Inicio"),
             ("postulacion", "/postulacion", "Mi postulación"),
-            ("macheo", "/macheo", "Proyectos que le encajan"),
+            ("macheo", "/macheo", "Proyectos con Match"),
         ],
         "hace": [
             "Postular la empresa con su RUT y su Cámara de Comercio",
             "Pasar la debida diligencia (listas restrictivas, RUES y SECOP II)",
-            "Ver los procesos que le encajan y postularse",
+            "Ver los proyectos con Match y postularse",
         ],
     },
     "gobierno": {
@@ -50,7 +50,7 @@ MODULOS: dict[str, dict] = {
         "pestanas": [
             ("inicio", "/gobierno", "Inicio"),
             ("cupos", "/cupos", "Necesidades y rubros"),
-            ("libro", "/libro", "Procesos y libro mayor"),
+            ("libro", "/libro", "Procesos y actividad"),
         ],
         "hace": [
             "Reportar las necesidades de su territorio por rubro",
@@ -67,7 +67,7 @@ MODULOS: dict[str, dict] = {
         "pestanas": [
             ("inicio", "/nacion", "Inicio"),
             ("cupos", "/cupos", "Topes por rubro"),
-            ("libro", "/libro", "Libro mayor"),
+            ("libro", "/libro", "Actividad"),
             ("macheo", "/macheo", "Proveedores postulados"),
         ],
         "hace": [

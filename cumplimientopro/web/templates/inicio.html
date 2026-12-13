@@ -4,19 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti · Control previo del gasto de la emergencia</title>
-<link rel="stylesheet" href="/static/landing.css?v=20261213b">
+<link rel="stylesheet" href="/static/landing.css?v=20261213e">
 </head>
 <body class="inicio landing">
 {% set s = nav_sesion() %}
-{% set ESCUDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>' %}
+{% from "_logo.html" import logo %}
 
 <header class="l-nav">
   <div class="l-in l-nav-in">
-    <a class="l-marca" href="/">{{ ESCUDO|safe }}Forseti</a>
+    {{ logo() }}
     <nav class="l-links" aria-label="Secciones">
       <a href="#como">Cómo funciona</a>
       <a href="#modulos-s">Módulos</a>
-      <a href="/libro">Libro mayor</a>
+      <a href="/libro">Actividad</a>
       <a href="/postulacion">Proveedores</a>
     </nav>
     <div class="l-sesion">
@@ -25,7 +25,7 @@
       <form method="POST" action="/logout"><button type="submit" class="l-btn sec chico">Cerrar sesión</button></form>
       {% else %}
       <a class="l-btn sec chico" href="/login">Ingresar</a>
-      <a class="l-btn chico" href="#modulos-s">Empezar</a>
+      <a class="l-btn chico" href="/postulacion">Registrar mi empresa</a>
       {% endif %}
     </div>
   </div>
@@ -33,19 +33,26 @@
 
 <main>
   <section class="l-hero">
-    <div class="l-barras" aria-hidden="true"></div>
-    <div class="l-in">
+    <div class="l-fondo" aria-hidden="true"></div>
+    <div class="l-in l-hero-in">
+      <div class="l-hero-txt">
       <p class="l-tag">Sismo del 10 de agosto de 2026</p>
       <h1>Cada peso de la emergencia, <span>donde se necesita</span>.</h1>
       <p class="l-lead">Forseti revisa el gasto <b>antes</b> de pagar: prioriza lo urgente, verifica a quién se contrata y deja cada decisión en un registro que nadie puede alterar.</p>
       <div class="l-ctas">
-        <a class="l-btn" href="#modulos-s">Entrar a mi módulo</a>
-        <a class="l-btn sec" href="/postulacion">Postular mi empresa</a>
+        {% if s.autenticado %}
+        <a class="l-btn" href="/entrar">Ir a mi módulo</a>
+        {% else %}
+        <a class="l-btn" href="/postulacion">Registrar mi empresa</a>
+        <a class="l-btn sec" href="/login">Soy entidad pública · Ingresar</a>
+        {% endif %}
       </div>
-      <div class="l-consola" aria-live="polite">
-        <div class="l-consola-cab"><i></i><i></i><i></i><span>libro mayor · en vivo</span></div>
-        <pre id="consola">Cargando el registro…</pre>
+      <p class="l-nota-cta">Las empresas se registran solas. Alcaldías, gobernaciones y entidades nacionales entran con la cuenta que les asigna la Nación.</p>
       </div>
+      <figure class="l-mapa">
+        <img src="/static/img/mapa-sismo.svg?v=20261213b" alt="Mapa de los municipios donde se publicaron procesos de SECOP II del sismo, con el epicentro en San José del Palmar (Chocó)" width="860" height="1040">
+        <figcaption>Procesos de SECOP II del sismo por municipio · 786 con ubicación</figcaption>
+      </figure>
     </div>
   </section>
 
@@ -65,7 +72,7 @@
       <div class="l-pilares">
         <article class="l-pilar aparece"><span class="l-num">01</span><h3>Prioriza</h3><p>La plata va primero a lo más urgente, con topes por rubro que se recalculan cuando cambian los aportes.</p></article>
         <article class="l-pilar aparece"><span class="l-num">02</span><h3>Verifica</h3><p>Solo contratan empresas que pasan listas restrictivas, RUES y capacidad probada en SECOP II.</p></article>
-        <article class="l-pilar aparece"><span class="l-num">03</span><h3>Rinde cuentas</h3><p>Cada paso queda encadenado en el libro mayor. Cualquiera puede comprobar que nada se borró.</p></article>
+        <article class="l-pilar aparece"><span class="l-num">03</span><h3>Rinde cuentas</h3><p>Cada movimiento queda en la actividad pública, encadenado con el anterior. Nada se puede borrar sin que se note.</p></article>
       </div>
     </div>
   </section>
@@ -100,12 +107,17 @@
   </section>
 
   <section class="l-cierre">
-    <div class="l-barras suave" aria-hidden="true"></div>
+    <div class="l-fondo suave" aria-hidden="true"></div>
     <div class="l-in">
       <h2>Nada se borra.<br>Todo se puede comprobar.</h2>
       <div class="l-ctas centro">
-        <a class="l-btn" href="/libro">Ver el libro mayor</a>
-        <a class="l-btn sec" href="/postulacion">Postular mi empresa</a>
+        {% if s.autenticado %}
+        <a class="l-btn" href="/libro">Ver la actividad</a>
+        <a class="l-btn sec" href="/entrar">Ir a mi módulo</a>
+        {% else %}
+        <a class="l-btn" href="/postulacion">Registrar mi empresa</a>
+        <a class="l-btn sec" href="/login">Ingresar</a>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -114,17 +126,17 @@
 <footer class="l-pie">
   <div class="l-in l-pie-in">
     <div>
-      <a class="l-marca" href="/">{{ ESCUDO|safe }}Forseti</a>
+      {{ logo() }}
       <p>Control previo del gasto en emergencias.</p>
     </div>
     <div><h4>Módulos</h4>{% for clave, m in MODULOS.items() %}<a href="{{ m.inicio }}">{{ m.nombre }}</a>{% endfor %}</div>
-    <div><h4>Plataforma</h4><a href="/libro">Libro mayor</a><a href="/cupos">Cupos por rubro</a><a href="/macheo">Proyectos para proveedores</a></div>
-    <div><h4>Empresas</h4><a href="/postulacion">Postulación</a>{% if not s.autenticado %}<a href="/login">Ingresar</a>{% endif %}</div>
+    <div><h4>Plataforma</h4><a href="/libro">Actividad</a><a href="/cupos">Cupos por rubro</a><a href="/macheo">Proyectos con Match</a></div>
+    <div><h4>Empresas</h4><a href="/postulacion">Registrar mi empresa</a>{% if not s.autenticado %}<a href="/login">Ingresar</a>{% endif %}</div>
   </div>
   <div class="l-in"><p class="l-fuente" id="pie"></p></div>
 </footer>
 
 <script src="/static/cupos_comun.js?v=20261213f"></script>
-<script src="/static/inicio.js?v=20261213j"></script>
+<script src="/static/inicio.js?v=20261213n"></script>
 </body>
 </html>

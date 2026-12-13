@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forseti — Postulaciones</title>
-<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213c">
+<link rel="stylesheet" href="/static/tema-oscuro.css?v=20261213e">
 <link rel="stylesheet" href="/static/postulacion.css?v=20261213j">
 <style>
   .contenedor { max-width: 1100px; }
@@ -21,9 +21,9 @@
   .vacio { text-align: center; color: var(--o-ink-2); padding: 28px; }
 </style>
 </head>
-<body>
+{% from "_logo.html" import isotipo %}<body>
 <header class="barra">
-  <div class="marca">Forseti <span>Postulaciones de proveedores</span></div>
+  <div class="marca">{{ isotipo("iso-marca") }}Forseti <span>Postulaciones de proveedores</span></div>
   <div class="sesion">
     <form method="POST" action="/logout"><button type="submit" class="enlace">Cerrar sesión</button></form>
   </div>
