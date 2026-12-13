@@ -24,7 +24,10 @@ import threading
 import time
 from pathlib import Path
 
-import inicio_web
+try:
+    from . import inicio_web
+except ImportError:
+    import inicio_web
 from flask import jsonify
 
 from backend.services import macheo as mc
@@ -50,34 +53,60 @@ class Servicio:
         self._candado = threading.Lock()
 
     def afinidad(self) -> mc.Afinidad:
-        if self._afinidad is None:
-            try:
-                self._afinidad = mc.Afinidad(json.loads(self.ruta_afinidad.read_text(encoding="utf-8")))
-            except (OSError, ValueError):
-                self._afinidad = mc.Afinidad(None)
-        return self._afinidad
+        with self._candado:
+            if self._afinidad is None:
+                try:
+                    self._afinidad = mc.Afinidad(json.loads(self.ruta_afinidad.read_text(encoding="utf-8")))
+                except (OSError, ValueError):
+                    self._afinidad = mc.Afinidad(None)
+            return self._afinidad
 
     def modelo(self) -> mc.Modelo:
         proyectos = list(self.obtener().estado()["proyectos"].values())
         firma = hashlib.sha256(
             json.dumps(
                 sorted(
-                    (p["proyecto_id"], p.get("rubro_id"), bool(p.get("abierto")), p.get("unspsc")) for p in proyectos
-                )
-            ).encode()
+                    (
+                        p["proyecto_id"],
+                        p.get("rubro_id"),
+                        bool(p.get("abierto")),
+                        p.get("unspsc"),
+                        p.get("precio_base"),
+                        p.get("descripcion"),
+                        p.get("tipo_contrato"),
+                        p.get("municipio_nombre"),
+                        p.get("ciudad"),
+                        p.get("departamento"),
+                        p.get("entidad"),
+                        p.get("referencia"),
+                        p.get("url"),
+                    )
+                    for p in proyectos
+                ),
+                ensure_ascii=False,
+            ).encode("utf-8")
         ).hexdigest()
+        afinidad = self.afinidad()
         with self._candado:
             if self._modelo[0] != firma:
-                self._modelo = (firma, mc.Modelo([dict(p) for p in proyectos], self.afinidad()))
+                self._modelo = (firma, mc.Modelo([dict(p) for p in proyectos], afinidad))
             return self._modelo[1]
 
     def abiertos(self, nit: str, forzar: bool = False) -> dict:
+        ahora = time.time()
         with self._candado:
             guardado = self._abiertos.get(nit)
-        if guardado and not forzar and time.time() - guardado[0] < self.ttl and not guardado[1].get("errores"):
+        if guardado and not forzar and ahora - guardado[0] < self.ttl and not guardado[1].get("errores"):
             return guardado[1]
         datos = self.datos_abiertos(nit)
         with self._candado:
+            if len(self._abiertos) >= 500:
+                expirados = [k for k, (ts, _) in self._abiertos.items() if ahora - ts >= self.ttl]
+                for k in expirados:
+                    del self._abiertos[k]
+                if len(self._abiertos) >= 500:
+                    mas_viejo = min(self._abiertos, key=lambda k: self._abiertos[k][0])
+                    del self._abiertos[mas_viejo]
             self._abiertos[nit] = (time.time(), datos)
         return datos
 

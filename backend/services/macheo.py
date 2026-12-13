@@ -30,7 +30,7 @@ import json
 import math
 import re
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from typing import ClassVar
 
 import numpy as np
@@ -54,6 +54,7 @@ PARAMETROS = {
 # rama feat/vendors): ONU, SIRI (Procuraduría) y Contraloría son vinculantes.
 LISTAS_VINCULANTES = {"onu": "ONU", "procuraduria": "SIRI", "contraloria": "CONTRALORIA"}
 HIT = {"coincidencia", "coincidencia_nombre"}
+ESTADOS_EN_CURSO = {"pending", "running", "queued"}
 
 PASS, SOFT, HARD, PENDIENTE = "PASS", "SOFT_ALERT_AUDIT", "HARD_BLOCK", "PENDIENTE"
 RIESGO = {PASS: "BAJO", SOFT: "MEDIO", HARD: "ALTO"}
@@ -103,10 +104,13 @@ def debida_diligencia(consulta: dict | None) -> dict:
     """
     if not consulta:
         return {"estado": "SIN_CONSULTA"}
-    if consulta.get("status") != "done":
-        return {"estado": "EN_CURSO", "status": consulta.get("status")}
+    status = consulta.get("status")
+    if status in ESTADOS_EN_CURSO:
+        return {"estado": "EN_CURSO", "status": status}
+    if status != "done":
+        return {"estado": "ERROR", "status": status}
     resultados = consulta.get("resultados") or []
-    vinculantes_hit, no_vinculantes_hit, sin_consultar = set(), set(), set()
+    vinculantes_hit, no_vinculantes_hit, sin_consultar, consultadas = set(), set(), set(), set()
     conteo: Counter = Counter()
     for r in resultados:
         lista, estado = str(r.get("lista_id") or ""), r.get("estado")
@@ -114,8 +118,14 @@ def debida_diligencia(consulta: dict | None) -> dict:
         sujeto = "empresa" if r.get("es_empresa") else "representante"
         if estado in HIT:
             (vinculantes_hit if lista in LISTAS_VINCULANTES else no_vinculantes_hit).add(f"{lista}:{sujeto}")
-        elif lista in LISTAS_VINCULANTES and estado == "no_consultada":
-            sin_consultar.add(lista)
+            if lista in LISTAS_VINCULANTES:
+                consultadas.add(lista)
+        elif lista in LISTAS_VINCULANTES:
+            if estado == "limpio":
+                consultadas.add(lista)
+            elif estado == "no_consultada" or not estado:
+                sin_consultar.add(lista)
+    faltantes = sorted(set(LISTAS_VINCULANTES) - consultadas - sin_consultar)
     evidencia = sorted(
         (str(r.get("lista_id")), str(r.get("estado")), int(r.get("encontrados") or 0), bool(r.get("es_empresa")))
         for r in resultados
@@ -126,6 +136,7 @@ def debida_diligencia(consulta: dict | None) -> dict:
         "vinculantes": sorted(vinculantes_hit),
         "no_vinculantes": sorted(no_vinculantes_hit),
         "vinculantes_sin_consultar": sorted(sin_consultar),
+        "vinculantes_faltantes": faltantes,
         "listas": dict(sorted(conteo.items())),
         "evidence_hash": hashlib.sha256(json.dumps(evidencia, separators=(",", ":")).encode()).hexdigest(),
     }
@@ -144,13 +155,29 @@ def compuertas(diligencia: dict, abiertos: dict, hoy: date | None = None) -> dic
         hallazgo("DD_PENDIENTE", PENDIENTE, "Falta enviar la postulación para consultar las listas restrictivas.")
     elif est == "EN_CURSO":
         hallazgo("DD_PENDIENTE", PENDIENTE, "La consulta de listas restrictivas está en curso.")
+    elif est != "TERMINADA":
+        hallazgo(
+            "DD_ERROR",
+            PENDIENTE,
+            "La consulta de listas restrictivas terminó con error y no pudo verificarse: repita la consulta.",
+        )
     else:
         if diligencia.get("vinculante_hit"):
             nombres = sorted({LISTAS_VINCULANTES[x.split(":")[0]] for x in diligencia["vinculantes"]})
             hallazgo("LISTA_VINCULANTE", HARD, f"Coincidencia en lista vinculante: {', '.join(nombres)}.")
-        if diligencia.get("vinculantes_sin_consultar"):
-            nombres = sorted(LISTAS_VINCULANTES[x] for x in diligencia["vinculantes_sin_consultar"])
+        incompletas = sorted(
+            set(diligencia.get("vinculantes_sin_consultar") or [])
+            | set(diligencia.get("vinculantes_faltantes") or [])
+        )
+        if incompletas:
+            nombres = sorted(LISTAS_VINCULANTES[x] for x in incompletas if x in LISTAS_VINCULANTES)
             hallazgo("DD_INCOMPLETA", PENDIENTE, f"No se pudo consultar {', '.join(nombres)}: repita la consulta.")
+        elif not diligencia.get("listas"):
+            hallazgo(
+                "DD_INCOMPLETA",
+                PENDIENTE,
+                "La consulta de listas restrictivas no devolvió resultados verificables: repita la consulta.",
+            )
         if diligencia.get("no_vinculantes"):
             listas = sorted({x.split(":")[0] for x in diligencia["no_vinculantes"]})
             hallazgo(
@@ -174,15 +201,21 @@ def compuertas(diligencia: dict, abiertos: dict, hoy: date | None = None) -> dic
                 HARD,
                 f"Matrícula mercantil {str(rues.get('estado_matricula') or 'sin estado').lower()}.",
             )
-        renovado = rues.get("ultimo_ano_renovado") or 0
-        if renovado and renovado < hoy.year - 1:
-            hallazgo("RUES_SIN_RENOVAR", HARD, f"La matrícula no se renueva desde {renovado}.")
+        renovado = rues.get("ultimo_ano_renovado")
+        try:
+            renovado_int = int(renovado) if renovado not in (None, "") and not isinstance(renovado, bool) else 0
+        except (TypeError, ValueError):
+            renovado_int = 0
+        if renovado_int <= 0:
+            hallazgo("RUES_SIN_RENOVAR", HARD, "La matrícula no registra año de renovación en RUES.")
+        elif renovado_int < hoy.year - 1:
+            hallazgo("RUES_SIN_RENOVAR", HARD, f"La matrícula no se renueva desde {renovado_int}.")
         fm = _fecha(rues.get("fecha_matricula"))
-        if fm and abs((fm - FECHA_EVENTO).days) <= PARAMETROS["empresa_nueva_dias"]:
+        if fm and fm >= FECHA_EVENTO - timedelta(days=PARAMETROS["empresa_nueva_dias"]):
             hallazgo(
                 "EMPRESA_NUEVA",
                 SOFT,
-                f"Matriculada el {fm.isoformat()}, cerca del sismo: solo proyectos pequeños y con aval.",
+                f"Matriculada el {fm.isoformat()}, cerca o después del sismo: solo proyectos pequeños y con aval.",
             )
     sanciones = abiertos.get("sanciones") or []
     if sanciones:
@@ -355,7 +388,9 @@ class Modelo:
         docs = [Counter(tokens(p.get("descripcion") or "")) for p in self.proyectos]
         df = Counter(t for d in docs for t in d)
         n = max(len(docs), 1)
-        self.vocab = {t: i for i, t in enumerate(sorted(t for t, c in df.items() if c >= 2 and c <= 0.6 * n))}
+        min_df = 2 if n >= 4 else 1
+        max_df = 0.6 * n if n >= 4 else n
+        self.vocab = {t: i for i, t in enumerate(sorted(t for t, c in df.items() if min_df <= c <= max_df))}
         self.idf = np.zeros(len(self.vocab), dtype=np.float32)
         for t, i in self.vocab.items():
             self.idf[i] = math.log((1 + n) / (1 + df[t])) + 1
@@ -635,4 +670,9 @@ def _resumen_proyecto(p: dict, modelo: Modelo) -> dict:
 
 def _fecha(v) -> date | None:
     m = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(v or ""))
-    return date(int(m[1]), int(m[2]), int(m[3])) if m else None
+    if not m:
+        return None
+    try:
+        return date(int(m[1]), int(m[2]), int(m[3]))
+    except ValueError:
+        return None

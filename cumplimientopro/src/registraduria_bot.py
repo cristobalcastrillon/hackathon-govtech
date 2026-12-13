@@ -2,6 +2,8 @@ import os
 import sys
 import re
 import time
+import uuid
+import tempfile
 import base64
 import random
 import socket
@@ -44,8 +46,8 @@ def resolver_captcha_imagen_2captcha(captcha_bytes: bytes) -> str:
 
     print("   Enviando CAPTCHA a 2Captcha...")
     try:
-        # Enviar imagen
-        r = req.post("http://2captcha.com/in.php", data={
+        # Enviar imagen sobre HTTPS
+        r = req.post("https://2captcha.com/in.php", data={
             "key": TWOCAPTCHA_API_KEY,
             "method": "base64",
             "body": b64,
@@ -63,7 +65,7 @@ def resolver_captcha_imagen_2captcha(captcha_bytes: bytes) -> str:
         # Esperar resolución (máx ~60s para imagen simple)
         for _ in range(20):
             time.sleep(3)
-            poll = req.get("http://2captcha.com/res.php", params={
+            poll = req.get("https://2captcha.com/res.php", params={
                 "key": TWOCAPTCHA_API_KEY, "action": "get",
                 "id": captcha_id, "json": 1
             }, timeout=15)
@@ -305,111 +307,114 @@ def _intentar_registraduria(numero_documento: str, dia: str, mes: str, anio: str
         time.sleep(random.uniform(1.0, 1.5))
 
         ts = datetime.now().strftime("%Y%m%d%H%M%S")
-        archivo_pdf = f"/tmp/registraduria_{numero_documento}_{ts}.pdf"
+        _tmp_f = tempfile.NamedTemporaryFile(prefix="registraduria_", suffix=".pdf", delete=False)
+        archivo_pdf = _tmp_f.name
+        _tmp_f.close()
         screenshots_dir = Path(__file__).parent.parent / "web" / "static" / "screenshots"
         screenshots_dir.mkdir(parents=True, exist_ok=True)
-        fname_png = f"registraduria_{numero_documento}_{ts}.png"
+        fname_png = f"registraduria_{ts}_{uuid.uuid4().hex[:12]}.png"
         screenshot_path = str(screenshots_dir / fname_png)
         _screenshot_url = ""
         pdf_capturado = {"ok": False}
 
-        def on_response(response):
-            ct = response.headers.get("content-type", "").lower()
-            if "application/pdf" in ct or "octet-stream" in ct:
+        try:
+            def on_response(response):
+                ct = response.headers.get("content-type", "").lower()
+                if "application/pdf" in ct or "octet-stream" in ct:
+                    try:
+                        body = response.body()
+                        if body and len(body) > 500:
+                            with open(archivo_pdf, "wb") as f:
+                                f.write(body)
+                            pdf_capturado["ok"] = True
+                            print(f"PDF capturado vía response ({len(body)} bytes).")
+                    except Exception:
+                        pass
+
+            page.on("response", on_response)
+
+            # Capturar nueva pestaña si el PDF se abre en popup
+            nueva_pagina = {"page": None}
+            def on_popup(popup):
+                nueva_pagina["page"] = popup
+                print(f"Nueva pestaña: {popup.url}")
+            context.on("page", on_popup)
+
+            print("Haciendo clic en Generar Certificado...")
+            try:
+                with page.expect_download(timeout=15000) as dl_info:
+                    page.locator("#ContentPlaceHolder1_Button1").click()
+                download = dl_info.value
+                download.save_as(archivo_pdf)
+                pdf_capturado["ok"] = True
+                print(f"PDF descargado ({download.suggested_filename}).")
+            except Exception:
+                # El PDF no se descargó como archivo — puede ser response o nueva pestaña
+                page.remove_listener("response", on_response)
+                # Esperar hasta 15 segundos a que aparezca vía response o popup
+                for _ in range(15):
+                    if pdf_capturado["ok"] or nueva_pagina["page"]:
+                        break
+                    time.sleep(1)
+
+            page.remove_listener("response", on_response)
+
+            # ── PASO 6: Analizar el resultado ─────────────────────────────
+            analisis = ""
+            if pdf_capturado["ok"]:
+                print("\nAnalizando certificado PDF con Gemini AI...")
+                analisis = analizar_certificado_pdf(archivo_pdf, numero_documento)
+                # Generar screenshot desde el PDF con PyMuPDF
                 try:
-                    body = response.body()
-                    if body and len(body) > 500:
-                        with open(archivo_pdf, "wb") as f:
-                            f.write(body)
-                        pdf_capturado["ok"] = True
-                        print(f"PDF capturado vía response ({len(body)} bytes).")
+                    import fitz
+                    doc = fitz.open(archivo_pdf)
+                    mat = fitz.Matrix(2.0, 2.0)
+                    pix = doc[0].get_pixmap(matrix=mat)
+                    pix.save(screenshot_path)
+                    doc.close()
+                    _screenshot_url = f"/static/screenshots/{fname_png}"
+                    print("✅ Screenshot del certificado generado")
+                except Exception as e:
+                    print(f"Screenshot PDF falló ({e}), usando página...")
+                if analisis == "VACIO":
+                    print("Fallback a análisis visual de la página...")
+                    screenshot_bytes = page.screenshot(full_page=True)
+                    analisis = analizar_certificado_imagen(screenshot_bytes, numero_documento)
+
+            elif nueva_pagina["page"]:
+                popup = nueva_pagina["page"]
+                try:
+                    popup.wait_for_load_state("networkidle", timeout=15000)
                 except Exception:
                     pass
-
-        page.on("response", on_response)
-
-        # Capturar nueva pestaña si el PDF se abre en popup
-        nueva_pagina = {"page": None}
-        def on_popup(popup):
-            nueva_pagina["page"] = popup
-            print(f"Nueva pestaña: {popup.url}")
-        context.on("page", on_popup)
-
-        print("Haciendo clic en Generar Certificado...")
-        try:
-            with page.expect_download(timeout=15000) as dl_info:
-                page.locator("#ContentPlaceHolder1_Button1").click()
-            download = dl_info.value
-            download.save_as(archivo_pdf)
-            pdf_capturado["ok"] = True
-            print(f"PDF descargado ({download.suggested_filename}).")
-        except Exception:
-            # El PDF no se descargó como archivo — puede ser response o nueva pestaña
-            page.remove_listener("response", on_response)
-            # Esperar hasta 15 segundos a que aparezca vía response o popup
-            for _ in range(15):
-                if pdf_capturado["ok"] or nueva_pagina["page"]:
-                    break
-                time.sleep(1)
-
-        page.remove_listener("response", on_response)
-
-        # ── PASO 6: Analizar el resultado ─────────────────────────────
-        analisis = ""
-        if pdf_capturado["ok"]:
-            print("\nAnalizando certificado PDF con Gemini AI...")
-            analisis = analizar_certificado_pdf(archivo_pdf, numero_documento)
-            # Generar screenshot desde el PDF con PyMuPDF
-            try:
-                import fitz
-                doc = fitz.open(archivo_pdf)
-                mat = fitz.Matrix(2.0, 2.0)
-                pix = doc[0].get_pixmap(matrix=mat)
-                pix.save(screenshot_path)
-                doc.close()
+                time.sleep(2)
+                print("\nCapturando la nueva pestaña del certificado...")
+                screenshot_bytes = popup.screenshot(full_page=True)
+                with open(screenshot_path, "wb") as f:
+                    f.write(screenshot_bytes)
                 _screenshot_url = f"/static/screenshots/{fname_png}"
-                print("✅ Screenshot del certificado generado")
-            except Exception as e:
-                print(f"Screenshot PDF falló ({e}), usando página...")
-            # Eliminar PDF temporal
-            try:
-                Path(archivo_pdf).unlink()
-            except Exception:
-                pass
-            if analisis == "VACIO":
-                print("Fallback a análisis visual de la página...")
-                screenshot_bytes = page.screenshot(full_page=True)
+                print(f"Captura guardada: {screenshot_path}")
                 analisis = analizar_certificado_imagen(screenshot_bytes, numero_documento)
 
-        elif nueva_pagina["page"]:
-            popup = nueva_pagina["page"]
+            else:
+                # Última opción: screenshot de la página actual
+                try:
+                    page.wait_for_load_state("networkidle", timeout=8000)
+                except Exception:
+                    pass
+                time.sleep(3)
+                print("\nNo se detectó PDF. Capturando pantalla para análisis visual...")
+                screenshot_bytes = page.screenshot(full_page=True)
+                with open(screenshot_path, "wb") as f:
+                    f.write(screenshot_bytes)
+                _screenshot_url = f"/static/screenshots/{fname_png}"
+                print(f"Captura guardada: {screenshot_path}")
+                analisis = analizar_certificado_imagen(screenshot_bytes, numero_documento)
+        finally:
             try:
-                popup.wait_for_load_state("networkidle", timeout=15000)
+                Path(archivo_pdf).unlink(missing_ok=True)
             except Exception:
                 pass
-            time.sleep(2)
-            print("\nCapturando la nueva pestaña del certificado...")
-            screenshot_bytes = popup.screenshot(full_page=True)
-            with open(screenshot_path, "wb") as f:
-                f.write(screenshot_bytes)
-            _screenshot_url = f"/static/screenshots/{fname_png}"
-            print(f"Captura guardada: {screenshot_path}")
-            analisis = analizar_certificado_imagen(screenshot_bytes, numero_documento)
-
-        else:
-            # Última opción: screenshot de la página actual
-            try:
-                page.wait_for_load_state("networkidle", timeout=8000)
-            except Exception:
-                pass
-            time.sleep(3)
-            print("\nNo se detectó PDF. Capturando pantalla para análisis visual...")
-            screenshot_bytes = page.screenshot(full_page=True)
-            with open(screenshot_path, "wb") as f:
-                f.write(screenshot_bytes)
-            _screenshot_url = f"/static/screenshots/{fname_png}"
-            print(f"Captura guardada: {screenshot_path}")
-            analisis = analizar_certificado_imagen(screenshot_bytes, numero_documento)
 
         print("\n" + "=" * 60)
         print(f"--- REPORTE REGISTRADURÍA (GEMINI) PARA {numero_documento} ---")

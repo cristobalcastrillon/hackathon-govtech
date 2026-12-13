@@ -62,7 +62,7 @@
         <label for="ap-monto">Monto en millones de pesos</label>
         <input id="ap-monto" inputmode="decimal" placeholder="Ej. 2000000 = 2 billones" required>
         <div id="ap-motivo-wrap" hidden><label for="ap-motivo">Motivo del retiro</label><input id="ap-motivo" maxlength="500"></div>
-        <div class="fila" style="margin-top:12px"><button data-permiso="aportar" class="btn" type="submit">Registrar</button>
+        <div class="fila" style="margin-top:12px"><button id="btn-aporte" data-permiso="aportar" class="btn" type="submit">Registrar</button>
           <span class="muted">Los topes se ajustan con los % vigentes; la propuesta nueva espera aprobación.</span></div>
       </form>
     </section>
@@ -163,6 +163,6 @@
 
 <div id="toast" role="status"></div>
 <script src="/static/cupos_comun.js?v=20261213f"></script>
-<script src="/static/cupos.js?v=20261213c"></script>
+<script src="/static/cupos.js?v=20261213f"></script>
 </body>
 </html>

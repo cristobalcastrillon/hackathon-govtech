@@ -128,6 +128,7 @@ El motor de cupos solo usa la librería estándar. El macheo usa `numpy` (ya est
 En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupos** de la barra inferior del menú lateral. El libro mayor está en `/libro`, con enlace desde `/cupos`. En cada rubro de `/cupos`, el enlace «N procesos SECOP II» abre el libro filtrado por ese rubro. Para la demo: «Abrir un libro nuevo → escenario demo». El libro anterior queda guardado.
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — Integración con la API de Croma (`api.croma.run`): consultas oficiales (Procuraduría, Registraduría, RUES, Contraloría, Policía, BDME, PEP, Rama Judicial, Supersociedades) por `cumplimientopro/src/croma_client.py`, variables `CROMA_*` en `cumplimientopro/.env.example`, ajustes en bots, buscador, libro, macheo y pantallas, y pruebas de auditoría de regresiones. Estos cambios aparecieron sin commit en la carpeta (03:44, autor sin identificar) y se guardaron a pedido de Daniel.
 - 2026-12-13 — **Módulos por grupo con el diseño de la postulación** (pedido de Daniel: volver al diseño de antes, con módulos separados).
   - `/` pasa a ser la entrada: se elige el módulo. Nuevas páginas `/proveedores`, `/gobierno` y `/nacion`, cada una con su barra y sus pestañas. `/cupos`, `/libro` y `/macheo` toman la barra y el título del módulo.
   - Paleta de la postulación en `cupos.css`; `inicio.css` e `inicio.js` reescritos; `templates/modulo.html` nuevo. 65 pruebas.
@@ -171,6 +172,7 @@ En la app (con sesión iniciada): `http://<host>:5055/cupos`, o el botón **Cupo
 - 2026-12-12 — Primera versión: motor difuso (R1–R9) con reparto con techo, pisos, fase y reserva; libro de eventos con hashes encadenados y concurrencia segura; escenario demo simulado; API y pantalla `/cupos` en la app de proveedores; 36 pruebas.
 
 ## Coordinación pendiente
+- ⚠️ **Croma es un tercero:** con `CROMA_API_KEY` puesta, nombres y números de documento salen hacia `api.croma.run`. Revisar con el equipo si cumple la Ley 1581 (AGENTS.md §6) antes de usarlo en la demo.
 - **Fraude + IA (B4):**
   - `POST /api/allocations` debe llamar a `Libro.reservar` antes de sus demás controles: el `HARD_BLOCK` de cupo va primero.
   - La factura final llama a `Libro.cerrar_reserva` para devolver el remanente.

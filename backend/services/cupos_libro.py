@@ -29,9 +29,11 @@ Almacenamiento: SQLite (tablas `cupos_eventos` y `cupos_grupos`). Es el mismo mo
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
+import math
 import re
 import sqlite3
 import threading
@@ -40,6 +42,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import ClassVar
+from urllib.parse import urlparse
 
 from backend.services import budget_engine as be
 from backend.services import proyectos as pr
@@ -308,11 +311,11 @@ def _entero(valor, campo: str, *, permitir_cero=False, permitir_negativo=False) 
     if isinstance(valor, bool):
         raise ErrorCupo("VALIDATION", f"{campo} debe ser un número entero de pesos")
     if isinstance(valor, float):
-        if not valor.is_integer():
+        if not math.isfinite(valor) or not valor.is_integer():
             raise ErrorCupo("VALIDATION", f"{campo} debe ser un número entero de pesos")
         valor = int(valor)
     if isinstance(valor, str):
-        limpio = valor.strip().replace(".", "").replace(",", "").replace(" ", "")
+        limpio = valor.strip().replace(" ", "")
         if not re.fullmatch(r"-?\d+", limpio):
             raise ErrorCupo("VALIDATION", f"{campo} debe ser un número entero de pesos")
         valor = int(limpio)
@@ -346,10 +349,25 @@ def _divipola(valor) -> str | None:
 def _nit(valor) -> str | None:
     if valor in (None, ""):
         return None
+    if isinstance(valor, (bool, list, dict)):
+        raise ErrorCupo("VALIDATION", "proveedor_nit debe tener entre 5 y 15 dígitos (sin DV)")
     digitos = re.sub(r"\D", "", str(valor).split("-")[0])
     if not 5 <= len(digitos) <= 15:
         raise ErrorCupo("VALIDATION", "proveedor_nit debe tener entre 5 y 15 dígitos (sin DV)")
     return digitos
+
+
+def _url_segura(valor) -> str | None:
+    """Acepta solo URLs http:// o https:// con host; descarta javascript:, data:, etc."""
+    if not isinstance(valor, str):
+        return None
+    texto = valor.strip()
+    if not texto:
+        return None
+    parsed = urlparse(texto)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return None
+    return texto[:500]
 
 
 def _ahora() -> str:
@@ -515,6 +533,8 @@ def aplicar_evento(estado: dict, ev: dict) -> None:
         proyecto = estado["proyectos"][p["proyecto_id"]]
         for campo, (_antes, despues) in p["cambios"].items():
             proyecto[campo] = despues
+        if "entidad_orden" in p["cambios"]:
+            proyecto["grupo"] = grupo_de_orden(proyecto.get("entidad_orden"))
         if p.get("clasificacion"):
             proyecto["clasificacion"] = p["clasificacion"]
             proyecto["rubro_id"] = p["clasificacion"]["rubro_id"]
@@ -609,6 +629,8 @@ def cargar_proyectos(ruta: str | Path) -> dict:
         raise ErrorCupo("VALIDATION", f"Archivo de proyectos ilegible: {ruta.name}") from e
     proyectos, vistos = [], set()
     for i, c in enumerate(crudos):
+        if not isinstance(c, dict):
+            raise ErrorCupo("VALIDATION", f"Proyecto {i} debe ser un objeto JSON")
         pid = str(c.get("proyecto_id", ""))
         if not _ID_PROYECTO.match(pid) or pid in vistos:
             raise ErrorCupo("VALIDATION", f"Proyecto {i} con id inválido o repetido: {pid!r}")
@@ -621,6 +643,7 @@ def cargar_proyectos(ruta: str | Path) -> dict:
         p["municipio_divipola"] = _divipola(c.get("municipio_divipola"))
         p["abierto"], p["adjudicado"] = bool(c.get("abierto")), bool(c.get("adjudicado"))
         p["descripcion"] = pr.limpiar_descripcion(c.get("descripcion"))
+        p["url"] = _url_segura(c.get("url"))
         for campo in (
             "referencia",
             "entidad",
@@ -635,6 +658,8 @@ def cargar_proyectos(ruta: str | Path) -> dict:
             p[campo] = str(p[campo])[:200] if p[campo] is not None else None
         proyectos.append(p)
     fuente = dict(datos.get("fuente") or {})
+    if "url" in fuente:
+        fuente["url"] = _url_segura(fuente.get("url"))
     fuente.update(
         {
             "archivo": ruta.name,
@@ -904,14 +929,14 @@ class Libro:
         self._candado = threading.RLock()
         self.ruta_db.parent.mkdir(parents=True, exist_ok=True)
         self._grupo_actual: str | None = None
-        with self._conectar() as conn:
+        with contextlib.closing(self._conectar()) as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(_ESQUEMA)
 
     # -- infraestructura
     def _conectar(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.ruta_db, timeout=30, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA busy_timeout = 30000")
         return conn
 
@@ -988,7 +1013,7 @@ class Libro:
 
     def _transaccion(self, operacion: str, datos: dict, usuario: str) -> dict:
         usuario = _texto(usuario, "usuario", minimo=1, maximo=120)
-        with self._candado, self._conectar() as conn:
+        with self._candado, contextlib.closing(self._conectar()) as conn:
             self._escritos = []
             conn.execute("BEGIN IMMEDIATE")
             self._grupo_actual = self._grupo_en(conn, usuario)
@@ -1027,7 +1052,21 @@ class Libro:
 
     def estado(self) -> dict:
         """Estado interno reconstruido (para pruebas y depuración)."""
-        with self._candado, self._conectar() as conn:
+        with contextlib.closing(self._conectar()) as conn:
+            conn.execute("BEGIN")
+            try:
+                libro = self._libro_actual(conn)
+                if libro is not None:
+                    estado = _estado_vacio()
+                    for ev in self._eventos_de(conn, libro):
+                        aplicar_evento(estado, ev)
+                    conn.execute("COMMIT")
+                    return estado
+                conn.execute("ROLLBACK")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        with self._candado, contextlib.closing(self._conectar()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 estado = self._estado_en(conn)
@@ -1059,15 +1098,33 @@ class Libro:
         limite = max(1, min(int(limite), 1000))
         entidades = {entidad} if isinstance(entidad, str) else set(entidad or ())
         excluir = set(excluir or ())
-        with self._conectar() as conn:
-            libro = libro or self._libro_actual(conn)
-            filas = conn.execute("SELECT * FROM cupos_eventos WHERE libro = ? ORDER BY seq DESC", (libro,)).fetchall()
+        with contextlib.closing(self._conectar()) as conn:
+            libro_consulta = libro if libro is not None else self._libro_actual(conn)
+            if libro_consulta is None:
+                filas = []
+            else:
+                filas = conn.execute(
+                    "SELECT * FROM cupos_eventos WHERE libro = ? ORDER BY seq DESC", (libro_consulta,)
+                ).fetchall()
+        if libro is None and libro_consulta is None:
+            estado_inicial = self.estado()
+            libro_consulta = estado_inicial["libro"]
+            with contextlib.closing(self._conectar()) as conn:
+                filas = conn.execute(
+                    "SELECT * FROM cupos_eventos WHERE libro = ? ORDER BY seq DESC", (libro_consulta,)
+                ).fetchall()
+        libro = libro_consulta
         todos = [self._fila_a_evento(f) for f in filas]
-        grupo_proyecto = {
-            e["payload"]["proyecto_id"]: grupo_de_orden(e["payload"]["proyecto"].get("entidad_orden"))
-            for e in todos
-            if e["tipo"] == "PROYECTO_REGISTRADO"
-        }
+        grupo_proyecto: dict[str, str | None] = {}
+        for e in reversed(todos):
+            if e["tipo"] == "PROYECTO_REGISTRADO":
+                grupo_proyecto[e["payload"]["proyecto_id"]] = grupo_de_orden(
+                    e["payload"]["proyecto"].get("entidad_orden")
+                )
+            elif e["tipo"] == "PROYECTO_ACTUALIZADO" and "entidad_orden" in (e["payload"].get("cambios") or {}):
+                grupo_proyecto[e["payload"]["proyecto_id"]] = grupo_de_orden(
+                    e["payload"]["cambios"]["entidad_orden"][1]
+                )
         eventos, total = [], 0
         por_tipo: dict[str, int] = {}
         por_ledger: dict[str, int] = {}
@@ -1186,7 +1243,7 @@ class Libro:
 
     def verificar_cadena(self) -> dict:
         """Recalcula los hashes de todos los libros y verifica el encadenamiento."""
-        with self._conectar() as conn:
+        with contextlib.closing(self._conectar()) as conn:
             filas = conn.execute("SELECT * FROM cupos_eventos ORDER BY id").fetchall()
         previo = HASH_CERO
         for f in filas:
@@ -1230,19 +1287,33 @@ class Libro:
 
     # -- grupos
     @staticmethod
-    def _grupo_en(conn, email: str | None) -> str | None:
+    def _grupo_fila_en(conn, email: str | None) -> tuple[bool, str | None]:
+        if not isinstance(email, str):
+            return False, None
+        correo = email.strip().lower()
+        if not correo:
+            return False, None
         fila = conn.execute(
-            "SELECT grupo FROM cupos_grupos WHERE email = ? ORDER BY id DESC LIMIT 1", (str(email or "").lower(),)
+            "SELECT grupo FROM cupos_grupos WHERE email = ? ORDER BY id DESC LIMIT 1", (correo,)
         ).fetchone()
-        return fila["grupo"] if fila else None
+        return (True, fila["grupo"]) if fila else (False, None)
+
+    @classmethod
+    def _grupo_en(cls, conn, email: str | None) -> str | None:
+        return cls._grupo_fila_en(conn, email)[1]
 
     def grupo_de(self, email: str | None) -> str | None:
-        with self._conectar() as conn:
+        with contextlib.closing(self._conectar()) as conn:
             return self._grupo_en(conn, email)
+
+    def grupo_estado(self, email: str | None) -> tuple[bool, str | None]:
+        """Devuelve (tiene_registro_explicito, grupo_actual) para distinguir revocación explícita."""
+        with contextlib.closing(self._conectar()) as conn:
+            return self._grupo_fila_en(conn, email)
 
     def miembros(self) -> list[dict]:
         """Miembros vigentes de cada grupo (el último cambio por correo; los retirados no salen)."""
-        with self._conectar() as conn:
+        with contextlib.closing(self._conectar()) as conn:
             filas = conn.execute(
                 "SELECT g.email, g.grupo, g.asignado_por, g.creado FROM cupos_grupos g"
                 " JOIN (SELECT email, MAX(id) AS id FROM cupos_grupos GROUP BY email) u ON u.id = g.id"
@@ -1252,13 +1323,15 @@ class Libro:
 
     def asignar_grupo(self, email: str, grupo: str | None, asignado_por: str) -> list[dict]:
         """Pone (o quita, con grupo None) a un usuario en un grupo. Queda la historia en la tabla."""
-        email = str(email or "").strip().lower()
+        if not isinstance(email, str):
+            raise ErrorCupo("VALIDATION", "Correo inválido")
+        email = email.strip().lower()
         if not _EMAIL.match(email):
             raise ErrorCupo("VALIDATION", "Correo inválido")
-        if grupo is not None and grupo not in GRUPOS:
+        if grupo is not None and (not isinstance(grupo, str) or grupo not in GRUPOS):
             raise ErrorCupo("VALIDATION", f"Grupo inválido: {grupo}", {"grupos": list(GRUPOS)})
         asignado_por = _texto(asignado_por, "usuario", minimo=1, maximo=120)
-        with self._candado, self._conectar() as conn:
+        with self._candado, contextlib.closing(self._conectar()) as conn:
             conn.execute(
                 "INSERT INTO cupos_grupos (email, grupo, asignado_por, creado) VALUES (?, ?, ?, ?)",
                 (email, grupo, asignado_por, _ahora()),
@@ -1298,23 +1371,27 @@ class Libro:
         preparar = getattr(self, f"_op_{operacion}", None)
         if preparar is None:
             raise ErrorCupo("VALIDATION", f"Operación desconocida: {operacion}")
+        if datos is not None and not isinstance(datos, dict):
+            raise ErrorCupo("VALIDATION", "Los datos de la operación deben ser un objeto JSON")
         return preparar(estado, datos or {}, usuario)
 
     @staticmethod
     def _rubro(estado: dict, rubro_id) -> str:
-        if rubro_id not in estado["rubros"]:
+        if not isinstance(rubro_id, str) or rubro_id not in estado["rubros"]:
             raise ErrorCupo("NOT_FOUND", f"Rubro desconocido: {rubro_id}", {"rubros": estado["orden"]})
         return rubro_id
 
     @staticmethod
     def _version(estado: dict, datos: dict) -> None:
         esperada = datos.get("version")
-        if esperada not in (None, "") and int(esperada) != estado["seq"]:
-            raise ErrorCupo(
-                "CONFLICT",
-                "El libro cambió mientras revisaba la propuesta; vuelva a cargarla antes de aprobar",
-                {"version_esperada": int(esperada), "version_actual": estado["seq"]},
-            )
+        if esperada not in (None, ""):
+            esperada_int = _entero(esperada, "version", permitir_cero=True)
+            if esperada_int != estado["seq"]:
+                raise ErrorCupo(
+                    "CONFLICT",
+                    "El libro cambió mientras revisaba la propuesta; vuelva a cargarla antes de aprobar",
+                    {"version_esperada": esperada_int, "version_actual": estado["seq"]},
+                )
 
     def _op_aportar(self, estado, datos, usuario):
         tipo_aporte = str(datos.get("tipo_aporte", "")).upper()
@@ -1351,7 +1428,7 @@ class Libro:
 
     def _op_retirar(self, estado, datos, usuario):
         actor_id = datos.get("actor_id")
-        if actor_id not in estado["actores"]:
+        if not isinstance(actor_id, str) or actor_id not in estado["actores"]:
             raise ErrorCupo("NOT_FOUND", f"Actor desconocido: {actor_id}")
         actor = estado["actores"][actor_id]
         tipo_aporte = str(datos.get("tipo_aporte", "GENERAL")).upper()
@@ -1393,7 +1470,7 @@ class Libro:
 
     def _op_verificar_necesidad(self, estado, datos, usuario):
         nid = datos.get("necesidad_id")
-        n = estado["necesidades"].get(nid)
+        n = estado["necesidades"].get(nid) if isinstance(nid, str) else None
         if n is None:
             raise ErrorCupo("NOT_FOUND", f"Necesidad desconocida: {nid}")
         if n["estado"] != "PENDIENTE":
@@ -1411,13 +1488,14 @@ class Libro:
 
     @staticmethod
     def _proyecto(estado: dict, proyecto_id) -> dict:
-        proyecto = estado["proyectos"].get(proyecto_id)
+        proyecto = estado["proyectos"].get(proyecto_id) if isinstance(proyecto_id, str) else None
         if proyecto is None:
             raise ErrorCupo("NOT_FOUND", f"Proyecto desconocido: {proyecto_id}")
         return proyecto
 
     def _op_reservar(self, estado, datos, usuario):
-        proyecto = self._proyecto(estado, datos["proyecto_id"]) if datos.get("proyecto_id") else None
+        proyecto_id_in = datos.get("proyecto_id")
+        proyecto = self._proyecto(estado, proyecto_id_in) if proyecto_id_in not in (None, "") else None
         if proyecto:
             if not proyecto["rubro_id"]:
                 raise ErrorCupo(
@@ -1435,8 +1513,11 @@ class Libro:
         else:
             rubro_id = self._rubro(estado, datos.get("rubro_id"))
         actual = topes_vigentes(estado)["rubros"][rubro_id]
-        if "pct_disponible" in datos:  # solo para guiones de demostración
-            monto = actual["disponible"] * int(datos["pct_disponible"]) // 100
+        if "pct_disponible" in datos and datos["pct_disponible"] is not None:  # solo para guiones de demostración
+            pct_disp = _entero(datos["pct_disponible"], "pct_disponible", permitir_cero=True)
+            if not 0 <= pct_disp <= 100:
+                raise ErrorCupo("VALIDATION", "pct_disponible debe estar entre 0 y 100")
+            monto = actual["disponible"] * pct_disp // 100
         else:
             monto = _entero(datos.get("monto"), "monto")
         detalle = {
@@ -1453,8 +1534,26 @@ class Libro:
         if monto <= 0 or monto > actual["disponible"]:
             detalle["faltante"] = max(0, monto - actual["disponible"])
             raise ErrorCupo("HARD_BLOCK", "El monto supera el cupo disponible del rubro", detalle)
-        if datos.get("actor_id") and datos["actor_id"] not in estado["actores"]:
-            raise ErrorCupo("NOT_FOUND", f"Actor desconocido: {datos['actor_id']}")
+        actor_id = datos.get("actor_id")
+        if actor_id not in (None, ""):
+            if not isinstance(actor_id, str) or actor_id not in estado["actores"]:
+                raise ErrorCupo("NOT_FOUND", f"Actor desconocido: {actor_id}")
+        else:
+            actor_id = None
+        nit_raw = datos.get("proveedor_nit") if datos.get("proveedor_nit") not in (None, "") else datos.get("nit_proveedor")
+        proveedor_nit = _nit(nit_raw)
+        if proveedor_nit:
+            prov = estado["proveedores"].get(proveedor_nit)
+            if prov and prov.get("semaforo") == "HARD_BLOCK":
+                raise ErrorCupo(
+                    "HARD_BLOCK",
+                    "El proveedor está bloqueado (HARD_BLOCK) en debida diligencia y no puede recibir reservas",
+                    {
+                        "proveedor_nit": proveedor_nit,
+                        "semaforo": prov["semaforo"],
+                        "hallazgos": prov.get("hallazgos", []),
+                    },
+                )
         descripcion = datos.get("descripcion")
         municipio = datos.get("municipio_divipola")
         if proyecto:
@@ -1480,9 +1579,9 @@ class Libro:
             "rubro_id": rubro_id,
             "monto": monto,
             "descripcion": _texto(descripcion, "descripcion", minimo=5),
-            "proveedor_nit": _nit(datos.get("proveedor_nit")),
+            "proveedor_nit": proveedor_nit,
             "municipio_divipola": _divipola(municipio),
-            "actor_id": datos.get("actor_id") or None,
+            "actor_id": actor_id,
             "proyecto_id": proyecto["proyecto_id"] if proyecto else None,
             "disponible_antes": actual["disponible"],
         }
@@ -1490,15 +1589,20 @@ class Libro:
 
     def _op_cerrar_reserva(self, estado, datos, usuario):
         aid = datos.get("asignacion_id")
-        a = estado["asignaciones"].get(aid)
+        a = estado["asignaciones"].get(aid) if isinstance(aid, str) else None
         if a is None:
             raise ErrorCupo("NOT_FOUND", f"Asignación desconocida: {aid}")
         if a["estado"] != "RESERVED":
             raise ErrorCupo("VALIDATION", f"La asignación {aid} ya está {a['estado']}")
-        if "pct_final" in datos:  # solo para guiones de demostración
-            monto_final = a["monto"] * int(datos["pct_final"]) // 100
+        if "pct_final" in datos and datos["pct_final"] is not None:  # solo para guiones de demostración
+            pct_final = _entero(datos["pct_final"], "pct_final", permitir_cero=True)
+            if not 0 <= pct_final <= 100:
+                raise ErrorCupo("VALIDATION", "pct_final debe estar entre 0 y 100")
+            monto_final = a["monto"] * pct_final // 100
         else:
             monto_final = _entero(datos.get("monto_final"), "monto_final", permitir_cero=True)
+        if monto_final < 0:
+            raise ErrorCupo("VALIDATION", "monto_final no puede ser negativo")
         if monto_final > a["monto"]:
             raise ErrorCupo(
                 "HARD_BLOCK",
@@ -1532,9 +1636,15 @@ class Libro:
     def _op_fijar_manual(self, estado, datos, usuario):
         self._version(estado, datos)
         motivo = _texto(datos.get("motivo"), "motivo", minimo=5, maximo=500)
-        porcentajes = datos.get("porcentajes") or {}
+        porcentajes = datos.get("porcentajes")
+        if porcentajes is None:
+            porcentajes = {}
+        if not isinstance(porcentajes, dict):
+            raise ErrorCupo("VALIDATION", "porcentajes debe ser un objeto JSON")
         if set(porcentajes) - set(estado["rubros"]):
             raise ErrorCupo("NOT_FOUND", "Hay rubros desconocidos en los porcentajes")
+        if any(isinstance(v, bool) for v in porcentajes.values()):
+            raise ErrorCupo("VALIDATION", "Los porcentajes deben ser numéricos")
         try:
             pesos = be.porcentajes_a_pesos({k: porcentajes.get(k, 0) for k in estado["orden"]})
         except (TypeError, ValueError) as e:
@@ -1554,16 +1664,29 @@ class Libro:
 
     def _op_fijar_parametros(self, estado, datos, usuario):
         actual = be.Parametros.desde_dict(estado["parametros"])
-        nuevos = be.Parametros.desde_dict(
-            {
-                "exponente": datos.get("exponente", actual.exponente),
-                "pisos_pct": datos.get("pisos_pct", actual.pisos_pct),
-                "fase_pct": datos.get("fase_pct", actual.fase_pct),
-            }
-        )
+        exponente = datos.get("exponente", actual.exponente)
+        pisos_pct = datos.get("pisos_pct", actual.pisos_pct)
+        fase_pct = datos.get("fase_pct", actual.fase_pct)
+        if isinstance(exponente, bool):
+            raise ErrorCupo("VALIDATION", "exponente debe ser un número entero entre 1 y 4")
+        if pisos_pct is not None and not isinstance(pisos_pct, dict):
+            raise ErrorCupo("VALIDATION", "pisos_pct debe ser un objeto JSON")
+        if fase_pct is not None and not isinstance(fase_pct, dict):
+            raise ErrorCupo("VALIDATION", "fase_pct debe ser un objeto JSON")
+        if any(isinstance(v, bool) for v in (pisos_pct or {}).values()) or any(
+            isinstance(v, bool) for v in (fase_pct or {}).values()
+        ):
+            raise ErrorCupo("VALIDATION", "Los porcentajes de pisos y fases deben ser numéricos")
         try:
+            nuevos = be.Parametros.desde_dict(
+                {
+                    "exponente": exponente,
+                    "pisos_pct": pisos_pct,
+                    "fase_pct": fase_pct,
+                }
+            )
             nuevos.validar(estado["orden"])
-        except ValueError as e:
+        except (TypeError, ValueError, AttributeError) as e:
             raise ErrorCupo("VALIDATION", str(e)) from e
         motivo = _texto(datos.get("motivo"), "motivo", minimo=5, maximo=500)
         return [("PARAMETROS", {"parametros": nuevos.a_dict(), "motivo": motivo})]
@@ -1616,26 +1739,50 @@ class Libro:
         return eventos
 
     def _op_evaluar_proveedor(self, estado, datos, usuario):
-        nit = str(datos.get("nit") or "")
+        nit = str(datos.get("nit") or "") if not isinstance(datos.get("nit"), (bool, list, dict)) else ""
         if not _NIT.match(nit):
             raise ErrorCupo("VALIDATION", "NIT inválido: solo dígitos, sin dígito de verificación")
-        if datos.get("semaforo") not in SEMAFOROS_PROVEEDOR:
+        semaforo = datos.get("semaforo")
+        if not isinstance(semaforo, str) or semaforo not in SEMAFOROS_PROVEEDOR:
             raise ErrorCupo("VALIDATION", f"semaforo debe ser uno de {', '.join(SEMAFOROS_PROVEEDOR)}")
-        if datos.get("riesgo") not in (*RIESGOS_PROVEEDOR, None):
+        riesgo = datos.get("riesgo")
+        if riesgo is not None and (not isinstance(riesgo, str) or riesgo not in RIESGOS_PROVEEDOR):
             raise ErrorCupo("VALIDATION", "riesgo debe ser BAJO, MEDIO o ALTO")
+        hallazgos_raw = datos.get("hallazgos")
+        if hallazgos_raw is None:
+            hallazgos_raw = []
+        if not isinstance(hallazgos_raw, list) or not all(
+            isinstance(h, dict) and "codigo" in h and "nivel" in h for h in hallazgos_raw
+        ):
+            raise ErrorCupo("VALIDATION", "hallazgos debe ser una lista de objetos con codigo y nivel")
+        ciiu_raw = datos.get("ciiu")
+        if ciiu_raw is None:
+            ciiu_raw = []
+        if not isinstance(ciiu_raw, (list, tuple)):
+            raise ErrorCupo("VALIDATION", "ciiu debe ser una lista de códigos")
+        contratos_secop = _entero(
+            0 if datos.get("contratos_secop") is None else datos.get("contratos_secop"),
+            "contratos_secop",
+            permitir_cero=True,
+        )
+        capacidad = _entero(
+            0 if datos.get("capacidad") is None else datos.get("capacidad"),
+            "capacidad",
+            permitir_cero=True,
+        )
         payload = {
             "nit": nit,
             "razon_social": _texto(datos.get("razon_social"), "razon_social", minimo=1, maximo=160),
-            "semaforo": datos["semaforo"],
-            "riesgo": datos.get("riesgo"),
-            "habilitado": datos["semaforo"] in ("PASS", "SOFT_ALERT_AUDIT"),
+            "semaforo": semaforo,
+            "riesgo": riesgo,
+            "habilitado": semaforo in ("PASS", "SOFT_ALERT_AUDIT"),
             "hallazgos": [
-                {"codigo": str(h["codigo"])[:40], "nivel": str(h["nivel"])[:20]} for h in datos.get("hallazgos") or []
+                {"codigo": str(h["codigo"])[:40], "nivel": str(h["nivel"])[:20]} for h in hallazgos_raw
             ],
-            "ciiu": [str(c)[:4] for c in datos.get("ciiu") or []][:4],
+            "ciiu": [str(c)[:4] for c in ciiu_raw][:4],
             "inscrito_proponente": bool(datos.get("inscrito_proponente")),
-            "contratos_secop": int(datos.get("contratos_secop") or 0),
-            "capacidad": int(datos.get("capacidad") or 0),
+            "contratos_secop": contratos_secop,
+            "capacidad": capacidad,
             "evidence_hash": datos.get("evidence_hash"),
             "version_reglas": _texto(datos.get("version_reglas"), "version_reglas", minimo=1, maximo=40),
         }
@@ -1647,7 +1794,7 @@ class Libro:
         return [("PROVEEDOR_EVALUADO", payload)]
 
     def _op_postular(self, estado, datos, usuario):
-        nit = str(datos.get("nit") or "")
+        nit = str(datos.get("nit") or "") if not isinstance(datos.get("nit"), (bool, list, dict)) else ""
         prov = estado["proveedores"].get(nit)
         if prov is None:
             raise ErrorCupo("VALIDATION", "El proveedor no tiene debida diligencia registrada en el libro")
@@ -1662,15 +1809,32 @@ class Libro:
             raise ErrorCupo("VALIDATION", "El proceso ya no recibe ofertas")
         if proyecto["proyecto_id"] in prov["postulaciones"]:
             raise ErrorCupo("CONFLICT", "Ya está postulado a este proyecto")
-        puntaje = int(datos.get("puntaje") or 0)
+        puntaje_raw = datos.get("puntaje")
+        puntaje = _entero(0 if puntaje_raw is None else puntaje_raw, "puntaje", permitir_cero=True)
         if not 0 <= puntaje <= 100:
             raise ErrorCupo("VALIDATION", "puntaje debe estar entre 0 y 100")
+        comps_raw = datos.get("componentes")
+        if comps_raw is None:
+            comps_raw = {}
+        if not isinstance(comps_raw, dict):
+            raise ErrorCupo("VALIDATION", "componentes debe ser un objeto JSON")
+        componentes = {}
+        for k, v in comps_raw.items():
+            if isinstance(v, bool):
+                raise ErrorCupo("VALIDATION", "Los valores de componentes deben ser numéricos")
+            try:
+                fv = float(v)
+            except (TypeError, ValueError) as e:
+                raise ErrorCupo("VALIDATION", "Los valores de componentes deben ser numéricos") from e
+            if not math.isfinite(fv):
+                raise ErrorCupo("VALIDATION", "Los valores de componentes deben ser finitos")
+            componentes[str(k)[:20]] = round(fv, 3)
         payload = {
             "nit": nit,
             "razon_social": prov["razon_social"],
             "proyecto_id": proyecto["proyecto_id"],
             "puntaje": puntaje,
-            "componentes": {str(k)[:20]: round(float(v), 3) for k, v in (datos.get("componentes") or {}).items()},
+            "componentes": componentes,
             "requiere_aval": prov["semaforo"] == "SOFT_ALERT_AUDIT",
             "riesgo": prov["riesgo"],
             "version_reglas": _texto(datos.get("version_reglas"), "version_reglas", minimo=1, maximo=40),

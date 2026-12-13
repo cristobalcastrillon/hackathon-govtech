@@ -16,11 +16,19 @@ vistos en al menos `MIN_EMPRESAS` empresas.
 
 from __future__ import annotations
 
+import logging
 import re
+import sys
 from collections import defaultdict
 from datetime import datetime
+from pathlib import Path
 
 from backend.services.secop_procesos import HORA_COLOMBIA, ErrorDescarga, _get
+
+log = logging.getLogger(__name__)
+
+_CROMA_UNSET = object()
+croma_client = _CROMA_UNSET
 
 URL_RUES = "https://www.datos.gov.co/resource/c82u-588k.json"
 URL_CONTRATOS = "https://www.datos.gov.co/resource/jbjy-vk9h.json"
@@ -45,7 +53,110 @@ COLUMNAS_RUES = [
 CAMPOS_CIIU = ("cod_ciiu_act_econ_pri", "cod_ciiu_act_econ_sec", "ciiu3", "ciiu4")
 MIN_EMPRESAS = 2
 LOTE_RUES = 100
-__all__ = ["ErrorDescarga"]
+__all__ = ["ErrorDescarga", "rues_por_nit", "datos_proveedor", "perfil_proveedor"]
+
+
+def _cargar_croma():
+    """Importa cumplimientopro/src/croma_client.py de forma perezosa si está disponible."""
+    global croma_client
+    if croma_client is _CROMA_UNSET:
+        src_dir = str(Path(__file__).resolve().parents[2] / "cumplimientopro" / "src")
+        if src_dir not in sys.path:
+            sys.path.insert(0, src_dir)
+        try:
+            import croma_client as _cc
+
+            croma_client = _cc
+        except ImportError:
+            croma_client = None
+    return croma_client
+
+
+def _limpiar_nit(nit: str) -> str:
+    """Devuelve solo los dígitos del NIT sin dígito de verificación si viene con guion."""
+    raw = str(nit or "").strip()
+    if "-" in raw:
+        raw = raw.split("-", 1)[0]
+    return solo_digitos(raw)
+
+
+def _extraer_ciius_croma(norm: dict) -> list[str]:
+    candidatos = list(norm.get("ciius") or [])
+    for k in ("ciiu_principal", "ciiu_secundario"):
+        if norm.get(k):
+            candidatos.append(norm[k])
+    out: list[str] = []
+    for item in candidatos:
+        m = re.search(r"\d{4}", str(item or ""))
+        if m:
+            cod = m.group(0)
+            if cod != "0000" and cod not in out:
+                out.append(cod)
+    return out
+
+
+def _normalizar_fecha_iso(v) -> str | None:
+    s = str(v or "").strip()
+    if not s:
+        return None
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", s)
+    if m:
+        return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+    return _fecha_rues(s)
+
+
+def _entero_opcional(v) -> int | None:
+    if v in (None, "") or isinstance(v, bool):
+        return None
+    try:
+        return int(float(str(v).strip()))
+    except (TypeError, ValueError):
+        return None
+
+
+def _resumen_rues_desde_croma(norm: dict, nit: str) -> dict:
+    ciius = _extraer_ciius_croma(norm)
+    estado = str(norm.get("estado_matricula") or "").strip().upper() or None
+    camara = norm.get("camara_comercio") or None
+    fin_raw = norm.get("financieros")
+    financieros = None
+    if isinstance(fin_raw, dict):
+        financieros = {
+            "ano": _entero_opcional(fin_raw.get("ano")),
+            "activos": fin_raw.get("activos"),
+            "pasivos": fin_raw.get("pasivos"),
+            "patrimonio": fin_raw.get("patrimonio"),
+            "ingresos": fin_raw.get("ingresos"),
+            "utilidad": fin_raw.get("utilidad"),
+        }
+    avisos_rup = list(norm.get("avisos_rup") or [])
+    reps = list(norm.get("representantes_legales") or [])
+    return {
+        "fuente": "croma_rues",
+        "nit": _limpiar_nit(norm.get("nit") or nit),
+        "dv": str(norm.get("dv") or ""),
+        "razon_social": str(norm.get("razon_social") or "").strip() or None,
+        "sigla": str(norm.get("sigla") or "").strip() or None,
+        "estado_matricula": estado,
+        "organizacion_juridica": norm.get("organizacion_juridica") or None,
+        "fecha_matricula": _normalizar_fecha_iso(norm.get("fecha_matricula")),
+        "ultimo_ano_renovado": _entero_opcional(norm.get("ultimo_ano_renovado")),
+        "inscrito_proponente": bool(avisos_rup),
+        "camara_comercio": camara,
+        "camara": camara,
+        "matricula": norm.get("matricula") or None,
+        "ciiu": ciius,
+        "ciius": list(ciius),
+        "ciiu_principal": ciius[0] if ciius else None,
+        "extincion_dominio": norm.get("extincion_dominio"),
+        "financieros": financieros,
+        "avisos_rup": avisos_rup,
+        "representantes_legales": reps,
+        "matriculas": 1,
+    }
 
 
 def solo_digitos(v) -> str:
@@ -112,16 +223,40 @@ def resumen_rues(filas: list[dict]) -> dict | None:
     for f in sorted(filas, key=clave, reverse=True):
         ciius += [c for c in ciius_de(f) if c not in ciius]
     proponente = solo_digitos(principal.get("inscripcion_proponente"))
+    camara = principal.get("camara_comercio")
     return {
+        "fuente": "datos_gov",
         "estado_matricula": principal.get("estado_matricula"),
         "organizacion_juridica": principal.get("organizacion_juridica"),
         "fecha_matricula": _fecha_rues(principal.get("fecha_matricula")),
         "ultimo_ano_renovado": _entero(principal.get("ultimo_ano_renovado")),
         "inscrito_proponente": bool(proponente.strip("0")),
-        "camara_comercio": principal.get("camara_comercio"),
+        "camara_comercio": camara,
+        "camara": camara,
         "ciiu": ciius,
+        "ciius": list(ciius),
         "matriculas": len(filas),
     }
+
+
+def rues_por_nit(nit: str) -> dict | None:
+    """Consulta RUES para un NIT usando Croma API cuando está disponible, con fallback a datos.gov.co."""
+    nit_limpio = _limpiar_nit(nit)
+    if not nit_limpio:
+        return None
+
+    cc = _cargar_croma()
+    if cc is not None:
+        try:
+            if cc.croma_disponible():
+                raw = cc.consultar_rues_por_nit(nit_limpio)
+                norm = cc.normalizar_rues_empresa(raw)
+                if isinstance(norm, dict) and norm.get("encontrado"):
+                    return _resumen_rues_desde_croma(norm, nit_limpio)
+        except Exception as exc:
+            log.warning("Croma RUES falló para NIT %s; usando fallback datos.gov.co (%s)", nit_limpio, type(exc).__name__)
+
+    return resumen_rues(rues_por_nits([nit_limpio]).get(nit_limpio, []))
 
 
 def contratos_de(nit: str, limite: int = 500) -> list[dict]:
@@ -201,11 +336,11 @@ def sanciones_de(nit: str) -> list[dict]:
 
 
 def datos_proveedor(nit: str) -> dict:
-    """Todo lo que los datos abiertos dicen de un NIT. Cada fuente que falle queda anotada."""
-    nit = solo_digitos(nit)
+    """Todo lo que los datos abiertos (y Croma RUES si está activo) dicen de un NIT. Cada fuente que falle queda anotada."""
+    nit = _limpiar_nit(nit)
     out: dict = {"nit": nit, "consultado": datetime.now(HORA_COLOMBIA).isoformat(timespec="seconds"), "errores": {}}
     for clave, fn in (
-        ("rues", lambda: resumen_rues(rues_por_nits([nit]).get(nit, []))),
+        ("rues", lambda: rues_por_nit(nit)),
         ("contratos", lambda: contratos_de(nit)),
         ("registro_secop", lambda: registro_secop(nit)),
         ("sanciones", lambda: sanciones_de(nit)),
@@ -216,6 +351,9 @@ def datos_proveedor(nit: str) -> dict:
             out[clave] = None
             out["errores"][clave] = str(e)[:200]
     return out
+
+
+perfil_proveedor = datos_proveedor
 
 
 # ── Afinidad CIIU → familia UNSPSC, aprendida de contratos reales ─────

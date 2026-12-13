@@ -44,18 +44,18 @@ def sep(char="─", n=65): print(char * n)
 
 
 def resolver_captcha_2captcha(url_pagina: str, sitekey: str) -> str:
-    """Resuelve reCAPTCHA Enterprise usando 2Captcha."""
+    """Resuelve reCAPTCHA Enterprise usando 2Captcha sobre HTTPS."""
     print("   🔐 Resolviendo CAPTCHA con 2Captcha (puede tardar ~30 seg)...")
     try:
         submit = requests.post(
-            "http://2captcha.com/in.php",
+            "https://2captcha.com/in.php",
             data={
-                "key":      TWOCAPTCHA_API_KEY,
-                "method":   "userrecaptcha",
-                "version":  "enterprise",
+                "key":       TWOCAPTCHA_API_KEY,
+                "method":    "userrecaptcha",
+                "enterprise": 1,
                 "googlekey": sitekey,
-                "pageurl":  url_pagina,
-                "json":     1,
+                "pageurl":   url_pagina,
+                "json":      1,
             },
             timeout=30,
         )
@@ -70,7 +70,7 @@ def resolver_captcha_2captcha(url_pagina: str, sitekey: str) -> str:
         for _ in range(30):
             time.sleep(2)
             poll = requests.get(
-                "http://2captcha.com/res.php",
+                "https://2captcha.com/res.php",
                 params={"key": TWOCAPTCHA_API_KEY, "action": "get", "id": captcha_id, "json": 1},
                 timeout=15,
             )
@@ -220,17 +220,13 @@ def _consultar_inhabilidades_raw(tipo_doc: str, numero_doc: str, fecha_exp: str)
             }
         })()""")
 
-        # Resolver CAPTCHA con captcha_utils (sitekey fijo para este portal)
-        token_captcha = cu._inyectar_token.__module__  # dummy para importar
-        import captcha_utils
-        # Obtener token directamente con sitekey conocido
+        # Resolver CAPTCHA Enterprise sobre HTTPS con sitekey conocido
         token_captcha = ""
-        for _ in range(captcha_utils.MAX_RETRIES_2CAPTCHA):
-            import requests as _req
+        for _ in range(cu.MAX_RETRIES_2CAPTCHA):
             try:
-                r = _req.post("http://2captcha.com/in.php", data={
+                r = requests.post("https://2captcha.com/in.php", data={
                     "key": TWOCAPTCHA_API_KEY, "method": "userrecaptcha",
-                    "version": "enterprise", "googlekey": RECAPTCHA_SITEKEY,
+                    "enterprise": 1, "googlekey": RECAPTCHA_SITEKEY,
                     "pageurl": URL_BASE, "json": 1,
                 }, timeout=30)
                 res = r.json()
@@ -238,11 +234,11 @@ def _consultar_inhabilidades_raw(tipo_doc: str, numero_doc: str, fecha_exp: str)
                     time.sleep(2)
                     continue
                 cid = res["request"]
-                for _ in range(captcha_utils.POLL_MAX):
-                    time.sleep(captcha_utils.POLL_INTERVAL)
-                    p2 = _req.get("http://2captcha.com/res.php",
-                                  params={"key": TWOCAPTCHA_API_KEY, "action": "get", "id": cid, "json": 1},
-                                  timeout=15)
+                for _ in range(cu.POLL_MAX):
+                    time.sleep(cu.POLL_INTERVAL)
+                    p2 = requests.get("https://2captcha.com/res.php",
+                                      params={"key": TWOCAPTCHA_API_KEY, "action": "get", "id": cid, "json": 1},
+                                      timeout=15)
                     p2j = p2.json()
                     if p2j.get("status") == 1:
                         token_captcha = p2j["request"]
@@ -260,10 +256,10 @@ def _consultar_inhabilidades_raw(tipo_doc: str, numero_doc: str, fecha_exp: str)
             return "ERROR: No se pudo resolver el CAPTCHA.", ""
 
         # Inyectar token con captcha_utils (dispara callback + habilita botones)
-        captcha_utils._inyectar_token(page, token_captcha)
+        cu._inyectar_token(page, token_captcha)
 
         print("   🚀 Enviando formulario...")
-        captcha_utils.forzar_submit(page, "form")
+        cu.forzar_submit(page, "form")
 
         # Esperar a que el resultado cargue completamente
         print("   ⏳ Esperando respuesta del portal...")

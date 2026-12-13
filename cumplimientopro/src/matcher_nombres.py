@@ -91,15 +91,26 @@ __all__ = [
 # Partículas que no aportan a la identidad del nombre ("MARIA DE LOS ANGELES").
 PARTICULAS = frozenset({"DE", "DEL", "LA", "LAS", "LOS", "Y"})
 
-# Formas societarias / sufijos legales que se ignoran SOLO en la consulta.
+# Formas societarias inequívocas que se ignoran SOLO en la consulta.
+# No incluye tokens cortos ambiguos como SA, CO o EN que pueden ser apellidos reales
+# en personas naturales (p. ej. "JUAN SA", "LUIS CO", "MARIA EN").
 FORMAS_SOCIETARIAS = frozenset({
-    "SAS", "SA", "LTDA", "LTD", "LIMITED", "LLC", "INC", "CORP", "CORPORATION",
-    "CIA", "SCA", "SCS", "EU", "EIRL", "SRL", "SL", "SAC", "SPA", "GMBH", "AG",
-    "BV", "NV", "PLC", "CO", "COMPANY", "LLP", "LP", "ESP", "EN", "LIQUIDACION",
+    "SAS", "LTDA", "LTD", "LIMITED", "LLC", "INC", "CORP", "CORPORATION",
+    "SCA", "SCS", "EIRL", "SRL", "SAC", "SPA", "GMBH", "PLC", "COMPANY",
+    "LLP", "ESP", "LIQUIDACION",
 })
 
-_RE_UNIR = re.compile(r"[\'’‘`´\.]")       # se eliminan sin dejar espacio
-_RE_NO_ALNUM = re.compile(r"[^A-Z0-9]+")              # todo lo demás → espacio
+# Formas societarias ampliadas cuando explícitamente se consulta una persona jurídica.
+FORMAS_SOCIETARIAS_EMPRESA = FORMAS_SOCIETARIAS | frozenset({
+    "SA", "CO", "CIA", "EU", "SL", "AG", "BV", "NV", "LP",
+})
+
+_RE_SIGLA = re.compile(
+    r"(?<![A-Z0-9])(?:[A-Z]\.){2,}(?![A-Z0-9])"
+    r"|(?<![A-Z0-9])(?:[A-Z]\.)+[A-Z](?![A-Z0-9])"
+)
+_RE_UNIR = re.compile(r"[\'’‘`´]")          # solo apóstrofos se unen ("O'BRIEN"→"OBRIEN")
+_RE_NO_ALNUM = re.compile(r"[^A-Z0-9]+")     # puntos restantes y puntuación → espacio
 
 
 def normalizar(texto) -> str:
@@ -115,12 +126,14 @@ def normalizar(texto) -> str:
     t = t.upper()
     # Letras que NFKD no descompone
     t = t.replace("Ø", "O").replace("Æ", "AE").replace("Œ", "OE").replace("ß", "SS").replace("Đ", "D").replace("Ł", "L")
+    # Unir siglas con puntos ("S.A.S."→"SAS", "S.A."→"SA") sin fusionar "J.PEREZ"→"JPEREZ"
+    t = _RE_SIGLA.sub(lambda m: m.group(0).replace(".", ""), t)
     t = _RE_UNIR.sub("", t)
     t = _RE_NO_ALNUM.sub(" ", t)
     return t.strip()
 
 
-def tokens(texto, *, consulta: bool = False) -> list:
+def tokens(texto, *, consulta: bool = False, es_empresa: bool = False) -> list:
     """Tokens significativos (len>=2, sin partículas), sin duplicados, en orden.
     consulta=True además descarta formas societarias (si queda algo)."""
     vistos = set()
@@ -131,15 +144,23 @@ def tokens(texto, *, consulta: bool = False) -> list:
         vistos.add(tk)
         out.append(tk)
     if consulta:
-        sin_soc = [t for t in out if t not in FORMAS_SOCIETARIAS]
+        formas = FORMAS_SOCIETARIAS_EMPRESA if es_empresa else FORMAS_SOCIETARIAS
+        sin_soc = []
+        for i, tk in enumerate(out):
+            if tk in formas:
+                continue
+            # "EN LIQUIDACION" se ignora como frase societaria sin borrar el apellido "EN"
+            if tk == "EN" and i + 1 < len(out) and out[i + 1] == "LIQUIDACION":
+                continue
+            sin_soc.append(tk)
         if sin_soc:
             return sin_soc
     return out
 
 
-def tokens_consulta(texto) -> list:
+def tokens_consulta(texto, *, es_empresa: bool = False) -> list:
     """Tokens que se exigirán al registro (ver coincide)."""
-    return tokens(texto, consulta=True)
+    return tokens(texto, consulta=True, es_empresa=es_empresa)
 
 
 def _variantes(registro) -> list:
@@ -187,7 +208,7 @@ def detalle(consulta, registro) -> dict:
             continue
         falt = [t for t in q if t not in s]
         punt = len(enc) / len(q)
-        sig_reg = set(tokens(v))
+        sig_reg = set(tokens(v, consulta=True))
         sobrantes = len(sig_reg - set(q))
         if not falt:
             tipo = "exacta" if sobrantes == 0 else "contenida"
@@ -240,17 +261,25 @@ class IndiceTokens:
     def __init__(self):
         self._tmp: dict = {}
         self._idx: dict = {}
+        self._var_to_id: list = []
         self._n = 0
         self._construido = False
 
     def agregar(self, id_registro, registro) -> None:
+        # Cada variante (nombre principal o alias) se indexa por separado con su
+        # propio id interno para no mezclar tokens entre alias distintos.
         for v in _variantes(registro):
-            for tk in _set_registro(v):
-                self._tmp.setdefault(tk, set()).add(id_registro)
+            toks = _set_registro(v)
+            if not toks:
+                continue
+            vid = len(self._var_to_id)
+            self._var_to_id.append(id_registro)
+            for tk in toks:
+                self._tmp.setdefault(tk, set()).add(vid)
         self._n += 1
 
     def construir(self) -> "IndiceTokens":
-        self._idx = {tk: frozenset(ids) for tk, ids in self._tmp.items()}
+        self._idx = {tk: frozenset(vids) for tk, vids in self._tmp.items()}
         self._tmp = {}
         self._construido = True
         return self
@@ -270,25 +299,25 @@ class IndiceTokens:
             return set()
         conjuntos = []
         for t in q:
-            ids = self._idx.get(t)
-            if not ids:
+            vids = self._idx.get(t)
+            if not vids:
                 return set()
-            conjuntos.append(ids)
+            conjuntos.append(vids)
         conjuntos.sort(key=len)
         res = set(conjuntos[0])
         for c in conjuntos[1:]:
             res &= c
             if not res:
                 break
-        return res
+        return {self._var_to_id[vid] for vid in res}
 
     def buscar_parcial(self, consulta, min_tokens: int = 2, min_fraccion: float = 0.6) -> dict:
         """Ids que contienen AL MENOS min_tokens y min_fraccion de los tokens de la
-        consulta → {id: tokens_encontrados}. Útil para una segunda pasada de
-        "posibles coincidencias" (revisión manual) cuando el registro no trae
-        todas las palabras del cliente, p.ej. cliente "JUAN CARLOS PEREZ GOMEZ"
-        vs lista "PEREZ GOMEZ, Juan" (falta CARLOS → buscar() no lo devuelve).
-        Con consultas de 1 token equivale a buscar()."""
+        consulta en UNA MISMA variante → {id: tokens_encontrados}. Útil para una
+        segunda pasada de "posibles coincidencias" (revisión manual) cuando el
+        registro no trae todas las palabras del cliente, p.ej. cliente
+        "JUAN CARLOS PEREZ GOMEZ" vs lista "PEREZ GOMEZ, Juan" (falta CARLOS →
+        buscar() no lo devuelve). Con consultas de 1 token equivale a buscar()."""
         if not self._construido:
             raise RuntimeError("IndiceTokens.buscar_parcial() antes de construir()")
         q = tokens_consulta(consulta)
@@ -297,6 +326,12 @@ class IndiceTokens:
         necesarios = max(min(min_tokens, len(q)), -(-int(min_fraccion * 100) * len(q) // 100))
         cuenta: dict = {}
         for t in q:
-            for i in self._idx.get(t, ()):
-                cuenta[i] = cuenta.get(i, 0) + 1
-        return {i: n for i, n in cuenta.items() if n >= necesarios}
+            for vid in self._idx.get(t, ()):
+                cuenta[vid] = cuenta.get(vid, 0) + 1
+        out: dict = {}
+        for vid, n in cuenta.items():
+            if n >= necesarios:
+                id_reg = self._var_to_id[vid]
+                if n > out.get(id_reg, 0):
+                    out[id_reg] = n
+        return out

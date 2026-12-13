@@ -54,10 +54,12 @@ cd cumplimientopro/web && pip install -r ../requirements.txt && CUMPI_SECRET=<16
 ```
 
 ## Cambios por versión (más reciente arriba)
+- 2026-12-13 — Integración con la API de Croma (`api.croma.run`): consultas oficiales (Procuraduría, Registraduría, RUES, Contraloría, Policía, BDME, PEP, Rama Judicial, Supersociedades) por `cumplimientopro/src/croma_client.py`, variables `CROMA_*` en `cumplimientopro/.env.example`, ajustes en bots, buscador, libro, macheo y pantallas, y pruebas de auditoría de regresiones. Estos cambios aparecieron sin commit en la carpeta (03:44, autor sin identificar) y se guardaron a pedido de Daniel.
 - rama `proveedores` 2026-12-12 — app web completa en `cumplimientopro/`: IA solo Gemini por entorno, modo libre sin planes, superadmins por entorno, descarte de homónimos con otro documento en OFAC/ONU/BID/DIAN. Cambio **compatible** con el adaptador de Proveedores (solo agrega campos).
 - `dc32244` 2026-12-12 — núcleo completo copiado a este repo en `nucleo/`.
 
 ## Coordinación pendiente
+- ⚠️ **Croma es un tercero:** con `CROMA_API_KEY` puesta, nombres y números de documento salen hacia `api.croma.run`. Revisar con el equipo si cumple la Ley 1581 (AGENTS.md §6) antes de usarlo en la demo.
 - Con **Proveedores** (juan): el adaptador espera `lista_id` y habla HTTP con la app web; el núcleo usa `fuente` y se importa como librería. La app web completa ya está en la rama `proveedores` (revisado contra `70aa371` de `feat/vendors`: mismos endpoints y estados). Con `CUMPI_MODO_LIBRE=1` las consultas del adaptador no gastan cupo.
 - **Licencia:** el repo del hackathon es MIT y el adaptador de Juan dice que CumplimientoPRO es propietario. Confirmar que el código de `nucleo/` puede publicarse bajo MIT o separarlo.
 

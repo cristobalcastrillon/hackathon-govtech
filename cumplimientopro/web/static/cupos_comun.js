@@ -38,6 +38,18 @@ function esc(texto) {
   return String(texto ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+function urlSegura(url) {
+  if (typeof url !== "string") return "";
+  const limpia = url.trim();
+  if (!limpia) return "";
+  try {
+    const u = new URL(limpia);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+
 const NUM = (d) => new Intl.NumberFormat("es-CO", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 function plata(pesos) {
@@ -52,11 +64,27 @@ function pct(x, d = 1) {
   return NUM(d).format(Number(x || 0)) + " %";
 }
 
-/* "1.234,5" o "1234.5" millones -> pesos como texto entero (sin errores de coma flotante). */
+/* "1.500", "1.500,5", "2,5" o "2.5" millones -> pesos como texto entero (sin errores de coma flotante). */
 function millonesAPesos(texto) {
-  let t = String(texto || "").trim().replace(/\s/g, "");
-  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
-  if (!/^-?\d+(\.\d{1,6})?$/.test(t)) throw { message: "Escriba el monto en millones, por ejemplo 1500 o 2,5" };
+  const err = { message: "Escriba el monto en millones, por ejemplo 1500, 1.500 o 2,5" };
+  let t = String(texto ?? "").trim().replace(/\s/g, "");
+  if (!t) throw err;
+  if (t.includes(",")) {
+    const partes = t.split(",");
+    if (partes.length !== 2) throw err;
+    let [ent, frac] = partes;
+    if (!/^\d{1,6}$/.test(frac)) throw err;
+    if (ent.includes(".")) {
+      if (!/^-?\d{1,3}(\.\d{3})+$/.test(ent)) throw err;
+      ent = ent.replace(/\./g, "");
+    } else if (!/^-?\d+$/.test(ent)) {
+      throw err;
+    }
+    t = `${ent}.${frac}`;
+  } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
+    t = t.replace(/\./g, "");
+  }
+  if (!/^-?\d+(\.\d{1,6})?$/.test(t)) throw err;
   const negativo = t.startsWith("-");
   const [entero, fraccion = ""] = t.replace("-", "").split(".");
   const pesos = (entero + fraccion.padEnd(6, "0")).replace(/^0+(?=\d)/, "");

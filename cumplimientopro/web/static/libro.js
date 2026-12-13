@@ -23,6 +23,8 @@ const NOMBRE_ACCION = {
   sincronizar_proyectos: "Traer proyectos de SECOP II",
   reclasificar_proyecto: "Reclasificar el rubro de un proyecto",
   asignar_grupo: "Poner usuarios en grupos",
+  evaluar_proveedor: "Evaluar debida diligencia de proveedores",
+  postular: "Postularse a proyectos",
 };
 const P = { desde: 0, limite: 50, filas: [], total: 0, abierto: null, detalle: {} };
 
@@ -39,9 +41,10 @@ async function cargarResumen() {
   v.rubros.forEach((r) => (NOMBRE_RUBRO[r.rubro_id] = r.nombre));
   pintarGrupos(v);
   const f = v.proyectos.fuente;
+  const fUrl = f ? urlSegura(f.url) : "";
   $("fuente-proyectos").innerHTML = f
     ? `${v.proyectos.n} procesos · precio base ${plata(v.proyectos.precio_base)} · ${v.proyectos.sin_clasificar} sin rubro automático. ` +
-      `Fuente: <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.dataset)}</a>, descargado ${esc(fecha(f.descargado))}, ` +
+      `Fuente: ${fUrl ? `<a href="${esc(fUrl)}" target="_blank" rel="noopener noreferrer">${esc(f.dataset)}</a>` : esc(f.dataset)}, descargado ${esc(fecha(f.descargado))}, ` +
       `archivo <span class="hash">sha256 ${esc(String(f.sha256).slice(0, 12))}…</span>, reglas ${esc(f.version_reglas_filtro)}.` +
       (v.proyectos.ultima_sincronizacion ? ` Última sincronización: ${esc(fecha(v.proyectos.ultima_sincronizacion.creado))} por ${esc(v.proyectos.ultima_sincronizacion.usuario)}.` : "")
     : "El libro no tiene proyectos: configure CUPOS_PROYECTOS y sincronice.";
@@ -207,13 +210,14 @@ function htmlDetalle(d) {
     .join("");
   const opciones = d.rubros.map((r) => `<option value="${esc(r.rubro_id)}"${r.rubro_id === p.rubro_id ? " selected" : ""}>${esc(r.nombre)}</option>`).join("");
   const libre = p.precio_base ? Math.max(0, p.precio_base - p.reservado) : null;
+  const pUrl = urlSegura(p.url);
   return `<div class="det" data-proyecto="${esc(p.proyecto_id)}">
     <div>
       <p><b>${esc(p.entidad)}</b> (${esc(p.entidad_orden || "")}) · ${esc(p.municipio_nombre || p.ciudad || "")}, ${esc(p.departamento || "")}</p>
       <p style="margin-top:4px">${esc(p.descripcion)}</p>
       <p class="muted" style="margin-top:6px">${esc(p.modalidad || "")} · ${esc(p.tipo_contrato || "")} · UNSPSC ${esc(p.unspsc || "—")} · publicado ${esc(fecha(p.fecha_publicacion))}
         · ${p.respuestas} respuestas · ${p.adjudicado ? "adjudicado por " + plata(p.valor_adjudicado) : "sin adjudicar"}
-        ${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener">ver en SECOP II</a>` : ""}</p>
+        ${pUrl ? ` · <a href="${esc(pUrl)}" target="_blank" rel="noopener noreferrer">ver en SECOP II</a>` : ""}</p>
       <h3>Por qué quedó en este rubro</h3>
       ${puntajes ? `<ul style="margin-left:18px">${puntajes}</ul>` : '<p class="muted">Ninguna regla encontró palabras de un rubro.</p>'}
       <p class="muted">Automático: ${esc(c.rubro_id || "sin rubro")} ${c.confianza ? "(confianza " + esc(c.confianza) + ")" : ""} · reglas ${esc(c.version_reglas)}
@@ -269,6 +273,8 @@ function enlazarDetalle() {
   const id = caja.dataset.proyecto;
   caja.querySelector(".f-reservar").onsubmit = async (ev) => {
     ev.preventDefault();
+    const boton = ev.target.querySelector("button[type=submit]");
+    if (boton) boton.disabled = true;
     try {
       const monto = millonesAPesos(ev.target.monto.value);
       await api("POST", "/api/caps/reservas", { proyecto_id: id, monto });
@@ -276,16 +282,24 @@ function enlazarDetalle() {
       await refrescar(id);
     } catch (e) {
       aviso(textoError(e), "err");
+    } finally {
+      if (boton) boton.disabled = false;
+      aplicarPermisos(caja);
     }
   };
   caja.querySelector(".f-clasificar").onsubmit = async (ev) => {
     ev.preventDefault();
+    const boton = ev.target.querySelector("button[type=submit]");
+    if (boton) boton.disabled = true;
     try {
       await api("POST", `/api/proyectos/${encodeURIComponent(id)}/clasificar`, { rubro_id: ev.target.rubro_id.value || null, motivo: ev.target.motivo.value.trim() });
       aviso("Reclasificación registrada en el libro");
       await refrescar(id);
     } catch (e) {
       aviso(textoError(e), "err");
+    } finally {
+      if (boton) boton.disabled = false;
+      aplicarPermisos(caja);
     }
   };
 }
@@ -358,7 +372,7 @@ async function iniciar() {
   $("f-eventos").addEventListener("submit", (ev) => (ev.preventDefault(), conAviso(cargarEventos)()));
   $("fe-ledger").addEventListener("change", conAviso(cargarEventos));
   $("fe-grupo").addEventListener("change", conAviso(async () => (pintarGrupos(), await cargarEventos())));
-  $("fp-grupo").addEventListener("change", () => pintarGrupos());
+  $("fp-grupo").addEventListener("change", conAviso(async () => (pintarGrupos(), await cargarProyectos())));
   $("f-miembro").addEventListener("submit", (ev) => {
     ev.preventDefault();
     conAviso(async () => {
