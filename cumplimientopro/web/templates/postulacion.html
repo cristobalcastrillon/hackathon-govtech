@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CumplimientoPRO — Postulación de proveedores</title>
+<link rel="stylesheet" href="/static/tema-stripe.css?v=20261212a">
+<link rel="stylesheet" href="/static/postulacion.css?v=20261213a">
+</head>
+<body>
+<header class="barra">
+  <div class="marca">CumplimientoPRO <span>Postulación de proveedores</span></div>
+  <div class="sesion" id="sesion" hidden>
+    <span id="sesion-nombre"></span>
+    <form method="POST" action="/logout"><button type="submit" class="enlace">Cerrar sesión</button></form>
+  </div>
+</header>
+
+<main class="contenedor">
+  <ol class="pasos" id="pasos" aria-label="Pasos de la postulación">
+    <li data-paso="cuenta">Cuenta</li>
+    <li data-paso="empresa">Empresa</li>
+    <li data-paso="representantes">Representantes</li>
+    <li data-paso="enviar">Revisión y envío</li>
+  </ol>
+
+  <div class="aviso error" id="error-general" role="alert" hidden></div>
+  <div id="cargando" class="tarjeta centro" role="status">Cargando…</div>
+
+  <!-- Paso 1: crear la cuenta -->
+  <section class="tarjeta" id="paso-cuenta" hidden>
+    <h1>Postúlate como proveedor</h1>
+    <p class="sub">Crea la cuenta de tu empresa. Con ella completas la postulación y luego consultas su estado y el reporte de verificación.
+      Solo para <strong>personas jurídicas</strong> con NIT colombiano.</p>
+    <form id="form-cuenta" novalidate>
+      <div class="fila">
+        <div class="campo ancho">
+          <label for="c-razon">Razón social *</label>
+          <input id="c-razon" name="razon_social" maxlength="150" autocomplete="organization" placeholder="Ej: ABC Suministros SAS">
+          <div class="err" data-err="razon_social"></div>
+        </div>
+        <div class="campo">
+          <label for="c-nit">NIT *</label>
+          <input id="c-nit" name="nit" inputmode="numeric" maxlength="20" placeholder="900123456">
+          <div class="ayuda">Sin dígito de verificación.</div>
+          <div class="err" data-err="nit"></div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="c-nombre">Tu nombre (contacto) *</label>
+          <input id="c-nombre" name="nombre" maxlength="100" autocomplete="name">
+          <div class="err" data-err="nombre"></div>
+        </div>
+        <div class="campo">
+          <label for="c-email">Correo electrónico *</label>
+          <input id="c-email" name="email" type="email" autocomplete="email" placeholder="contacto@empresa.com">
+          <div class="err" data-err="email"></div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="c-pass">Contraseña *</label>
+          <input id="c-pass" name="password" type="password" autocomplete="new-password">
+          <div class="ayuda">Mínimo 10 caracteres, con letras y números.</div>
+          <div class="err" data-err="password"></div>
+        </div>
+        <div class="campo">
+          <label for="c-pass2">Repite la contraseña *</label>
+          <input id="c-pass2" name="password2" type="password" autocomplete="new-password">
+          <div class="err" data-err="password2"></div>
+        </div>
+      </div>
+      <div class="acciones">
+        <span class="nota">¿Ya tienes cuenta? <a href="/login">Inicia sesión</a></span>
+        <button type="submit" class="btn">Crear cuenta y continuar</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Paso 2: datos de la empresa -->
+  <section class="tarjeta" id="paso-empresa" hidden>
+    <h1>Datos de la empresa</h1>
+    <p class="sub">Sube el RUT o el certificado de Cámara de Comercio para llenar los campos solos, o escríbelos. Revisa lo que se llene antes de seguir.</p>
+    <label class="zona-carga" id="zona-carga">
+      <input type="file" id="archivo" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden>
+      <strong>Subir RUT o Cámara de Comercio</strong>
+      <span>PDF, JPG o PNG (máx. 20 MB)</span>
+    </label>
+    <div class="aviso" id="estado-carga" role="status" hidden></div>
+    <form id="form-empresa" novalidate>
+      <div class="fila">
+        <div class="campo ancho">
+          <label for="e-razon">Razón social *</label>
+          <input id="e-razon" data-k="razon_social" maxlength="150">
+          <div class="err" data-err="datos.razon_social"></div>
+        </div>
+        <div class="campo">
+          <label for="e-nit">NIT</label>
+          <input id="e-nit" readonly aria-describedby="ayuda-nit">
+          <div class="ayuda" id="ayuda-nit">Es el NIT de la cuenta; no se puede cambiar.</div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="e-ciudad">Ciudad *</label>
+          <input id="e-ciudad" data-k="ciudad" maxlength="100">
+          <div class="err" data-err="datos.ciudad"></div>
+        </div>
+        <div class="campo">
+          <label for="e-direccion">Dirección</label>
+          <input id="e-direccion" data-k="direccion" maxlength="200">
+          <div class="err" data-err="datos.direccion"></div>
+        </div>
+      </div>
+      <div class="fila">
+        <div class="campo">
+          <label for="e-tipo">Tipo de sociedad</label>
+          <input id="e-tipo" data-k="tipo_empresa" maxlength="50" placeholder="SAS, LTDA, SA…">
+          <div class="err" data-err="datos.tipo_empresa"></div>
+        </div>
+        <div class="campo">
+          <label for="e-fecha">Fecha de constitución</label>
+          <input id="e-fecha" data-k="fecha_constitucion" maxlength="10" placeholder="DD/MM/AAAA">
+          <div class="err" data-err="datos.fecha_constitucion"></div>
+        </div>
+      </div>
+      <div class="campo">
+        <label for="e-objeto">Objeto social</label>
+        <textarea id="e-objeto" data-k="objeto_social" maxlength="300" rows="3"></textarea>
+        <div class="err" data-err="datos.objeto_social"></div>
+      </div>
+      <div class="acciones">
+        <span class="nota" id="guardado-empresa"></span>
+        <button type="submit" class="btn">Guardar y continuar</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Paso 3: representantes legales -->
+  <section class="tarjeta" id="paso-representantes" hidden>
+    <h1>Representantes legales</h1>
+    <p class="sub">Agrega al menos uno. Cada representante se verifica en listas restrictivas, antecedentes y vigencia de la cédula; por eso se pide la fecha de expedición.</p>
+    <div class="err" data-err="representantes"></div>
+    <div id="lista-reps"></div>
+    <button type="button" class="btn secundario" id="btn-agregar-rep">+ Agregar representante</button>
+    <div class="acciones">
+      <button type="button" class="enlace" data-ir="empresa">← Volver</button>
+      <button type="button" class="btn" id="btn-reps-continuar">Guardar y continuar</button>
+    </div>
+  </section>
+
+  <!-- Paso 4: revisión y envío -->
+  <section class="tarjeta" id="paso-enviar" hidden>
+    <h1>Revisa y envía tu postulación</h1>
+    <p class="sub">Al enviarla se consulta a la empresa y a sus representantes en las listas restrictivas (OFAC, ONU, Procuraduría, Contraloría, Policía, entre otras). Después de enviarla ya no se puede modificar.</p>
+    <div id="resumen"></div>
+    <label class="declaracion">
+      <input type="checkbox" id="acepto">
+      <span>Declaro que la información es veraz y autorizo la consulta de la empresa y de sus representantes legales en listas restrictivas y fuentes públicas, según la Ley 1581 de 2012.</span>
+    </label>
+    <div class="acciones">
+      <button type="button" class="enlace" data-ir="representantes">← Volver</button>
+      <button type="button" class="btn" id="btn-enviar" disabled>Enviar postulación</button>
+    </div>
+  </section>
+
+  <!-- Después de enviar: estado del proceso -->
+  <section class="tarjeta" id="paso-estado" hidden>
+    <h1>Tu postulación fue enviada</h1>
+    <p class="sub" id="estado-fecha"></p>
+    <div class="estado">
+      <div class="estado-titulo" id="estado-titulo">Verificación en listas restrictivas</div>
+      <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progreso"><div id="progreso-relleno"></div></div>
+      <div class="estado-detalle" id="estado-detalle"></div>
+      <a class="btn" id="btn-reporte" href="#" target="_blank" rel="noopener" hidden>Ver reporte</a>
+    </div>
+    <h2>Datos enviados</h2>
+    <div id="resumen-enviado"></div>
+  </section>
+</main>
+
+<template id="tpl-rep">
+  <fieldset class="rep">
+    <legend>Representante <span class="rep-num"></span></legend>
+    <button type="button" class="enlace quitar" aria-label="Quitar representante">Quitar</button>
+    <div class="fila">
+      <div class="campo ancho">
+        <label>Nombre completo *</label>
+        <input data-r="nombre" maxlength="120">
+        <div class="err" data-err-r="nombre"></div>
+      </div>
+      <div class="campo">
+        <label>Cargo</label>
+        <input data-r="cargo" maxlength="80" placeholder="Representante legal">
+      </div>
+    </div>
+    <div class="fila">
+      <div class="campo">
+        <label>Cédula de ciudadanía *</label>
+        <input data-r="cedula" inputmode="numeric" maxlength="20">
+        <div class="err" data-err-r="cedula"></div>
+      </div>
+      <div class="campo">
+        <label>Fecha de expedición *</label>
+        <input data-r="fecha_expedicion" maxlength="10" placeholder="DD/MM/AAAA">
+        <div class="err" data-err-r="fecha_expedicion"></div>
+      </div>
+    </div>
+  </fieldset>
+</template>
+
+<script src="/static/postulacion.js?v=20261213a"></script>
+</body>
+</html>

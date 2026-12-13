@@ -298,7 +298,7 @@ def login_required(f):
             session.clear()
             if request.path.startswith("/api/"):
                 return jsonify({"error": "No autenticado"}), 401
-            return redirect(url_for("landing"))
+            return redirect(url_for("login"))
         return f(*args, **kwargs)
     return decorated
 
@@ -316,10 +316,6 @@ def get_current_user():
 
 # Correos con acceso de superadministrador (panel /admin), separados por coma.
 SUPERADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("CUMPI_SUPERADMINS", "").split(",") if e.strip()}
-
-# Modo libre (CUMPI_MODO_LIBRE=1): cualquier cuenta consulta y sube documentos sin plan
-# y sin descontar cupo. Pensado para pruebas/demos; no da acceso al panel de administración.
-MODO_LIBRE = os.environ.get("CUMPI_MODO_LIBRE", "").strip().lower() in ("1", "true", "si", "sí", "yes")
 
 MAX_REPRESENTANTES = 10
 
@@ -414,46 +410,13 @@ def admin_required(f):
         if not usuario or usuario.get("email", "").lower() not in SUPERADMIN_EMAILS:
             if request.path.startswith("/api/"):
                 return jsonify({"error": "Acceso denegado"}), 403
-            return redirect(url_for("index"))
+            return redirect(url_for("inicio"))
         return f(*args, **kwargs)
     return decorated
 
 
-# Wompi config — leído de variables de entorno
-WOMPI_PUB_KEY   = os.environ.get("WOMPI_PUB_KEY", "")
-WOMPI_PRV_KEY   = os.environ.get("WOMPI_PRV_KEY", "")
-WOMPI_EVENTS    = os.environ.get("WOMPI_EVENTS", "")
-WOMPI_INTEGRITY = os.environ.get("WOMPI_INTEGRITY", "")
-WOMPI_API_BASE  = os.environ.get("WOMPI_API_BASE", "https://production.wompi.co/v1")
-# Inicio de sesión desde el ERP: secreto compartido y empresa del ERP -> empresa de
-# CumplimientoPRO ("1:3,2:3"). El vínculo lo define el administrador, nunca el NIT.
-ERP_SSO_SECRET = os.environ.get("ERP_SSO_SECRET", "")
-ERP_SSO_MAPA = {}
-for _par in os.environ.get("ERP_SSO_MAPA", "").split(","):
-    if ":" in _par:
-        _a, _b = _par.split(":", 1)
-        if _a.strip().isdigit() and _b.strip().isdigit():
-            ERP_SSO_MAPA[int(_a)] = int(_b)
 
 # Base para el redirect de Wompi. Fija: el Host / X-Forwarded-Host lo controla el cliente.
-PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://cumplimientopro.controlrisk.net").rstrip("/")
-_WOMPI_TXN_ID_RE = re.compile(r"^\d+-\d+-\d+$")
-
-
-def _txn_corresponde(pago, txn):
-    """La transacción de Wompi es de ESTE pago: mismo link o misma referencia,
-    mismo monto y en pesos. Sin esto se podría acreditar con un pago ajeno o más barato."""
-    if not pago or not isinstance(txn, dict):
-        return False
-    mismo_link = bool(pago.get("wompi_link_id")) and txn.get("payment_link_id") == pago["wompi_link_id"]
-    misma_ref = txn.get("reference") == pago["wompi_referencia"]
-    try:
-        mismo_monto = int(txn.get("amount_in_cents")) == int(round(pago["monto"] * 100))
-    except (TypeError, ValueError):
-        mismo_monto = False
-    return (mismo_link or misma_ref) and mismo_monto and txn.get("currency") == "COP"
-if not all([WOMPI_PUB_KEY, WOMPI_PRV_KEY, WOMPI_EVENTS, WOMPI_INTEGRITY]):
-    print("[WARN] Faltan variables WOMPI_* en el entorno. Los pagos no funcionarán.", flush=True)
 
 
 # ── Healthcheck (solo desde IPs internas vía nginx, o admin autenticado) ────
@@ -545,21 +508,32 @@ def health():
     return jsonify(info)
 
 
-# ── Páginas ───────────────────────────────────────────────────────
-@app.route("/landing")
-def landing():
-    if "user_id" in session:
-        return redirect(url_for("index"))
-    return render_template("landing.html")
+# ── Páginas y enrutamiento por rol ───────────────────────────────
+# Hoy hay un solo rol modelado: el prospecto de proveedor (persona jurídica). Los
+# superadministradores (CUMPI_SUPERADMINS) ven la lista de postulaciones.
+def _es_superadmin(usuario):
+    return bool(usuario) and usuario.get("email", "").lower() in SUPERADMIN_EMAILS
+
+
+def _destino_por_rol(usuario):
+    return url_for("admin_postulaciones") if _es_superadmin(usuario) else url_for("postulacion")
 
 
 @app.route("/")
-@login_required
-def index():
-    resp = make_response(render_template("index.html"))
-    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    resp.headers["Pragma"] = "no-cache"
-    return resp
+def inicio():
+    """No hay página de inicio: cada rol va a su pantalla, y quien no tiene sesión a postularse."""
+    usuario, _ = get_current_user()
+    if not usuario or not usuario.get("activo") or session.get("sv", 0) != (usuario.get("session_version") or 0):
+        return redirect(url_for("postulacion"))
+    return redirect(_destino_por_rol(usuario))
+
+
+@app.route("/landing")
+@app.route("/register")
+@app.route("/wallet")
+@app.route("/planes")
+def rutas_antiguas():
+    return redirect(url_for("inicio"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -584,86 +558,8 @@ def login():
     session["sv"] = usuario.get("session_version") or 0
 
     if request.is_json:
-        return jsonify({"ok": True})
-    return redirect(url_for("index"))
-
-
-@app.route("/register", methods=["GET", "POST"])
-@rate_limit("5 per minute")
-def register():
-    if request.method == "GET":
-        return render_template("register.html")
-
-    data = request.get_json() or request.form
-    nombre_empresa = str(data.get("nombre_empresa", "")).strip()
-    nit = str(data.get("nit", "")).strip() or None
-    nombre_usuario = str(data.get("nombre_usuario", "")).strip()
-    email = str(data.get("email", "")).strip().lower()
-    password = str(data.get("password", ""))
-
-    if not all([nombre_empresa, nombre_usuario, email, password]):
-        msg = "Todos los campos son obligatorios"
-        if request.is_json:
-            return jsonify({"error": msg}), 400
-        return render_template("register.html", error=msg)
-
-    # Bloquear registro con emails reservados para superadmin
-    if email in SUPERADMIN_EMAILS:
-        msg = "Este correo no puede registrarse desde el formulario público"
-        if request.is_json:
-            return jsonify({"error": msg}), 403
-        return render_template("register.html", error=msg)
-
-    # Validación de password (mínimo 10 chars, al menos 1 letra y 1 número)
-    import re
-    if len(password) < 10 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
-        msg = "La contraseña debe tener al menos 10 caracteres, una letra y un número"
-        if request.is_json:
-            return jsonify({"error": msg}), 400
-        return render_template("register.html", error=msg)
-
-    # Validación básica de email
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        msg = "Correo electrónico inválido"
-        if request.is_json:
-            return jsonify({"error": msg}), 400
-        return render_template("register.html", error=msg)
-
-    # Nombres: se muestran en el panel de admin y en reportes
-    if (len(nombre_empresa) > 150 or len(nombre_usuario) > 100
-            or re.search(r"[<>`\\]", nombre_empresa + nombre_usuario)
-            or (nit and not re.match(r"^[0-9.\- ]{5,20}$", nit))):
-        msg = "Nombre, empresa o NIT con caracteres no permitidos"
-        if request.is_json:
-            return jsonify({"error": msg}), 400
-        return render_template("register.html", error=msg)
-
-    # Una empresa ya registrada NO se reutiliza: el NIT es público y cualquiera
-    # podría entrar como admin a los datos de otra empresa.
-    if nit and db.get_empresa_by_nit(nit):
-        msg = ("Esta empresa ya está registrada. Pide al administrador de tu empresa "
-               "que te dé acceso o escribe a soporte.")
-        if request.is_json:
-            return jsonify({"error": msg}), 409
-        return render_template("register.html", error=msg)
-
-    empresa_id = db.crear_empresa(nombre_empresa, nit)
-    if not empresa_id:
-        msg = "Esta empresa ya está registrada."
-        if request.is_json:
-            return jsonify({"error": msg}), 409
-        return render_template("register.html", error=msg)
-
-    user_id = db.crear_usuario(empresa_id, nombre_usuario, email, password, role="admin")
-    if not user_id:
-        msg = "El correo ya está registrado"
-        if request.is_json:
-            return jsonify({"error": msg}), 400
-        return render_template("register.html", error=msg)
-
-    if request.is_json:
-        return jsonify({"ok": True})
-    return redirect(url_for("login"))
+        return jsonify({"ok": True, "destino": _destino_por_rol(usuario)})
+    return redirect(_destino_por_rol(usuario))
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -685,59 +581,8 @@ def logout():
 
 
 # ── API: info de sesión ────────────────────────────────────────────
-def _verificar_token_erp(token):
-    """Llave firmada por el ERP: base64url(json) + "." + base64url(HMAC-SHA256).
-    Devuelve el contenido o lanza ValueError con el motivo."""
-    import base64, hashlib, hmac, json, time
-    if not ERP_SSO_SECRET:
-        raise ValueError("inicio de sesión desde el ERP no configurado")
-    try:
-        cuerpo, firma = str(token).split(".", 1)
-        esperada = base64.urlsafe_b64encode(
-            hmac.new(ERP_SSO_SECRET.encode(), cuerpo.encode(), hashlib.sha256).digest()).decode().rstrip("=")
-        if not hmac.compare_digest(esperada, firma):
-            raise ValueError("firma inválida")
-        datos = json.loads(base64.urlsafe_b64decode(cuerpo + "=" * (-len(cuerpo) % 4)))
-    except (ValueError, TypeError) as e:
-        raise ValueError(f"llave inválida ({e})")
-    ahora = int(time.time())
-    exp = int(datos.get("exp", 0))
-    if datos.get("iss") != "erp" or exp < ahora or exp - ahora > 120:
-        raise ValueError("llave vencida")
-    if not str(datos.get("j", "")).strip() or not db.usar_nonce_sso(str(datos["j"]), exp):
-        raise ValueError("llave ya usada")
-    return datos
 
 
-@app.route("/sso/erp")
-@rate_limit("60 per minute")
-def sso_erp():
-    """Entrada del módulo Cumplimiento del ERP: inicia sesión con el usuario del ERP
-    en la empresa de CumplimientoPRO vinculada a su empresa del ERP."""
-    try:
-        datos = _verificar_token_erp(request.args.get("t", ""))
-    except ValueError as e:
-        print(f"[sso-erp] rechazado: {e}", flush=True)
-        return render_template("login.html",
-                               error="No se pudo entrar desde el ERP. Vuelve a abrir el módulo Cumplimiento."), 403
-    try:
-        erp_usuario, erp_empresa = int(datos["u"]), int(datos["e"])
-    except (KeyError, TypeError, ValueError):
-        return "Llave incompleta", 400
-    empresa_id = ERP_SSO_MAPA.get(erp_empresa)
-    if not empresa_id or not db.get_empresa(empresa_id):
-        return render_template("login.html",
-                               error="Tu empresa del ERP no está vinculada a CumplimientoPRO. Escribe a soporte."), 403
-    nombre = re.sub(r"[<>`\\]", "", str(datos.get("n") or "Usuario ERP"))[:100] or "Usuario ERP"
-    usuario = db.usuario_sso_erp(f"erp:{erp_usuario}:{empresa_id}", empresa_id, nombre)
-    if not usuario or not usuario.get("activo"):
-        return render_template("login.html", error="Tu usuario está desactivado en CumplimientoPRO."), 403
-    session.clear()
-    session["user_id"] = usuario["id"]
-    session["empresa_id"] = usuario["empresa_id"]
-    session["sv"] = usuario.get("session_version") or 0
-    session["via_erp"] = True
-    return redirect(url_for("index"))
 
 
 @app.route("/api/me")
@@ -746,180 +591,24 @@ def api_me():
     usuario, empresa = get_current_user()
     if not usuario:
         return jsonify({"error": "Sesión inválida"}), 401
-    cupo = db.get_consultas_disponibles(empresa["id"])
-    es_superadmin = usuario.get("email", "").lower() in SUPERADMIN_EMAILS
     return jsonify({
         "usuario": {k: v for k, v in usuario.items() if k != "password_hash"},
         "empresa": empresa,
-        "suscripcion": cupo,
-        "es_superadmin": es_superadmin,
-        "modo_libre": MODO_LIBRE,
+        "es_superadmin": _es_superadmin(usuario),
+        "destino": _destino_por_rol(usuario),
     })
 
 
-# ── Página wallet ─────────────────────────────────────────────────
-@app.route("/wallet")
-@login_required
-def wallet():
-    return render_template("wallet.html")
 
 
-# ── API: wallet data ───────────────────────────────────────────────
-@app.route("/api/wallet")
-@login_required
-def api_wallet():
-    usuario, empresa = get_current_user()
-    emp_id = empresa["id"]
-
-    cupo       = db.get_consultas_disponibles(emp_id)
-    subs       = db.get_suscripciones(emp_id)
-    pagos      = db.get_pagos(emp_id, limit=50)
-    consultas  = db.get_consultas(emp_id, limite=100)
-
-    return jsonify({
-        "empresa":   empresa,
-        "cupo":      cupo,
-        "suscripciones": subs,
-        "pagos":     pagos,
-        "consultas": consultas,
-        "modo_libre": MODO_LIBRE,   # BUG-13
-    })
 
 
-# ── API: listas disponibles ────────────────────────────────────────
-@app.route("/api/listas")
-@login_required
-def api_listas():
-    return jsonify({
-        "listas": {k: v for k, v in bus.LISTAS.items() if k not in bus.LISTAS_OCULTAS},
-        "preseleccion": {
-            "nacional": bus.LISTAS_NACIONAL,
-            "internacional": bus.LISTAS_INTERNACIONAL
-        }
-    })
 
 
 # ── API: contrapartes ──────────────────────────────────────────────
-@app.route("/api/contrapartes", methods=["GET", "POST"])
-@login_required
-def api_contrapartes():
-    usuario, empresa = get_current_user()
-    emp_id = empresa["id"]
-
-    if request.method == "GET":
-        tipo = request.args.get("tipo")
-        return jsonify(db.get_contrapartes(emp_id, tipo))
-
-    # POST — crear
-    data = request.get_json() or {}
-    nombre = str(data.get("nombre", "")).strip()
-    if not nombre:
-        return jsonify({"error": "El nombre es obligatorio"}), 400
-
-    cid = db.crear_contraparte(
-        empresa_id=emp_id,
-        nombre=nombre,
-        tipo_contraparte=data.get("tipo_contraparte", "cliente"),
-        tipo_persona=data.get("tipo_persona", "natural"),
-        origen=data.get("origen", "nacional"),
-        numero_documento=data.get("numero_documento") or None,
-        tipo_documento=data.get("tipo_documento", "CC"),
-        fecha_expedicion=data.get("fecha_expedicion") or None,
-        nit=data.get("nit") or None,
-        datos_extra=data.get("datos_extra"),
-    )
-    return jsonify({"id": cid, "ok": True}), 201
-
-
-@app.route("/api/contrapartes/<int:cid>", methods=["GET", "PUT", "DELETE"])
-@login_required
-def api_contraparte(cid):
-    usuario, empresa = get_current_user()
-    emp_id = empresa["id"]
-
-    cp = db.get_contraparte(cid, emp_id)
-    if not cp:
-        return jsonify({"error": "No encontrado"}), 404
-
-    if request.method == "GET":
-        return jsonify(cp)
-
-    if request.method == "DELETE":
-        db.delete_contraparte(cid, emp_id)
-        return jsonify({"ok": True})
-
-    # PUT
-    data = request.get_json() or {}
-    db.update_contraparte(cid, emp_id, **data)
-    return jsonify({"ok": True})
 
 
 # ── API: consultas ─────────────────────────────────────────────────
-@app.route("/api/consultas", methods=["GET", "POST"])
-@login_required
-def api_consultas():
-    usuario, empresa = get_current_user()
-    emp_id = empresa["id"]
-
-    if request.method == "GET":
-        return jsonify(db.get_consultas(emp_id))
-
-    data = request.get_json() or {}
-    cp_id = data.get("contraparte_id")
-    if cp_id is not None and not db.get_contraparte(_to_int(cp_id), emp_id):
-        return jsonify({"error": "Contraparte no encontrada"}), 404
-    cid = db.crear_consulta(
-        usuario_id=usuario["id"],
-        empresa_id=emp_id,
-        contraparte_id=_to_int(cp_id),
-        titulo=data.get("titulo"),
-        listas=data.get("listas", [])
-    )
-    return jsonify({"id": cid, "ok": True}), 201
-
-
-@app.route("/api/consultas/<int:qid>", methods=["GET", "DELETE"])
-@login_required
-def api_consulta(qid):
-    usuario, empresa = get_current_user()
-    emp_id = empresa["id"]
-
-    consulta = db.get_consulta(qid, emp_id)
-    if not consulta:
-        return jsonify({"error": "No encontrado"}), 404
-
-    if request.method == "DELETE":
-        db.delete_consulta(qid, emp_id)
-        return jsonify({"ok": True})
-
-    mensajes = db.get_mensajes(qid)
-    contraparte = None
-    if consulta.get("contraparte_id"):
-        contraparte = db.get_contraparte(consulta["contraparte_id"], emp_id)
-
-    return jsonify({
-        "consulta": consulta,
-        "mensajes": mensajes,
-        "contraparte": contraparte
-    })
-
-
-@app.route("/api/consultas/<int:qid>/mensajes", methods=["POST"])
-@login_required
-def api_agregar_mensaje(qid):
-    usuario, empresa = get_current_user()
-    emp_id = empresa["id"]
-    if not db.get_consulta(qid, emp_id):
-        return jsonify({"error": "No encontrado"}), 404
-
-    data = request.get_json() or {}
-    msg_id = db.agregar_mensaje(
-        consulta_id=qid,
-        rol=data.get("rol", "user"),
-        contenido=data.get("contenido", ""),
-        metadata=data.get("metadata")
-    )
-    return jsonify({"id": msg_id, "ok": True}), 201
 
 
 # ── API: analizar (async job) ──────────────────────────────────────
@@ -952,35 +641,12 @@ def api_analizar():
     if consulta_id and not db.get_consulta(consulta_id, empresa["id"]):
         return jsonify({"error": "Consulta no encontrada"}), 404
 
-    num_consultas = max(1, len(representantes))
-    cupo = db.get_consultas_disponibles(empresa["id"])
-    es_superadmin = usuario.get("email", "").lower() in SUPERADMIN_EMAILS
-
-    # Descontar ANTES de lanzar y en un solo UPDATE condicional: dos peticiones
-    # simultáneas no pueden gastar el mismo cupo.
-    if MODO_LIBRE:
-        pass  # sin planes: no se exige plan ni se descuenta cupo
-    elif not es_superadmin:
-        if not cupo["tiene_plan"]:
-            return jsonify({
-                "error": "Necesitas adquirir un plan para realizar consultas."
-            }), 403
-        if not db.incrementar_consultas(empresa["id"], num_consultas):
-            cupo = db.get_consultas_disponibles(empresa["id"])
-            return jsonify({
-                "error": f"No tienes suficientes consultas. Necesitas {num_consultas}, tienes {cupo['disponibles']}. Adquiere mas consultas o mejora tu plan."
-            }), 403
-    elif cupo["tiene_plan"]:
-        db.incrementar_consultas(empresa["id"], num_consultas)
-
-    # Guardar mensaje del usuario en la consulta
-    if consulta_id:
-        db.agregar_mensaje(
-            consulta_id=consulta_id,
-            rol="user",
-            contenido=f"Análisis solicitado para: **{datos_contraparte['nombre']}** en {len(listas)} lista(s)",
-            metadata={"listas": listas, "datos": datos_contraparte}
-        )
+    # Ya no hay planes ni cupos. Los proveedores no lanzan consultas a mano (serían
+    # búsquedas de cualquier persona): su consulta sale sola al enviar la postulación.
+    # /api/analizar queda para superadministradores, p. ej. la cuenta del adaptador
+    # backend/services/restrictive_lists.py, que debe estar en CUMPI_SUPERADMINS.
+    if not _es_superadmin(usuario):
+        return jsonify({"error": "Solo los administradores pueden lanzar consultas directas."}), 403
 
     # Si hay estados financieros, guardarlos en los datos (los aporta el usuario)
     estados_financieros = data.get("estados_financieros")
@@ -1058,10 +724,10 @@ def api_upload():
     usuario, empresa = get_current_user()
     emp_id = empresa["id"]
 
-    # Cada subida gasta una llamada de visión al LLM: solo con plan activo
-    if (not MODO_LIBRE and usuario.get("email", "").lower() not in SUPERADMIN_EMAILS
-            and not db.get_consultas_disponibles(emp_id)["tiene_plan"]):
-        return jsonify({"error": "Necesitas un plan activo para subir documentos."}), 403
+    # Cada subida puede gastar una llamada al LLM: solo mientras se llena la postulación
+    post = db.get_postulacion(emp_id)
+    if not (_es_superadmin(usuario) or (post and post["estado"] == "borrador")):
+        return jsonify({"error": "Tu postulación ya fue enviada: no se pueden subir más documentos."}), 403
 
     if "file" not in request.files:
         return jsonify({"error": "No se envió ningún archivo"}), 400
@@ -1476,532 +1142,235 @@ def _generar_reporte(job_id):
     )
 
 
-# ── API: Planes y suscripciones ───────────────────────────────────
-@app.route("/api/planes")
-def api_planes():
-    planes = db.get_planes(solo_activos=True)
-    return jsonify(planes)
 
 
-@app.route("/api/suscripcion")
-@login_required
-def api_suscripcion():
-    _, empresa = get_current_user()
-    cupo = dict(db.get_consultas_disponibles(empresa["id"]))
-    cupo["modo_libre"] = MODO_LIBRE   # BUG-13: mismo estado que la barra lateral
-    return jsonify(cupo)
 
 
-@app.route("/api/checkout", methods=["POST"])
-@login_required
-def api_checkout():
-    """Crea un link de pago en Wompi y devuelve la URL para redirigir."""
-    import hashlib, requests as req
-    usuario, empresa = get_current_user()
-    data = request.get_json() or {}
-    plan_id = data.get("plan_id")
-    plan = db.get_plan(plan_id)
-    if not plan:
-        return jsonify({"error": "Plan no encontrado"}), 404
 
-    monto_centavos = int(plan["precio"] * 100)  # Wompi trabaja en centavos
-    referencia = f"CUMPI-{empresa['id']}-{plan['id']}-{uuid.uuid4().hex[:8]}"
-    redirect_url = f"{PUBLIC_BASE_URL}/pago/resultado?ref={referencia}"
 
-    # Firma de integridad: SHA256(referencia + monto_centavos + moneda + integrity_key)
-    cadena = f"{referencia}{monto_centavos}COP{WOMPI_INTEGRITY}"
-    firma = hashlib.sha256(cadena.encode()).hexdigest()
+# ── Postulación de proveedores (onboarding) ──────────────────────
+# Recorrido: 1) crear cuenta (empresa + usuario) → 2) datos de la empresa y de sus
+# representantes legales, en borrador → 3) enviar: se lanza sola la consulta en listas
+# restrictivas y el proveedor sigue su estado y su reporte en la misma pantalla.
+LISTAS_POSTULACION = [l for l in bus.LISTAS_NACIONAL if l in bus.LISTAS]
+_RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_RE_TEXTO_PROHIBIDO = re.compile(r"[<>`\\]")
+_CAMPOS_EMPRESA = ("razon_social", "ciudad", "direccion", "tipo_empresa", "objeto_social", "fecha_constitucion")
+_CAMPOS_REP = ("nombre", "cedula", "cargo", "fecha_expedicion")
 
-    # Crear pago pendiente en nuestra BD
-    db.crear_pago(
-        empresa_id=empresa["id"],
-        monto=plan["precio"],
-        tipo="suscripcion",
-        concepto=f"Plan {plan['nombre']}",
-        wompi_referencia=referencia,
-        plan_id=plan["id"],
-    )
 
-    # Obtener acceptance token de Wompi
+def _texto(v, n=200):
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+
+
+def _limpiar_postulacion(data):
+    """Borrador: se guarda lo que haya, sin exigir campos. Devuelve (datos, reps, errores)."""
+    errores = {}
+    d = data.get("datos") if isinstance(data.get("datos"), dict) else {}
+    datos = {k: _texto(d.get(k), 300 if k == "objeto_social" else 200) for k in _CAMPOS_EMPRESA if d.get(k)}
+    for k, v in datos.items():
+        if _RE_TEXTO_PROHIBIDO.search(v):
+            errores[f"datos.{k}"] = "No puede contener < > ` \\"
+    reps = []
+    lista = data.get("representantes") if isinstance(data.get("representantes"), list) else []
+    for i, r in enumerate(lista[:MAX_REPRESENTANTES]):
+        if not isinstance(r, dict):
+            continue
+        rep = {k: _texto(r.get(k)) for k in _CAMPOS_REP if r.get(k)}
+        if rep.get("nombre") and _RE_TEXTO_PROHIBIDO.search(rep["nombre"]):
+            errores[f"rep.{i}.nombre"] = "No puede contener < > ` \\"
+        if rep.get("cedula"):
+            try:
+                rep["cedula"] = _normalizar_documento(rep["cedula"], "CC")
+            except ValueError:
+                errores[f"rep.{i}.cedula"] = "Cédula inválida: solo dígitos (3 a 20)."
+        if rep.get("fecha_expedicion"):
+            try:
+                rep["fecha_expedicion"] = _normalizar_fecha(rep["fecha_expedicion"])
+            except ValueError:
+                errores[f"rep.{i}.fecha_expedicion"] = "Fecha inválida: usa DD/MM/AAAA."
+        if rep:
+            reps.append(rep)
+    if len(lista) > MAX_REPRESENTANTES:
+        errores["representantes"] = f"Máximo {MAX_REPRESENTANTES} representantes legales."
+    return datos, reps, errores
+
+
+def _faltantes_para_enviar(datos, reps):
+    errores = {}
+    if not datos.get("razon_social"):
+        errores["datos.razon_social"] = "La razón social es obligatoria."
+    if not datos.get("ciudad"):
+        errores["datos.ciudad"] = "La ciudad es obligatoria."
+    if not reps:
+        errores["representantes"] = "Agrega al menos un representante legal."
+    for i, r in enumerate(reps):
+        for k, msg in (("nombre", "El nombre es obligatorio."), ("cedula", "La cédula es obligatoria."),
+                       ("fecha_expedicion", "La fecha de expedición es obligatoria.")):
+            if not r.get(k):
+                errores[f"rep.{i}.{k}"] = msg
+    return errores
+
+
+def _estado_consulta(job_id):
+    """Resumen del avance de la consulta en listas para la pantalla del proveedor."""
+    job = bus.get_job(job_id) if job_id else None
+    if not job:
+        return None
+    hechas, total = db.contadores_job(job)
+    total = job.get("total_listas") or total
+    hechas = job.get("completadas") or hechas
+    return {
+        "job_id": job_id,
+        "status": job.get("status"),
+        "completadas": hechas,
+        "total": total,
+        "porcentaje": round(hechas / total * 100) if total else 0,
+        "reporte_url": url_for("reporte", job_id=job_id) if job.get("status") == "done" else None,
+    }
+
+
+@app.route("/postulacion")
+def postulacion():
+    usuario, _ = get_current_user()
+    if usuario and _es_superadmin(usuario):
+        return redirect(url_for("admin_postulaciones"))
+    resp = make_response(render_template("postulacion.html"))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/registro", methods=["POST"])
+@rate_limit("5 per minute")
+def api_registro():
+    """Paso 1 de la postulación: crea la empresa, la cuenta del proveedor y su borrador."""
+    data = request.get_json(silent=True) or {}
+    razon_social = _texto(data.get("razon_social"), 150)
+    nombre = _texto(data.get("nombre"), 100)
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+    errores = {}
+    if not razon_social:
+        errores["razon_social"] = "La razón social es obligatoria."
+    elif _RE_TEXTO_PROHIBIDO.search(razon_social):
+        errores["razon_social"] = "No puede contener < > ` \\"
     try:
-        merchant_res = req.get(
-            f"{WOMPI_API_BASE}/merchants/{WOMPI_PUB_KEY}",
-            timeout=10
-        )
-        merchant_data = merchant_res.json()
-        acceptance_token = merchant_data.get("data", {}).get("presigned_acceptance", {}).get("acceptance_token", "")
+        nit = _normalizar_documento(data.get("nit"), "NIT")
+        if not re.fullmatch(r"\d{6,15}", nit):
+            raise ValueError
+    except ValueError:
+        errores["nit"] = "NIT inválido: solo dígitos, sin dígito de verificación."
+        nit = ""
+    if not nombre:
+        errores["nombre"] = "Tu nombre es obligatorio."
+    elif _RE_TEXTO_PROHIBIDO.search(nombre):
+        errores["nombre"] = "No puede contener < > ` \\"
+    if not _RE_EMAIL.match(email):
+        errores["email"] = "Correo electrónico inválido."
+    elif email in SUPERADMIN_EMAILS:
+        errores["email"] = "Este correo no puede registrarse como proveedor."
+    if len(password) < 10 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        errores["password"] = "Mínimo 10 caracteres, con al menos una letra y un número."
+    if errores:
+        return jsonify({"error": "Revisa los campos marcados.", "campos": errores}), 400
+
+    uid, motivo = db.registrar_proveedor(razon_social, nit, nombre, email, password)
+    if not uid:
+        if motivo == "nit":
+            return jsonify({"error": "Ya existe una postulación para este NIT. Inicia sesión con la cuenta que la creó.",
+                            "campos": {"nit": "Este NIT ya está registrado."}}), 409
+        return jsonify({"error": "Ese correo ya tiene una cuenta. Inicia sesión.",
+                        "campos": {"email": "Este correo ya está registrado."}}), 409
+    usuario = db.get_usuario(uid)
+    session.clear()
+    session["user_id"] = uid
+    session["empresa_id"] = usuario["empresa_id"]
+    session["sv"] = usuario.get("session_version") or 0
+    return jsonify({"ok": True})
+
+
+@app.route("/api/postulacion", methods=["GET", "PUT"])
+@login_required
+def api_postulacion():
+    usuario, empresa = get_current_user()
+    post = db.get_postulacion(empresa["id"])
+    if not post:
+        return jsonify({"error": "Esta cuenta no tiene una postulación."}), 404
+    if request.method == "PUT":
+        datos, reps, errores = _limpiar_postulacion(request.get_json(silent=True) or {})
+        if errores:
+            return jsonify({"error": "Revisa los campos marcados.", "campos": errores}), 400
+        if not db.guardar_postulacion(empresa["id"], datos, reps):
+            return jsonify({"error": "La postulación ya fue enviada y no se puede modificar."}), 409
+        post = db.get_postulacion(empresa["id"])
+    return jsonify({
+        "estado": post["estado"],
+        "nit": empresa.get("nit"),
+        "datos": post["datos"],
+        "representantes": post["representantes"],
+        "enviada_at": post.get("enviada_at"),
+        "contacto": {"nombre": usuario.get("nombre"), "email": usuario.get("email")},
+        "consulta": _estado_consulta(post.get("job_id")),
+    })
+
+
+@app.route("/api/postulacion/enviar", methods=["POST"])
+@rate_limit("10 per hour")
+@login_required
+def api_postulacion_enviar():
+    """Envía la postulación y lanza la consulta en listas restrictivas de la empresa y
+    de cada representante legal. Después ya no se puede editar."""
+    usuario, empresa = get_current_user()
+    post = db.get_postulacion(empresa["id"])
+    if not post:
+        return jsonify({"error": "Esta cuenta no tiene una postulación."}), 404
+    datos, reps, errores = _limpiar_postulacion(request.get_json(silent=True) or {})
+    errores.update(_faltantes_para_enviar(datos, reps))
+    if errores:
+        return jsonify({"error": "Faltan datos o hay campos con errores.", "campos": errores}), 400
+    if not db.guardar_postulacion(empresa["id"], datos, reps) or not db.reservar_envio_postulacion(empresa["id"]):
+        return jsonify({"error": "La postulación ya fue enviada."}), 409
+    datos_job = {
+        "nombre": datos["razon_social"], "tipo_persona": "juridica", "origen": "nacional",
+        "tipo_documento": "NIT", "numero_documento": empresa["nit"], "nit": empresa["nit"],
+        **{k: datos[k] for k in ("ciudad", "tipo_empresa", "objeto_social", "fecha_constitucion") if datos.get(k)},
+        "empresa_id": empresa["id"],
+    }
+    reps_job = [{"nombre": r["nombre"], "cedula": r["cedula"], "tipo_documento": "CC",
+                 "fecha_expedicion": r["fecha_expedicion"], **({"cargo": r["cargo"]} if r.get("cargo") else {})}
+                for r in reps]
+    try:
+        job_id = bus.lanzar_busquedas_juridica(list(LISTAS_POSTULACION), datos_job, reps_job)
     except Exception:
-        acceptance_token = ""
-
-    # Intentar crear link de pago via API
-    try:
-        link_payload = {
-            "name": f"Plan {plan['nombre']} - CumplimientoPRO",
-            "description": f"Suscripcion al plan {plan['nombre']} ({plan['vigencia_meses']} meses)",
-            "single_use": True,
-            "collect_shipping": False,
-            "currency": "COP",
-            "amount_in_cents": monto_centavos,
-            "redirect_url": redirect_url,
-            "reference": referencia,
-            "image_url": None,
-            "sku": f"plan-{plan['id']}",
-        }
-        link_res = req.post(
-            f"{WOMPI_API_BASE}/payment_links",
-            json=link_payload,
-            headers={"Authorization": f"Bearer {WOMPI_PRV_KEY}"},
-            timeout=15,
-        )
-        link_data = link_res.json()
-
-        if link_res.status_code in (200, 201) and "data" in link_data:
-            payment_link_id = link_data["data"].get("id", "")
-            db.set_pago_link(referencia, payment_link_id)
-            payment_url = f"https://checkout.wompi.co/l/{payment_link_id}"
-            return jsonify({
-                "mode": "redirect",
-                "payment_url": payment_url,
-                "reference": referencia,
-            })
-    except Exception as e:
-        print(f"[Wompi] Error creando link de pago: {e}")
-
-    # Fallback: devolver datos para widget/redirect manual
-    return jsonify({
-        "mode": "widget",
-        "public_key": WOMPI_PUB_KEY,
-        "currency": "COP",
-        "amount_in_cents": monto_centavos,
-        "reference": referencia,
-        "signature_integrity": firma,
-        "redirect_url": redirect_url,
-        "acceptance_token": acceptance_token,
-        "plan": {
-            "id": plan["id"],
-            "nombre": plan["nombre"],
-            "precio": plan["precio"],
-            "vigencia_meses": plan["vigencia_meses"],
-        },
-        "customer_email": usuario.get("email", ""),
-    })
+        db.revertir_envio_postulacion(empresa["id"])
+        raise
+    db.completar_envio_postulacion(empresa["id"], job_id)
+    return jsonify({"ok": True, "consulta": _estado_consulta(job_id)})
 
 
-@app.route("/api/recarga", methods=["POST"])
-@login_required
-def api_recarga():
-    """Crea un pago de recarga de consultas adicionales (prepago)."""
-    import hashlib, requests as req
-    usuario, empresa = get_current_user()
-    data = request.get_json() or {}
-    cantidad = data.get("cantidad", 10)
-
-    if not isinstance(cantidad, int) or cantidad < 2 or cantidad > 5000:
-        return jsonify({"error": "Cantidad inválida (mínimo 2, máximo 5000)"}), 400
-
-    # Verificar que tenga suscripción activa
-    sub = db.get_suscripcion_activa(empresa["id"])
-    if not sub:
-        return jsonify({"error": "No tienes una suscripción activa. Primero adquiere un plan."}), 400
-
-    costo_unitario = sub.get("costo_consulta_adicional", 0)
-    if costo_unitario <= 0:
-        return jsonify({"error": "Tu plan no permite recargas de consultas adicionales."}), 400
-
-    monto = costo_unitario * cantidad
-    monto_centavos = int(monto * 100)
-    referencia = f"RECARGA-{empresa['id']}-{sub['id']}-{cantidad}-{uuid.uuid4().hex[:8]}"
-    redirect_url = f"{PUBLIC_BASE_URL}/pago/resultado?ref={referencia}"
-
-    # Firma de integridad
-    cadena = f"{referencia}{monto_centavos}COP{WOMPI_INTEGRITY}"
-    firma = hashlib.sha256(cadena.encode()).hexdigest()
-
-    # Crear pago pendiente
-    db.crear_pago(
-        empresa_id=empresa["id"],
-        monto=monto,
-        tipo="recarga",
-        concepto=f"Recarga {cantidad} consultas @ ${costo_unitario:,.0f} c/u",
-        wompi_referencia=referencia,
-        suscripcion_id=sub["id"],
-        cantidad=cantidad,
-    )
-
-    # Crear link de pago en Wompi
-    try:
-        link_payload = {
-            "name": f"Recarga {cantidad} consultas - CumplimientoPRO",
-            "description": f"Recarga de {cantidad} consultas adicionales para el plan {sub.get('plan_nombre', '')}",
-            "single_use": True,
-            "collect_shipping": False,
-            "currency": "COP",
-            "amount_in_cents": monto_centavos,
-            "redirect_url": redirect_url,
-            "reference": referencia,
-        }
-        link_res = req.post(
-            f"{WOMPI_API_BASE}/payment_links",
-            json=link_payload,
-            headers={"Authorization": f"Bearer {WOMPI_PRV_KEY}"},
-            timeout=15,
-        )
-        link_data = link_res.json()
-
-        if link_res.status_code in (200, 201) and "data" in link_data:
-            payment_link_id = link_data["data"].get("id", "")
-            db.set_pago_link(referencia, payment_link_id)
-            payment_url = f"https://checkout.wompi.co/l/{payment_link_id}"
-            return jsonify({
-                "mode": "redirect",
-                "payment_url": payment_url,
-                "reference": referencia,
-                "cantidad": cantidad,
-                "monto": monto,
-                "costo_unitario": costo_unitario,
-            })
-    except Exception as e:
-        print(f"[Wompi] Error creando link de recarga: {e}")
-
-    # Fallback
-    return jsonify({
-        "mode": "widget",
-        "public_key": WOMPI_PUB_KEY,
-        "currency": "COP",
-        "amount_in_cents": monto_centavos,
-        "reference": referencia,
-        "signature_integrity": firma,
-        "redirect_url": redirect_url,
-        "cantidad": cantidad,
-        "monto": monto,
-        "costo_unitario": costo_unitario,
-    })
-
-
-@app.route("/pago/resultado")
-@login_required
-def pago_resultado():
-    return render_template("pago_resultado.html")
-
-
-@app.route("/api/pago/verificar", methods=["POST"])
-@login_required
-def api_verificar_pago():
-    """Consulta a Wompi la transacción con la que volvió el usuario y, si es de
-    este pago y está aprobada, acredita (una sola vez)."""
-    import requests as req
-    _, empresa = get_current_user()
-    data = request.get_json() or {}
-    referencia = str(data.get("referencia", ""))
-    wompi_txn_id = str(data.get("id_transaccion", "") or "")
-
-    pago = db.get_pago_by_referencia(referencia) if referencia else None
-    if not pago or pago["empresa_id"] != empresa["id"]:
-        return jsonify({"error": "Pago no encontrado"}), 404
-    if pago["estado"] == "aprobado":
-        return jsonify({"estado": "aprobado", "wompi_status": "APPROVED", "msg": "Pago aprobado"})
-    if wompi_txn_id and not _WOMPI_TXN_ID_RE.match(wompi_txn_id):
-        return jsonify({"error": "Transacción inválida"}), 400
-
-    headers = {"Authorization": f"Bearer {WOMPI_PRV_KEY}"}
-    try:
-        if wompi_txn_id:
-            r = req.get(f"{WOMPI_API_BASE}/transactions/{wompi_txn_id}", headers=headers, timeout=15)
-            txn = r.json().get("data")
-        else:
-            # Pago por widget: la transacción lleva nuestra referencia
-            r = req.get(f"{WOMPI_API_BASE}/transactions", params={"reference": referencia},
-                        headers=headers, timeout=15)
-            txns = r.json().get("data") or []
-            txn = txns[0] if txns else None
-    except Exception as e:
-        print(f"[Wompi] Error consultando transacción: {e}", flush=True)
-        return jsonify({"estado": "error", "msg": "No se pudo consultar Wompi, intenta de nuevo"}), 502
-
-    if not txn:
-        return jsonify({"estado": "pendiente", "msg": "Transaccion no encontrada aun"})
-    if not _txn_corresponde(pago, txn):
-        print(f"[Wompi] Transacción {txn.get('id')} NO corresponde al pago {pago['id']}", flush=True)
-        return jsonify({"error": "La transacción no corresponde a este pago"}), 400
-
-    wompi_status = txn.get("status", "PENDING")
-    try:
-        estado, acreditado = db.registrar_transaccion_wompi(pago["id"], txn.get("id", ""), wompi_status, txn)
-    except sqlite3.IntegrityError:
-        return jsonify({"error": "La transacción ya fue usada en otro pago"}), 400
-    if acreditado:
-        print(f"[Wompi] Pago {pago['id']} aprobado y acreditado (verificar)", flush=True)
-    elif estado == "aprobado" and wompi_status == "APPROVED":
-        print(f"[Wompi] Pago {pago['id']} aprobado SIN acreditar (¿recarga sin suscripción activa?)", flush=True)
-
-    return jsonify({
-        "estado": estado,
-        "wompi_status": wompi_status,
-        "msg": "Pago aprobado" if estado == "aprobado" else f"Estado: {wompi_status}",
-    })
-
-
-@app.route("/wompi/webhook", methods=["POST"])
-def wompi_webhook():
-    """Evento transaction.updated de Wompi.
-
-    Firma: SHA256(valores de signature.properties tomados de `data` + timestamp
-    + secreto de eventos). Las properties son rutas desde `data`
-    (p.ej. "transaction.id" -> data["transaction"]["id"])."""
-    import hashlib, hmac
-    body = request.get_json(silent=True) or {}
-    root = body.get("data") or {}
-    txn = root.get("transaction") or {}
-    if not txn:
-        return jsonify({"ok": True}), 200
-
-    signature = body.get("signature") or {}
-    properties = signature.get("properties") or []
-    checksum = str(signature.get("checksum") or "")
-    timestamp = body.get("timestamp")
-
-    # Exigir que la firma cubra id, estado y monto (properties=[] no firmaría nada)
-    REQUIRED_PROPS = {"transaction.id", "transaction.status", "transaction.amount_in_cents"}
-    if not isinstance(properties, list) or not REQUIRED_PROPS.issubset(set(properties)):
-        return jsonify({"error": "Webhook con properties incompletas"}), 400
-    if timestamp in (None, "") or not checksum or not WOMPI_EVENTS:
-        return jsonify({"error": "Webhook mal formado"}), 400
-
-    concat = ""
-    for prop in properties:
-        val = root
-        for key in str(prop).split("."):
-            val = val.get(key) if isinstance(val, dict) else None
-        concat += "" if val is None else str(val)
-    concat += str(timestamp) + WOMPI_EVENTS
-    computed = hashlib.sha256(concat.encode()).hexdigest()
-    if not hmac.compare_digest(computed, checksum.lower()):
-        return jsonify({"error": "Firma invalida"}), 401
-
-    pago = db.get_pago_para_transaccion(txn.get("reference"), txn.get("payment_link_id"))
-    if not pago:
-        print(f"[Webhook] Transacción {txn.get('id')} sin pago asociado", flush=True)
-        return jsonify({"ok": True}), 200  # 200: no es nuestro, que Wompi no reintente
-    if not _txn_corresponde(pago, txn):
-        print(f"[Webhook] Transacción {txn.get('id')} NO corresponde al pago {pago['id']} (monto/moneda)", flush=True)
-        return jsonify({"ok": True}), 200
-
-    try:
-        estado, acreditado = db.registrar_transaccion_wompi(
-            pago["id"], txn.get("id", ""), txn.get("status", ""), txn)
-    except sqlite3.IntegrityError:
-        print(f"[Webhook] Transacción {txn.get('id')} ya usada en otro pago", flush=True)
-        return jsonify({"ok": True}), 200
-    if acreditado:
-        print(f"[Webhook] Pago {pago['id']} aprobado y acreditado", flush=True)
-    return jsonify({"ok": True}), 200
-
-
-@app.route("/api/admin/activar_suscripcion", methods=["POST"])
-@login_required
-def api_admin_activar_suscripcion():
-    """Superadmin: activa manualmente una suscripcion para una empresa."""
-    usuario, empresa = get_current_user()
-    if usuario.get("email", "").lower() not in SUPERADMIN_EMAILS:
-        return jsonify({"error": "Sin permisos"}), 403
-
-    data = request.get_json() or {}
-    empresa_id = data.get("empresa_id")
-    plan_id = data.get("plan_id")
-    if not empresa_id or not plan_id:
-        return jsonify({"error": "empresa_id y plan_id requeridos"}), 400
-
-    plan = db.get_plan(plan_id)
-    if not plan:
-        return jsonify({"error": "Plan no encontrado"}), 404
-
-    if db.get_suscripcion_activa(empresa_id):
-        return jsonify({"error": "La empresa ya tiene una suscripcion activa"}), 409
-
-    from dateutil.relativedelta import relativedelta
-    hoy = datetime.now()
-    fin = hoy + relativedelta(months=plan["vigencia_meses"])
-    sub_id = db.crear_suscripcion(
-        empresa_id=empresa_id,
-        plan_id=plan["id"],
-        fecha_inicio=hoy.strftime("%Y-%m-%d"),
-        fecha_fin=fin.strftime("%Y-%m-%d"),
-        wompi_referencia=None,
-        notas=f"Activacion manual por superadmin ({usuario['email']})"
-    )
-    print(f"[Admin] Suscripcion #{sub_id} activada manualmente para empresa #{empresa_id} - Plan {plan['nombre']}")
-    return jsonify({"ok": True, "suscripcion_id": sub_id, "plan": plan["nombre"]})
-
-
-# ── Pagina de planes (publica) ────────────────────────────────────
-@app.route("/planes")
-@login_required
-def pagina_planes():
-    return render_template("planes.html")
-
-
-# ── Panel de Administracion ───────────────────────────────────────
+# ── Administración: postulaciones recibidas ──────────────────────
 @app.route("/admin")
 @login_required
 @admin_required
-def admin_panel():
+def admin_postulaciones():
     return render_template("admin.html")
 
 
-@app.route("/api/admin/dashboard")
+@app.route("/api/admin/postulaciones")
 @login_required
 @admin_required
-def api_admin_dashboard():
-    empresas = db.get_all_empresas_con_suscripcion()
-    usuarios = db.get_all_usuarios()
-    planes = db.get_planes(solo_activos=False)
-    pagos = db.get_pagos(limit=30)
-    suscripciones = db.get_suscripciones()
-    return jsonify({
-        "empresas": empresas,
-        "usuarios": usuarios,
-        "planes": planes,
-        "pagos": pagos,
-        "suscripciones": suscripciones,
-    })
-
-
-@app.route("/api/admin/planes/<int:plan_id>", methods=["PUT"])
-@login_required
-@admin_required
-def api_admin_update_plan(plan_id):
-    data = request.get_json() or {}
-    db.update_plan(plan_id, **data)
-    return jsonify({"ok": True})
-
-
-@app.route("/api/admin/planes", methods=["POST"])
-@login_required
-@admin_required
-def api_admin_crear_plan():
-    data = request.get_json() or {}
-    pid = db.crear_plan(
-        nombre=data.get("nombre", "Nuevo Plan"),
-        precio=data.get("precio", 0),
-        consultas_incluidas=data.get("consultas_incluidas", 0),
-        costo_adicional=data.get("costo_consulta_adicional", 0),
-        vigencia_meses=data.get("vigencia_meses", 12),
-        capturas=data.get("capturas", 1),
-        masivas=data.get("consultas_masivas", 0),
-        descarga=data.get("descarga_repositorio", 0),
-        usuarios_ilimitados=data.get("usuarios_ilimitados", 0),
-        max_usuarios=data.get("max_usuarios", 2),
-        soporte=data.get("soporte", "estandar"),
-    )
-    return jsonify({"ok": True, "id": pid})
-
-
-@app.route("/api/admin/suscripcion", methods=["POST"])
-@login_required
-@admin_required
-def api_admin_crear_suscripcion():
-    """Admin crea/asigna suscripcion manual."""
-    data = request.get_json() or {}
-    empresa_id = data.get("empresa_id")
-    plan_id = data.get("plan_id")
-    plan = db.get_plan(plan_id)
-    if not plan or not empresa_id:
-        return jsonify({"error": "Plan o empresa invalida"}), 400
-
-    from dateutil.relativedelta import relativedelta
-    hoy = datetime.now()
-    fin = hoy + relativedelta(months=plan["vigencia_meses"])
-
-    sid = db.crear_suscripcion(
-        empresa_id=empresa_id,
-        plan_id=plan_id,
-        fecha_inicio=hoy.strftime("%Y-%m-%d"),
-        fecha_fin=fin.strftime("%Y-%m-%d"),
-        notas=data.get("notas", "Asignado por admin")
-    )
-    return jsonify({"ok": True, "id": sid})
-
-
-@app.route("/api/admin/suscripcion/<int:sub_id>", methods=["PUT"])
-@login_required
-@admin_required
-def api_admin_update_suscripcion(sub_id):
-    data = request.get_json() or {}
-    db.update_suscripcion(sub_id, **data)
-    return jsonify({"ok": True})
-
-
-@app.route("/api/admin/usuarios/<int:user_id>/password", methods=["PUT"])
-@login_required
-@admin_required
-def api_admin_reset_password(user_id):
-    """Admin restablece la contrasena de un usuario."""
-    from werkzeug.security import generate_password_hash
-    data = request.get_json() or {}
-    nueva = data.get("password", "").strip()
-    import re
-    if len(nueva) < 10 or not re.search(r"[A-Za-z]", nueva) or not re.search(r"\d", nueva):
-        return jsonify({"error": "La contraseña debe tener al menos 10 caracteres, una letra y un número"}), 400
-    try:
-        with db.get_db() as conn:
-            conn.execute(
-                "UPDATE usuarios SET password_hash=?, session_version=IFNULL(session_version,0)+1 WHERE id=?",
-                (generate_password_hash(nueva), user_id)
-            )
-        return jsonify({"ok": True})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/usuarios/<int:user_id>/estado", methods=["PUT"])
-@login_required
-@admin_required
-def api_admin_toggle_usuario(user_id):
-    """Admin activa/desactiva un usuario."""
-    data = request.get_json() or {}
-    activo = data.get("activo", 1)
-    try:
-        with db.get_db() as conn:
-            conn.execute("UPDATE usuarios SET activo=?, session_version=IFNULL(session_version,0)+1 WHERE id=?",
-                         (1 if activo else 0, user_id))
-        return jsonify({"ok": True})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/usuarios/<int:user_id>", methods=["DELETE"])
-@login_required
-@admin_required
-def api_admin_eliminar_usuario(user_id):
-    """Super-admin elimina permanentemente un usuario."""
-    try:
-        with db.get_db() as conn:
-            # Verificar que el usuario existe y no es superadmin
-            row = conn.execute("SELECT role, email FROM usuarios WHERE id=?", (user_id,)).fetchone()
-            if not row:
-                return jsonify({"error": "Usuario no encontrado"}), 404
-            if row["role"] == "superadmin":
-                return jsonify({"error": "No se puede eliminar un superadmin"}), 403
-            conn.execute("DELETE FROM usuarios WHERE id=?", (user_id,))
-        return jsonify({"ok": True})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/admin/consultas-extra", methods=["POST"])
-@login_required
-@admin_required
-def api_admin_consultas_extra():
-    """Admin agrega/quita consultas adicionales."""
-    data = request.get_json() or {}
-    empresa_id = data.get("empresa_id")
-    cantidad = data.get("cantidad", 0)  # puede ser negativo
-    sub = db.get_suscripcion_activa(empresa_id)
-    if not sub:
-        return jsonify({"error": "La empresa no tiene suscripcion activa"}), 400
-    nuevo = max(0, sub.get("consultas_adicionales", 0) + cantidad)
-    db.update_suscripcion(sub["id"], consultas_adicionales=nuevo)
-    return jsonify({"ok": True, "consultas_adicionales": nuevo})
+def api_admin_postulaciones():
+    out = []
+    for p in db.listar_postulaciones():
+        out.append({
+            "empresa": p["datos"].get("razon_social") or p["empresa_nombre"],
+            "nit": p["empresa_nit"],
+            "contacto": p["contacto_nombre"], "email": p["contacto_email"],
+            "estado": p["estado"], "representantes": len(p["representantes"]),
+            "creada": p["created_at"], "enviada": p.get("enviada_at"),
+            "consulta": _estado_consulta(p.get("job_id")),
+        })
+    return jsonify(out)
 
 
 # ── Inicio ─────────────────────────────────────────────────────────
